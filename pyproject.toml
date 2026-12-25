@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lora-commander"
+version = "0.1.0"
+description = "Gestione di più schede LoRa con firmware diversi da un Raspberry Pi"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+lora-commander = "lora_commander.__main__:main"
+
+[tool.setuptools]
+packages = ["lora_commander", "lora_commander.drivers"]
+
+[tool.setuptools.package-data]
+lora_commander = ["web/*.html"]

@@ -1,0 +1,6 @@
+{
+  "boards": [
+    {"id": "tetto", "name": "Scheda sul tetto", "driver": "simulator", "options": {"imitates": "MeshCom", "callsign": "N0CALL-1"}},
+    {"id": "banco", "name": "Scheda al banco", "driver": "simulator", "options": {"imitates": "Meshtastic", "interval": 10}}
+  ]
+}

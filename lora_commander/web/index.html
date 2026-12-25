@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoRa-Commander</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --muted: #888; }
+  body { font: 16px/1.4 system-ui, sans-serif; margin: 0 auto; max-width: 900px; padding: 12px; }
+  h1 { font-size: 1.4rem; margin: 0 0 12px; }
+  h2 { font-size: .85rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .cards { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+  .card, .row { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+  .row { margin-bottom: 6px; overflow-wrap: anywhere; }
+  .small { font-size: .85rem; color: var(--muted); }
+  .online { color: #1a9c5b; } .offline { color: #d0475a; } .connecting { color: #c07a12; }
+  .tx { border-left: 4px solid #2a8bc7; }
+  form { display: flex; flex-wrap: wrap; gap: 8px; }
+  select, input, button { font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--line); }
+  input { flex: 1; min-width: 180px; }
+  #alert { color: #d0475a; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<h1>LoRa-Commander</h1>
+<div id="alert" role="status"></div>
+<h2>Schede</h2><div id="boards" class="cards"></div>
+<h2>Messaggi</h2>
+<form id="form">
+  <select id="board" aria-label="Scheda"></select>
+  <input id="text" placeholder="Messaggio a tutti" aria-label="Messaggio" autocomplete="off">
+  <button>Invia</button>
+</form>
+<p></p><div id="messages"></div>
+<h2>Stazioni ascoltate</h2><div id="nodes"></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+// I testi arrivano dalla radio: si usa solo textContent, mai innerHTML.
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+const time = ts => new Date(ts * 1000).toLocaleTimeString("it-IT");
+const signal = x => x.rssi === null ? "" : " · RSSI " + x.rssi + " dBm, SNR " + x.snr + " dB";
+
+function show(s) {
+  const names = Object.fromEntries(s.boards.map(b => [b.id, b.name]));
+  $("boards").replaceChildren(...s.boards.map(b => {
+    const c = el("div", undefined, "card");
+    c.append(el("strong", b.name), el("div", b.firmware, "small"),
+             el("div", b.status + (b.error ? " – " + b.error : ""), b.status));
+    return c;
+  }));
+  if ($("board").options.length !== s.boards.length)
+    $("board").replaceChildren(...s.boards.map(b => new Option(b.name, b.id)));
+  $("messages").replaceChildren(...s.messages.slice(-30).reverse().map(m => {
+    const r = el("div", undefined, "row " + m.direction);
+    r.append(el("div", time(m.ts) + " · " + (names[m.board_id] || m.board_id) + " · " + m.sender + signal(m), "small"),
+             el("div", m.text));
+    return r;
+  }));
+  $("nodes").replaceChildren(...s.nodes.map(n => {
+    const r = el("div", undefined, "row");
+    r.append(el("strong", n.name || n.node_id),
+             el("div", (names[n.board_id] || n.board_id) + " · " + time(n.last_seen) + signal(n)
+                + (n.battery === null ? "" : " · batteria " + n.battery + "%")
+                + (n.lat === null ? "" : " · " + n.lat.toFixed(4) + ", " + n.lon.toFixed(4)), "small"));
+    return r;
+  }));
+}
+
+let lost = false;
+async function refresh() {
+  try {
+    const r = await fetch("api/state");
+    if (!r.ok) throw new Error();
+    show(await r.json());
+    if (lost) { lost = false; $("alert").textContent = ""; }
+  } catch (e) { lost = true; $("alert").textContent = "Il programma non risponde."; }
+}
+async function loop() { await refresh(); setTimeout(loop, 2000); }
+
+$("form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  try {
+    const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json" },
+                                        body: JSON.stringify({ board: $("board").value, text: $("text").value }) });
+    const data = await r.json();
+    $("alert").textContent = r.ok ? "" : data.error;
+    if (r.ok) { $("text").value = ""; await refresh(); }
+  } catch (e) { $("alert").textContent = "Messaggio non inviato: il programma non risponde."; }
+});
+loop();
+</script>
+</body>
+</html>

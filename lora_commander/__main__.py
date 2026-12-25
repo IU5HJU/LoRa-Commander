@@ -1,0 +1,62 @@
+"""Avvio: python3 -m lora_commander --config config.json"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import signal
+import sys
+
+from .hub import Hub
+from .server import Server
+from .storage import Store
+
+DEMO = [
+    {"id": "a", "name": "Scheda A", "driver": "simulator", "options": {"imitates": "MeshCom"}},
+    {"id": "b", "name": "Scheda B", "driver": "simulator", "options": {"imitates": "Meshtastic"}},
+    {"id": "c", "name": "Scheda C", "driver": "simulator", "options": {"imitates": "LoRa APRS"}},
+]
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="lora-commander")
+    parser.add_argument("--config", help="file JSON delle schede (senza: tre schede simulate)")
+    parser.add_argument("--host", default="127.0.0.1", help="0.0.0.0 per aprire la pagina dal telefono")
+    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--db", default="lora-commander.db", help="storico dei messaggi")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+    try:
+        boards = DEMO
+        if args.config:
+            with open(args.config, encoding="utf-8") as f:
+                boards = json.load(f)["boards"]
+        store = Store(args.db)
+        hub = Hub(boards, store)
+        server = Server((args.host, args.port), hub)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"lora-commander: avvio non riuscito: {exc!r}", file=sys.stderr)
+        return 1
+
+    def terminate(*_):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, terminate)
+    hub.start()
+    logging.info("pagina su http://%s:%d (%d schede)", args.host, server.server_port, len(hub.boards))
+    if args.host not in ("127.0.0.1", "localhost"):
+        logging.warning("la pagina non ha password: chi la raggiunge può inviare messaggi dalle schede")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        hub.stop()
+        store.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

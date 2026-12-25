@@ -1,0 +1,32 @@
+"""Formato comune a tutti i firmware: ogni driver traduce il suo protocollo in questi oggetti."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+
+@dataclass
+class Node:
+    """Una stazione ascoltata da una scheda."""
+    board_id: str
+    node_id: str
+    name: str = ""
+    last_seen: float = 0.0
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    rssi: Optional[float] = None
+    snr: Optional[float] = None
+    battery: Optional[int] = None  # percentuale
+
+
+@dataclass
+class Message:
+    board_id: str
+    direction: str  # "rx" oppure "tx"
+    sender: str
+    text: str
+    recipient: Optional[str] = None  # None = a tutti
+    ts: float = 0.0
+    rssi: Optional[float] = None
+    snr: Optional[float] = None
+    id: Optional[int] = None  # assegnato dall'archivio
