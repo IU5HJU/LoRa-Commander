@@ -17,4 +17,4 @@ lora-commander = "lora_commander.__main__:main"
 packages = ["lora_commander", "lora_commander.drivers"]
 
 [tool.setuptools.package-data]
-lora_commander = ["web/*.html"]
+lora_commander = ["web/*.html", "web/*.js"]

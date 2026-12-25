@@ -17,6 +17,7 @@ class Node:
     rssi: Optional[float] = None
     snr: Optional[float] = None
     battery: Optional[int] = None  # percentuale
+    own: bool = False  # è la scheda collegata stessa, non una stazione ascoltata
 
 
 @dataclass

@@ -4,10 +4,12 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import signal
 import sys
 
 from .hub import Hub
+from .maps import TilePack
 from .server import Server
 from .storage import Store
 
@@ -24,6 +26,7 @@ def main(argv=None) -> int:
     parser.add_argument("--host", default="127.0.0.1", help="0.0.0.0 per aprire la pagina dal telefono")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--db", default="lora-commander.db", help="storico dei messaggi")
+    parser.add_argument("--map", help="mappa di zona MBTiles (di base mappa.mbtiles, se c'è)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
@@ -32,9 +35,11 @@ def main(argv=None) -> int:
         if args.config:
             with open(args.config, encoding="utf-8") as f:
                 boards = json.load(f)["boards"]
+        path = args.map or ("mappa.mbtiles" if os.path.exists("mappa.mbtiles") else None)
+        tiles = TilePack(path) if path else None
         store = Store(args.db)
         hub = Hub(boards, store)
-        server = Server((args.host, args.port), hub)
+        server = Server((args.host, args.port), hub, tiles)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"lora-commander: avvio non riuscito: {exc!r}", file=sys.stderr)
         return 1

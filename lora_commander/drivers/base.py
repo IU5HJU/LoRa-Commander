@@ -10,7 +10,8 @@ from ..model import Message, Node
 class Sink(Protocol):
     """Dove il driver consegna quello che riceve dalla scheda."""
 
-    def online(self) -> None: ...
+    def online(self) -> None:
+        """La scheda si è fatta sentire: si può richiamare a ogni dato ricevuto."""
 
     def node(self, node: Node) -> None: ...
 

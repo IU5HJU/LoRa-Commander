@@ -3,73 +3,181 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>LoRa-Commander</title>
 <style>
-  :root { color-scheme: light dark; --line: #8884; --muted: #888; }
-  body { font: 16px/1.4 system-ui, sans-serif; margin: 0 auto; max-width: 900px; padding: 12px; }
-  h1 { font-size: 1.4rem; margin: 0 0 12px; }
-  h2 { font-size: .85rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-  .cards { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
-  .card, .row { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
-  .row { margin-bottom: 6px; overflow-wrap: anywhere; }
-  .small { font-size: .85rem; color: var(--muted); }
-  .online { color: #1a9c5b; } .offline { color: #d0475a; } .connecting { color: #c07a12; }
-  .tx { border-left: 4px solid #2a8bc7; }
-  form { display: flex; flex-wrap: wrap; gap: 8px; }
-  select, input, button { font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--line); }
-  input { flex: 1; min-width: 180px; }
-  #alert { color: #d0475a; min-height: 1.4em; }
+  /* Material 3: ruoli di colore, scala tipografica e forme. Tutto locale, senza librerie né font esterni. */
+  :root {
+    --primary:#00639b; --on-primary:#fff; --primary-container:#cee5ff; --on-primary-container:#001d33;
+    --surface:#f8f9ff; --on-surface:#191c20; --on-surface-variant:#42474e;
+    --container-low:#f2f3f9; --container:#eceef4; --container-high:#e6e8ee;
+    --outline:#72777f; --outline-variant:#c2c7cf;
+    --ok-container:#b9f3c9; --on-ok-container:#00391c;
+    --wait-container:#ffdea6; --on-wait-container:#2b1d00;
+    --error:#ba1a1a; --error-container:#ffdad6; --on-error-container:#410002;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --primary:#96ccff; --on-primary:#003353; --primary-container:#004a76; --on-primary-container:#cee5ff;
+      --surface:#101418; --on-surface:#e0e2e8; --on-surface-variant:#c2c7cf;
+      --container-low:#181c20; --container:#1d2024; --container-high:#272a2f;
+      --outline:#8c9199; --outline-variant:#42474e;
+      --ok-container:#00522a; --on-ok-container:#b9f3c9;
+      --wait-container:#5d4200; --on-wait-container:#ffdea6;
+      --error:#ffb4ab; --error-container:#93000a; --on-error-container:#ffdad6;
+    }
+  }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--surface); color:var(--on-surface); font:400 14px/20px Roboto, system-ui, sans-serif; }
+  header { position:sticky; top:0; z-index:3; background:var(--container); padding:0 16px; height:56px; display:flex; align-items:center; }
+  .wrap { width:100%; margin:0 auto; }
+  header .wrap { display:flex; align-items:baseline; justify-content:space-between; gap:16px; }
+  h1 { font-size:22px; line-height:28px; font-weight:400; }
+  main { display:block; }
+  .map-panel { position:sticky; top:56px; z-index:2; height:42vh; min-height:240px; background:var(--container); }
+  #map { width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
+  .overlay { position:absolute; display:flex; gap:4px; background:var(--container-high); border-radius:24px; padding:4px; box-shadow:0 1px 4px #0005; }
+  .overlay button { min-height:40px; min-width:40px; padding:0 14px; background:transparent; color:var(--on-surface); }
+  .overlay button[aria-pressed="true"] { background:var(--primary-container); color:var(--on-primary-container); }
+  .modes { top:12px; left:12px; }
+  .zoom { right:12px; bottom:24px; flex-direction:column; }
+  #map-note { position:absolute; left:12px; bottom:24px; max-width:calc(100% - 96px); background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
+  #map-note:empty { display:none; }
+  #map-credit { position:absolute; right:0; bottom:0; background:#fffc; color:#222; font-size:10px; line-height:14px; padding:0 6px; }
+  .side { padding:24px 16px 40px; display:grid; gap:32px; align-content:start; min-width:0; }
+  @media (min-width:900px) {
+    main { display:grid; grid-template-columns:minmax(0, 1fr) minmax(360px, 440px); }
+    .map-panel { align-self:start; height:calc(100vh - 56px); }
+  }
+  h2 { font-size:16px; line-height:24px; font-weight:500; margin-bottom:12px; }
+  .muted { color:var(--on-surface-variant); }
+  .label { font-size:12px; line-height:16px; font-weight:500; letter-spacing:.5px; }
+  #alert:not(:empty) { background:var(--error-container); color:var(--on-error-container); border-radius:12px; padding:12px 16px; }
+  #alert:empty { display:none; }
+  .boards { display:grid; gap:8px; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); }
+  .card { background:var(--container-high); border-radius:12px; padding:12px 16px; display:grid; gap:2px; align-content:start; min-width:0; }
+  .title { font-size:16px; line-height:24px; font-weight:500; overflow-wrap:anywhere; }
+  .head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+  .chip { border-radius:8px; padding:4px 10px; white-space:nowrap; }
+  .chip.online { background:var(--ok-container); color:var(--on-ok-container); }
+  .chip.connecting { background:var(--wait-container); color:var(--on-wait-container); }
+  .chip.offline { background:var(--error-container); color:var(--on-error-container); }
+  .panel { background:var(--container-low); border:1px solid var(--outline-variant); border-radius:16px; overflow:hidden; }
+  form { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px; padding:16px; border-bottom:1px solid var(--outline-variant); }
+  #board { grid-column:1 / -1; }
+  select, input, button { font:inherit; min-height:48px; }
+  select, input { background:transparent; color:var(--on-surface); border:1px solid var(--outline); border-radius:4px; padding:0 16px; }
+  select option { background:var(--container); color:var(--on-surface); }
+  input { min-width:0; font-size:16px; }
+  select:focus-visible, input:focus-visible { outline:2px solid var(--primary); outline-offset:-1px; }
+  button { background:var(--primary); color:var(--on-primary); border:0; border-radius:24px; padding:0 24px; font-weight:500; cursor:pointer; }
+  button:hover { filter:brightness(1.08); }
+  button:focus-visible { outline:2px solid var(--on-surface); outline-offset:2px; }
+  #messages { display:flex; flex-direction:column; gap:12px; padding:16px; }
+  .msg { align-self:flex-start; max-width:85%; background:var(--container-high); border-radius:4px 16px 16px 16px; padding:10px 16px; overflow-wrap:anywhere; }
+  .msg.tx { align-self:flex-end; background:var(--primary-container); color:var(--on-primary-container); border-radius:16px 4px 16px 16px; }
+  .msg .who { font-weight:500; }
+  .msg .text { font-size:16px; line-height:24px; white-space:pre-wrap; }
+  .msg .meta { opacity:.75; }
+  #nodes > div { display:flex; gap:16px; padding:12px 16px; }
+  #nodes > div + div { border-top:1px solid var(--outline-variant); }
+  #nodes > div.located { cursor:pointer; }
+  .avatar { flex:none; width:40px; height:40px; border-radius:50%; background:var(--primary-container); color:var(--on-primary-container); display:grid; place-items:center; font-weight:500; }
+  #nodes .body { min-width:0; overflow-wrap:anywhere; }
+  .empty { padding:24px 16px; text-align:center; color:var(--on-surface-variant); }
 </style>
 </head>
 <body>
-<h1>LoRa-Commander</h1>
-<div id="alert" role="status"></div>
-<h2>Schede</h2><div id="boards" class="cards"></div>
-<h2>Messaggi</h2>
-<form id="form">
-  <select id="board" aria-label="Scheda"></select>
-  <input id="text" placeholder="Messaggio a tutti" aria-label="Messaggio" autocomplete="off">
-  <button>Invia</button>
-</form>
-<p></p><div id="messages"></div>
-<h2>Stazioni ascoltate</h2><div id="nodes"></div>
+<header><div class="wrap"><h1>LoRa-Commander</h1><span id="summary" class="muted"></span></div></header>
+<main>
+  <div class="map-panel">
+    <canvas id="map" aria-label="Mappa delle stazioni"></canvas>
+    <div class="overlay modes" role="group" aria-label="Sfondo della mappa">
+      <button type="button" class="label" data-mode="auto">Zona</button>
+      <button type="button" class="label" data-mode="osm">Internet</button>
+      <button type="button" class="label" data-mode="grid">Quadrati</button>
+    </div>
+    <div class="overlay zoom">
+      <button type="button" id="zoom-in" aria-label="Ingrandisci">+</button>
+      <button type="button" id="zoom-out" aria-label="Riduci">−</button>
+      <button type="button" id="fit" class="label">Tutto</button>
+    </div>
+    <div id="map-note" class="label"></div>
+    <div id="map-credit"></div>
+  </div>
+  <div class="side">
+    <div id="alert" role="alert"></div>
+    <section><h2>Schede</h2><div id="boards" class="boards"></div></section>
+    <section>
+      <h2>Messaggi</h2>
+      <div class="panel">
+        <form id="form">
+          <select id="board" aria-label="Scheda"></select>
+          <input id="text" placeholder="Messaggio a tutti" aria-label="Messaggio" autocomplete="off">
+          <button>Invia</button>
+        </form>
+        <div id="messages"></div>
+      </div>
+    </section>
+    <section><h2>Stazioni ascoltate</h2><div class="panel" id="nodes"></div></section>
+  </div>
+</main>
+<script src="map.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 // I testi arrivano dalla radio: si usa solo textContent, mai innerHTML.
-function el(tag, text, cls) {
+function el(tag, cls, ...children) {
   const e = document.createElement(tag);
-  if (text !== undefined) e.textContent = text;
   if (cls) e.className = cls;
+  e.append(...children);
   return e;
 }
-const time = ts => new Date(ts * 1000).toLocaleTimeString("it-IT");
-const signal = x => x.rssi === null ? "" : " · RSSI " + x.rssi + " dBm, SNR " + x.snr + " dB";
+const clock = ts => new Date(ts * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+const ago = s => s < 60 ? "pochi secondi fa" : s < 3600 ? Math.floor(s / 60) + " min fa" : Math.floor(s / 3600) + " h fa";
+const signal = x => x.rssi === null ? [] : ["RSSI " + x.rssi + " dBm", "SNR " + x.snr + " dB"];
+const STATUS = { online: "Online", connecting: "In attesa", offline: "Offline" };
 
 function show(s) {
   const names = Object.fromEntries(s.boards.map(b => [b.id, b.name]));
-  $("boards").replaceChildren(...s.boards.map(b => {
-    const c = el("div", undefined, "card");
-    c.append(el("strong", b.name), el("div", b.firmware, "small"),
-             el("div", b.status + (b.error ? " – " + b.error : ""), b.status));
-    return c;
-  }));
-  if ($("board").options.length !== s.boards.length)
+  const up = s.boards.filter(b => b.status === "online").length;
+  $("summary").textContent = up + " di " + s.boards.length + " schede online";
+
+  $("boards").replaceChildren(...s.boards.map(b => el("div", "card",
+    el("div", "head", el("div", "title", b.name), el("span", "chip label " + b.status, STATUS[b.status])),
+    el("div", "label muted", b.firmware + " · " + (b.error || (b.last_contact ? "ultimo dato " + ago(s.now - b.last_contact) : "nessun dato ricevuto"))))));
+
+  const ids = s.boards.map(b => b.id).join("\n");
+  if ($("board").dataset.ids !== ids) {
     $("board").replaceChildren(...s.boards.map(b => new Option(b.name, b.id)));
-  $("messages").replaceChildren(...s.messages.slice(-30).reverse().map(m => {
-    const r = el("div", undefined, "row " + m.direction);
-    r.append(el("div", time(m.ts) + " · " + (names[m.board_id] || m.board_id) + " · " + m.sender + signal(m), "small"),
-             el("div", m.text));
-    return r;
-  }));
-  $("nodes").replaceChildren(...s.nodes.map(n => {
-    const r = el("div", undefined, "row");
-    r.append(el("strong", n.name || n.node_id),
-             el("div", (names[n.board_id] || n.board_id) + " · " + time(n.last_seen) + signal(n)
-                + (n.battery === null ? "" : " · batteria " + n.battery + "%")
-                + (n.lat === null ? "" : " · " + n.lat.toFixed(4) + ", " + n.lon.toFixed(4)), "small"));
-    return r;
-  }));
+    $("board").dataset.ids = ids;
+  }
+
+  const messages = s.messages.slice(-30).reverse().map(m => el("div", "msg " + m.direction,
+    el("div", "who label", m.sender + (m.recipient ? " → " + m.recipient : "")),
+    el("div", "text", m.text),
+    el("div", "meta label", [clock(m.ts), names[m.board_id] || m.board_id, ...signal(m)].join(" · "))));
+  $("messages").replaceChildren(...(messages.length ? messages : [el("div", "empty", "Ancora nessun messaggio.")]));
+
+  const nodes = s.nodes.map(n => {
+    const details = [...signal(n)];
+    if (n.battery !== null) details.push("batteria " + n.battery + "%");
+    if (n.lat !== null) details.push(n.lat.toFixed(4) + ", " + n.lon.toFixed(4));
+    const name = n.name || n.node_id;
+    const avatar = el("span", "avatar", name.slice(0, 2).toUpperCase());
+    avatar.style.background = LoRaMap.colors[s.boards.findIndex(b => b.id === n.board_id) % LoRaMap.colors.length];
+    avatar.style.color = "#fff";
+    if (n.own) details.unshift("questa scheda");
+    const row = el("div", n.lat === null ? "" : "located", avatar,
+      el("div", "body",
+        el("div", "title", name),
+        el("div", "muted", (names[n.board_id] || n.board_id) + " · " + ago(s.now - n.last_seen)),
+        el("div", "label muted", details.join(" · "))));
+    if (n.lat !== null) row.onclick = () => LoRaMap.show(n);
+    return row;
+  });
+  LoRaMap.update(s);
+  $("nodes").replaceChildren(...(nodes.length ? nodes : [el("div", "empty", "Ancora nessuna stazione.")]));
 }
 
 let lost = false;

@@ -20,8 +20,8 @@ scheda ── collegamento ── driver ──┘          └── storico SQ
 - `drivers/base.py`: quello che un driver deve fare. `run()` si collega e ascolta, `send_text()` invia.
 - `hub.py`: un thread per scheda; se cade, riprova con pause crescenti (da 1 a 60 secondi).
 
-Quando arriverà il primo driver vero, il **collegamento** (seriale, TCP/UDP, BLE) andrà in un modulo a
-parte, così lo stesso driver potrà usarne più d'uno.
+Il driver MeshCom gestisce da sé il proprio UDP. Quando un firmware si potrà raggiungere in più modi
+(seriale, TCP, BLE), il **collegamento** andrà in un modulo a parte.
 
 ## Aggiungere un firmware
 
@@ -31,12 +31,12 @@ parte, così lo stesso driver potrà usarne più d'uno.
 
 ## Firmware previsti
 
-Da verificare sulle versioni delle schede che si useranno: nessuna di queste vie è ancora provata.
+Da verificare sulle versioni delle schede che si useranno: nessuna è ancora provata con hardware.
 
 | Firmware | Via più promettente |
 |---|---|
 | Meshtastic | USB, TCP o BLE, con la libreria Python ufficiale |
-| MeshCom | JSON via UDP in rete, oppure console seriale |
+| MeshCom | JSON via UDP in rete (**driver scritto**, `drivers/meshcom.py`) |
 | LoRa APRS | KISS su TCP o seriale, secondo il firmware |
 | VoLoRa | seriale USB o rete |
 

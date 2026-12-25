@@ -4,10 +4,10 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from typing import Dict, Iterable, Optional, Tuple
 
-from .drivers import DRIVERS, Driver, NotConnected
+from .drivers import DRIVERS, Driver
 from .model import Message, Node
 from .storage import Store
 
@@ -18,14 +18,22 @@ class Board:
     def __init__(self, hub: "Hub", board_id: str, name: str, driver: Driver):
         self.hub, self.id, self.name, self.driver = hub, board_id, name, driver
         self.status, self.error = "connecting", ""
+        self.last_contact: Optional[float] = None
 
     # Sink usato dal driver
     def online(self) -> None:
         self.status, self.error = "online", ""
+        self.last_contact = time.time()
 
     def node(self, node: Node) -> None:
         with self.hub.lock:
-            self.hub.nodes[(node.board_id, node.node_id)] = node
+            key = (node.board_id, node.node_id)
+            previous = self.hub.nodes.get(key)
+            if previous:  # un messaggio non porta la posizione: si tiene quella già nota
+                for f in fields(Node):
+                    if getattr(node, f.name) is None:
+                        setattr(node, f.name, getattr(previous, f.name))
+            self.hub.nodes[key] = node
 
     def message(self, message: Message) -> None:
         message.ts = message.ts or time.time()
@@ -94,8 +102,6 @@ class Hub:
             raise ValueError("questa scheda non invia testo")
         if len(text.encode("utf-8")) > limit:
             raise ValueError(f"testo troppo lungo (massimo {limit} byte)")
-        if board.status != "online":
-            raise NotConnected("scheda non collegata")
         sender = board.driver.send_text(text, to)
         message = Message(board_id, "tx", sender, text, recipient=to, ts=time.time())
         self.store.add(message)
@@ -105,6 +111,6 @@ class Hub:
         with self.lock:
             nodes = sorted((asdict(n) for n in self.nodes.values()), key=lambda n: -n["last_seen"])
         boards = [{"id": b.id, "name": b.name, "firmware": b.driver.firmware, "status": b.status,
-                   "error": b.error, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
+                   "error": b.error, "last_contact": b.last_contact, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
         return {"now": time.time(), "boards": boards, "nodes": nodes,
                 "messages": [asdict(m) for m in self.store.last()]}

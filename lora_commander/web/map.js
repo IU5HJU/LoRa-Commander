@@ -1,0 +1,195 @@
+// Mappa della pagina principale. Logica ripresa dalla mappa di VoLoRa Chat (VoLoRa-v3):
+// sfondo predefinito la MAPPA DI ZONA senza Internet; fuori zona o senza pacchetto le tessere OpenStreetMap,
+// se c'è rete; altrimenti i QUADRATI (locatori Maidenhead). «Internet» e «Quadrati» si possono anche scegliere a mano.
+"use strict";
+(function () {
+  const canvas = document.getElementById("map"), g = canvas.getContext("2d");
+  const noteBox = document.getElementById("map-note"), credit = document.getElementById("map-credit");
+  const COLORS = ["#00639b", "#b3261e", "#2e7d32", "#7b4fa8", "#a15c00", "#006a6a"];
+  let pack = null, ready = false, mode = localStorage.getItem("mapMode") || "auto";
+  let view = { lat: 42.5, lon: 12.5, zoom: 5 }, moved = false;
+  let points = [], colors = {}, ok = 0, failed = 0, queued = false;
+  const cache = new Map();
+
+  const worldX = (lon, z) => (lon + 180) / 360 * 256 * 2 ** z;
+  const worldY = (lat, z) => { const f = lat * Math.PI / 180; return (1 - Math.log(Math.tan(f) + 1 / Math.cos(f)) / Math.PI) / 2 * 256 * 2 ** z; };
+  const lonAt = (x, z) => x / (256 * 2 ** z) * 360 - 180;
+  const latAt = (y, z) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / (256 * 2 ** z)))) * 180 / Math.PI;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  function redraw() {
+    if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); }
+  }
+
+  function background() {
+    if (mode === "grid") return { kind: "grid", note: "" };
+    if (mode === "osm") return { kind: "osm", note: failed >= 2 && !ok ? "Senza Internet: scegli «Quadrati»" : "" };
+    const b = pack && pack.bounds;
+    if (pack && view.zoom >= pack.minzoom && (!b || (view.lon >= b[0] && view.lon <= b[2] && view.lat >= b[1] && view.lat <= b[3])))
+      return { kind: "zone", note: "" };
+    const why = pack ? "Fuori dalla zona caricata" : "Nessuna mappa di zona";
+    const dead = failed >= 3 && !ok;
+    if (navigator.onLine && !dead) return { kind: "osm", note: why + ": sfondo da Internet" };
+    return { kind: "grid", note: why + ": " + (dead ? "senza Internet, quadrati" : "quadrati") };
+  }
+
+  function tile(kind, z, x, y) {
+    const key = kind + z + "/" + x + "/" + y;
+    let image = cache.get(key);
+    if (!image) {
+      image = new Image();
+      image.onload = () => { if (kind === "osm") ok++; redraw(); };
+      image.onerror = () => { if (kind === "osm") { failed++; redraw(); } };
+      image.src = kind === "osm" ? "https://tile.openstreetmap.org/" + z + "/" + x + "/" + y + ".png" : "tiles/" + z + "/" + x + "/" + y;
+      cache.set(key, image);
+      if (cache.size > 300) cache.delete(cache.keys().next().value);
+    }
+    return image;
+  }
+
+  function drawTiles(kind, w, h, left, top) {
+    const max = kind === "zone" ? pack.maxzoom : 19;
+    const z = clamp(Math.floor(view.zoom), 0, max), size = 256 * 2 ** (view.zoom - z), n = 2 ** z;
+    g.fillStyle = "#e5e3df"; g.fillRect(0, 0, w, h);
+    for (let ty = Math.floor(top / size); ty <= Math.floor((top + h) / size); ty++)
+      for (let tx = Math.floor(left / size); tx <= Math.floor((left + w) / size); tx++) {
+        if (ty < 0 || ty >= n) continue;
+        const image = tile(kind, z, ((tx % n) + n) % n, ty);
+        if (image.complete && image.naturalWidth) g.drawImage(image, tx * size - left, ty * size - top, size + .5, size + .5);
+      }
+  }
+
+  function locator(lat, lon, length) {
+    let x = lon + 180, y = lat + 90, out = "";
+    const A = "A".charCodeAt(0);
+    out += String.fromCharCode(A + Math.floor(x / 20), A + Math.floor(y / 10)); x %= 20; y %= 10;
+    out += Math.floor(x / 2) + "" + Math.floor(y); x %= 2; y %= 1;
+    out += String.fromCharCode(A + Math.floor(x * 12), A + Math.floor(y * 24));
+    return out.slice(0, length);
+  }
+
+  function drawGrid(w, h, left, top) {
+    const levels = [{ dl: 20, dh: 10, n: 2 }, { dl: 2, dh: 1, n: 4 }, { dl: 2 / 24, dh: 1 / 24, n: 6 }];
+    const z = view.zoom;
+    let level = levels[0];
+    for (const l of levels) if (worldX(l.dl - 180, z) >= 58) level = l;
+    g.fillStyle = "#f5f0da"; g.fillRect(0, 0, w, h);
+    const i0 = Math.floor((lonAt(left, z) + 180) / level.dl), i1 = Math.floor((lonAt(left + w, z) + 180) / level.dl);
+    const j0 = Math.floor((latAt(top + h, z) + 90) / level.dh), j1 = Math.floor((latAt(top, z) + 90) / level.dh);
+    if (i1 - i0 > 80 || j1 - j0 > 80) return;
+    g.textAlign = "center"; g.textBaseline = "middle";
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const lo = i * level.dl - 180, la = j * level.dh - 90;
+        if (la < -80 || la >= 80) continue;
+        const x0 = worldX(lo, z) - left, x1 = worldX(lo + level.dl, z) - left;
+        const y0 = worldY(la + level.dh, z) - top, y1 = worldY(la, z) - top;
+        if ((i + j) & 1) { g.fillStyle = "#e1ecdc"; g.fillRect(x0, y0, x1 - x0 + .5, y1 - y0 + .5); }
+        const a = Math.max(x0, 0), b = Math.min(x1, w), c = Math.max(y0, 0), d = Math.min(y1, h);
+        if (b - a > 40 && d - c > 16) {
+          g.fillStyle = "#5b7266"; g.font = "500 " + clamp((x1 - x0) / 8, 10, 14) + "px system-ui, sans-serif";
+          g.fillText(locator(la + level.dh / 2, ((lo + level.dl / 2 + 540) % 360) - 180, level.n), (a + b) / 2, (c + d) / 2);
+        }
+      }
+    g.textBaseline = "alphabetic";
+  }
+
+  function drawPoint(p, x, y) {
+    const color = colors[p.board_id] || COLORS[0];
+    g.beginPath();
+    if (p.own) g.rect(x - 7, y - 7, 14, 14); else g.arc(x, y, 7, 0, 7);
+    g.fillStyle = color; g.fill(); g.lineWidth = 2; g.strokeStyle = "#fff"; g.stroke();
+    g.font = "500 12px system-ui, sans-serif"; g.textAlign = "left";
+    const name = p.name || p.node_id, width = g.measureText(name).width;
+    g.fillStyle = "rgba(255,255,255,.9)"; g.fillRect(x + 10, y - 9, width + 8, 18);
+    g.fillStyle = "#191c20"; g.fillText(name, x + 14, y + 4);
+  }
+
+  function draw() {
+    const w = canvas.clientWidth, h = canvas.clientHeight, dpr = window.devicePixelRatio || 1;
+    if (!w || !h || !ready) return;  // prima si aspetta di sapere se c'è la mappa di zona
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const bg = background();
+    const left = worldX(view.lon, view.zoom) - w / 2, top = worldY(view.lat, view.zoom) - h / 2;
+    if (bg.kind === "grid") drawGrid(w, h, left, top); else drawTiles(bg.kind, w, h, left, top);
+    for (const p of points) drawPoint(p, worldX(p.lon, view.zoom) - left, worldY(p.lat, view.zoom) - top);
+    noteBox.textContent = bg.note;
+    credit.textContent = bg.kind === "zone" ? pack.attribution : bg.kind === "osm" ? "© OpenStreetMap contributors" : "";
+    canvas.dataset.background = bg.kind;
+  }
+
+  function fit() {
+    moved = false;
+    if (points.length) {
+      const lats = points.map(p => p.lat), lons = points.map(p => p.lon);
+      const w = canvas.clientWidth - 120, h = canvas.clientHeight - 80;
+      let z = 13;
+      while (z > 2 && (worldX(Math.max(...lons), z) - worldX(Math.min(...lons), z) > w ||
+                       worldY(Math.min(...lats), z) - worldY(Math.max(...lats), z) > h)) z--;
+      view = { lat: (Math.min(...lats) + Math.max(...lats)) / 2, lon: (Math.min(...lons) + Math.max(...lons)) / 2, zoom: z };
+    } else if (pack && pack.bounds) {
+      const [o, s, e, n] = pack.bounds;
+      view = { lat: (s + n) / 2, lon: (o + e) / 2, zoom: clamp(9, pack.minzoom, pack.maxzoom) };
+    }
+    redraw();
+  }
+
+  // Zoom tenendo fermo il punto (x, y) dello schermo.
+  function zoomAt(delta, x, y) {
+    const w = canvas.clientWidth, h = canvas.clientHeight, z = view.zoom, nz = clamp(z + delta, 3, 19);
+    const px = worldX(view.lon, z) + x - w / 2, py = worldY(view.lat, z) + y - h / 2, k = 2 ** (nz - z);
+    view = { zoom: nz, lon: lonAt(px * k - x + w / 2, nz), lat: latAt(py * k - y + h / 2, nz) };
+    moved = true; redraw();
+  }
+
+  const pointers = new Map();
+  const local = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, local(e)); });
+  canvas.addEventListener("pointermove", e => {
+    const old = pointers.get(e.pointerId);
+    if (!old) return;
+    const now = local(e), others = [...pointers].filter(([id]) => id !== e.pointerId).map(([, p]) => p);
+    pointers.set(e.pointerId, now);
+    if (others.length) {
+      const o = others[0], before = Math.hypot(old.x - o.x, old.y - o.y), after = Math.hypot(now.x - o.x, now.y - o.y);
+      if (before && after) zoomAt(Math.log2(after / before), (now.x + o.x) / 2, (now.y + o.y) / 2);
+    } else {
+      const z = view.zoom;
+      view = { zoom: z, lon: lonAt(worldX(view.lon, z) - (now.x - old.x), z), lat: latAt(worldY(view.lat, z) - (now.y - old.y), z) };
+      moved = true; redraw();
+    }
+  });
+  for (const type of ["pointerup", "pointercancel"]) canvas.addEventListener(type, e => pointers.delete(e.pointerId));
+  canvas.addEventListener("wheel", e => { e.preventDefault(); const p = local(e); zoomAt(e.deltaY < 0 ? .5 : -.5, p.x, p.y); }, { passive: false });
+
+  document.getElementById("zoom-in").onclick = () => zoomAt(1, canvas.clientWidth / 2, canvas.clientHeight / 2);
+  document.getElementById("zoom-out").onclick = () => zoomAt(-1, canvas.clientWidth / 2, canvas.clientHeight / 2);
+  document.getElementById("fit").onclick = fit;
+  for (const button of document.querySelectorAll("[data-mode]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+    button.onclick = () => {
+      mode = button.dataset.mode; ok = failed = 0; cache.clear();
+      localStorage.setItem("mapMode", mode);
+      for (const b of document.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed", String(b === button));
+      redraw();
+    };
+  }
+  window.addEventListener("online", () => { ok = failed = 0; cache.clear(); redraw(); });
+  window.addEventListener("offline", redraw);
+  new ResizeObserver(() => { if (moved) redraw(); else fit(); }).observe(canvas);
+
+  fetch("api/map").then(r => r.json()).then(info => { pack = info.pack; }).catch(() => {})
+    .finally(() => { ready = true; if (!moved) fit(); else redraw(); });
+
+  window.LoRaMap = {
+    colors: COLORS,
+    update(state) {
+      colors = Object.fromEntries(state.boards.map((b, i) => [b.id, COLORS[i % COLORS.length]]));
+      const hadNone = !points.length;
+      points = state.nodes.filter(n => n.lat !== null && n.lon !== null);
+      if (hadNone && points.length && !moved) fit(); else redraw();
+    },
+    show(node) { view = { lat: node.lat, lon: node.lon, zoom: Math.max(view.zoom, 13) }; moved = true; redraw(); },
+  };
+})();

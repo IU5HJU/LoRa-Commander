@@ -1,0 +1,85 @@
+"""Prove del driver MeshCom contro un nodo finto su 127.0.0.1 (formato preso dal firmware, non da un nodo vero)."""
+import json
+import socket
+import unittest
+
+from lora_commander.hub import Hub
+from lora_commander.storage import Store
+
+from .test_hub import wait_for
+
+
+def free_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class MeshComTest(unittest.TestCase):
+    def setUp(self):
+        self.node = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.node.bind(("127.0.0.1", 0))
+        self.node.settimeout(3)
+        self.addCleanup(self.node.close)
+        self.port = free_port()
+        self.hub = Hub([{"id": "m", "driver": "meshcom", "options": {
+            "host": "127.0.0.1", "port": self.node.getsockname()[1],
+            "listen": "127.0.0.1", "listen_port": self.port}}], Store())
+        self.hub.start()
+        self.addCleanup(self.hub.stop)
+        wait_for(lambda: self.hub.boards["m"].driver._link)
+
+    def from_node(self, **item):
+        self.node.sendto(json.dumps(item).encode(), ("127.0.0.1", self.port))
+
+    def texts(self):
+        return [(m.direction, m.sender, m.recipient, m.text) for m in self.hub.store.last()]
+
+    def test_position_and_direct_message(self):
+        self.assertEqual(self.hub.boards["m"].status, "connecting")
+        self.from_node(src_type="lora", type="pos", src="N0CALL-1", msg="", lat=43.7, lat_dir="N", long=10.9,
+                       long_dir="E", batt=80, rssi=-90, snr=5)
+        self.from_node(src_type="lora", type="msg", src="N0CALL-1,N0CALL-9", dst="N0CALL-2", msg="ciao{123",
+                       rssi=-100, snr=1)
+        wait_for(self.texts)
+        self.assertEqual(self.texts(), [("rx", "N0CALL-1", "N0CALL-2", "ciao")])
+        node = self.hub.snapshot()["nodes"][0]
+        self.assertEqual((node["lat"], node["lon"], node["battery"], node["rssi"]), (43.7, 10.9, 80, -90))
+        self.assertEqual(self.hub.boards["m"].status, "online")
+
+    def test_own_position_is_marked(self):
+        self.from_node(src_type="node", type="pos", src="N0CALL-7", msg="", lat=43.7, lat_dir="N", long=10.9,
+                       long_dir="W", batt=0, rssi=0, snr=0)
+        wait_for(lambda: self.hub.snapshot()["nodes"])
+        node = self.hub.snapshot()["nodes"][0]
+        self.assertEqual((node["own"], node["lon"], node["rssi"]), (True, -10.9, None))
+
+    def test_send_and_no_duplicate_from_echo(self):
+        self.hub.send("m", "prova è")
+        self.assertEqual(json.loads(self.node.recv(2048)), {"type": "msg", "dst": "*", "msg": "prova è"})
+        self.from_node(src_type="node", type="msg", src="N0CALL-7", dst="*", msg="prova è", rssi=0, snr=0)
+        self.from_node(src_type="node", type="msg", src="N0CALL-7", dst="222", msg="dal telefono", rssi=0, snr=0)
+        wait_for(lambda: len(self.texts()) == 2)
+        self.assertEqual([t[3] for t in self.texts()], ["prova è", "dal telefono"])
+        self.assertEqual(self.texts()[1][:3], ("tx", "N0CALL-7", "222"))
+
+    def test_ignores_acks_garbage_and_other_addresses(self):
+        self.node.sendto(b"non json", ("127.0.0.1", self.port))
+        self.node.sendto(b"[1]", ("127.0.0.1", self.port))
+        self.from_node(src_type="lora", type="msg", src="N0CALL-1", dst="N0CALL-2", msg="N0CALL-2 :ack123")
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as stranger:
+            stranger.bind(("127.0.0.2", 0))
+            stranger.sendto(b'{"type":"msg","src":"X","dst":"*","msg":"intruso"}', ("127.0.0.1", self.port))
+        self.from_node(src_type="lora", type="msg", src="N0CALL-1", dst="*", msg="buono")
+        wait_for(self.texts)
+        self.assertEqual([t[3] for t in self.texts()], ["buono"])
+
+    def test_rejects_bad_destination_and_oversize(self):
+        with self.assertRaises(ValueError):
+            self.hub.send("m", "ciao", "DESTINATARIO-LUNGO")
+        with self.assertRaises(ValueError):
+            self.hub.send("m", '"' * 150)
+
+
+if __name__ == "__main__":
+    unittest.main()

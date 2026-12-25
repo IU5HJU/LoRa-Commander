@@ -1,6 +1,6 @@
 {
   "boards": [
-    {"id": "tetto", "name": "Scheda sul tetto", "driver": "simulator", "options": {"imitates": "MeshCom", "callsign": "N0CALL-1"}},
-    {"id": "banco", "name": "Scheda al banco", "driver": "simulator", "options": {"imitates": "Meshtastic", "interval": 10}}
+    {"id": "meshcom", "name": "MeshCom di casa", "driver": "meshcom", "options": {"host": "192.168.1.50"}},
+    {"id": "prova", "name": "Scheda finta", "driver": "simulator", "options": {"imitates": "Meshtastic", "interval": 10}}
   ]
 }
