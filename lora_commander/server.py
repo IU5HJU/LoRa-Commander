@@ -25,7 +25,9 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 30
 
     def _authorized(self) -> bool:
-        """Accesso HTTP Basic, richiesto per la pagina, i suoi file e l'API."""
+        """Accesso HTTP Basic, richiesto per la pagina, i suoi file e l'API (se non è disattivato)."""
+        if self.server.authorization is None:
+            return True
         given = self.headers.get("Authorization", "")
         if hmac.compare_digest(given.encode("utf-8", "replace"), self.server.authorization):
             return True
@@ -110,9 +112,12 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, address, hub: Hub, tiles: Optional[TilePack] = None, login=DEFAULT_LOGIN):
-        user, password = login
-        if not (isinstance(user, str) and isinstance(password, str) and user and password and ":" not in user):
-            raise ValueError("utente e password della pagina non validi")
+        authorization = None  # login=None: pagina aperta a tutti
+        if login is not None:
+            user, password = login
+            if not (isinstance(user, str) and isinstance(password, str) and user and password and ":" not in user):
+                raise ValueError("utente e password della pagina non validi")
+            authorization = b"Basic " + base64.b64encode(f"{user}:{password}".encode("utf-8"))
         super().__init__(address, Handler)
         self.hub, self.tiles = hub, tiles
-        self.authorization = b"Basic " + base64.b64encode(f"{user}:{password}".encode("utf-8"))
+        self.authorization = authorization

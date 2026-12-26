@@ -32,6 +32,9 @@ La password di fabbrica è scritta qui, quindi la conoscono tutti: si cambia in 
 `"web": {"user": "...", "password": "..."}`. La pagina è in HTTP, non cifrata: chi ascolta la rete può
 leggere la password. Usarla solo nella rete di casa, non esporla su Internet.
 
+Con `"web": {"login": false}` la pagina non chiede la password: chiunque sia nella rete può leggere e inviare
+messaggi, quindi far trasmettere le schede vere. Adatto alle prove con schede simulate.
+
 ## APRS a 144.800 con una radio
 
 Con Dire Wolf, Hamlib e una scheda audio (SCU-17 o simile) le posizioni APRS ricevute compaiono sulla mappa:

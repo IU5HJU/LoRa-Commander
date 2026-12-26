@@ -128,6 +128,14 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(refused.exception.code, 401)
         self.assertNotIn("no", [m.text for m in self.hub.store.last()])
 
+    def test_login_can_be_disabled(self):
+        server = Server(("127.0.0.1", 0), self.hub, login=None)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with get(f"http://127.0.0.1:{server.server_port}/api/state", {}) as reply:
+            self.assertEqual(reply.status, 200)
+
     def test_send(self):
         self.assertEqual(self.post(b'{"board": "a", "text": "ciao"}'), 200)
         self.assertIn("ciao", [m.text for m in self.hub.store.last()])

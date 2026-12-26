@@ -37,6 +37,8 @@ def main(argv=None) -> int:
                 config = json.load(f)
             boards, web = config["boards"], config.get("web", {})
         login = (web.get("user", DEFAULT_LOGIN[0]), web.get("password", DEFAULT_LOGIN[1]))
+        if web.get("login", True) is False:  # solo false esplicito: un valore sbagliato non apre la pagina
+            login = None
         path = args.map or ("mappa.mbtiles" if os.path.exists("mappa.mbtiles") else None)
         tiles = TilePack(path) if path else None
         store = Store(args.db)
@@ -52,7 +54,9 @@ def main(argv=None) -> int:
     signal.signal(signal.SIGTERM, terminate)
     hub.start()
     logging.info("pagina su http://%s:%d (%d schede)", args.host, server.server_port, len(hub.boards))
-    if args.host not in ("127.0.0.1", "localhost") and login == DEFAULT_LOGIN:
+    if login is None:
+        logging.warning("login disattivato: chiunque raggiunga la pagina può leggere e inviare messaggi")
+    elif args.host not in ("127.0.0.1", "localhost") and login == DEFAULT_LOGIN:
         logging.warning("la pagina usa la password di fabbrica, che è pubblica: cambiarla nel file di configurazione")
     try:
         server.serve_forever()
