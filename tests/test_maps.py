@@ -4,13 +4,14 @@ import tempfile
 import threading
 import unittest
 import urllib.error
-import urllib.request
 from pathlib import Path
 
 from lora_commander.hub import Hub
 from lora_commander.maps import TilePack
 from lora_commander.server import Server
 from lora_commander.storage import Store
+
+from .test_hub import get
 
 
 class MapTest(unittest.TestCase):
@@ -29,12 +30,12 @@ class MapTest(unittest.TestCase):
             threading.Thread(target=server.serve_forever, daemon=True).start()
             url = f"http://127.0.0.1:{server.server_port}"
             try:
-                with urllib.request.urlopen(url + "/api/map") as response:
+                with get(url + "/api/map") as response:
                     self.assertEqual(json.load(response)["pack"]["bounds"], [10, 43, 11, 44])
-                with urllib.request.urlopen(url + "/tiles/2/1/0") as response:  # riga TMS 3 = XYZ 0
+                with get(url + "/tiles/2/1/0") as response:  # riga TMS 3 = XYZ 0
                     self.assertEqual(response.read(), b"\xab\xcd")
                 with self.assertRaises(urllib.error.HTTPError) as missing:
-                    urllib.request.urlopen(url + "/tiles/2/1/1")
+                    get(url + "/tiles/2/1/1")
                 missing.exception.close()
                 self.assertEqual(missing.exception.code, 404)
             finally:

@@ -1,4 +1,5 @@
 {
+  "web": {"user": "lora", "password": "commander"},
   "boards": [
     {"id": "vhf", "name": "APRS 144.800", "driver": "aprs", "options": {"callsign": "N0CALL-10", "tx": false, "rig": {}}},
     {"id": "meshcom", "name": "MeshCom di casa", "driver": "meshcom", "options": {"host": "192.168.1.50"}},

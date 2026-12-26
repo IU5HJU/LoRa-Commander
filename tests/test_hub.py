@@ -1,3 +1,4 @@
+import base64
 import json
 import tempfile
 import threading
@@ -14,6 +15,13 @@ from lora_commander.server import Server
 from lora_commander.storage import Store
 
 SIM = [{"id": "a", "driver": "simulator", "options": {"interval": 0.01, "callsign": "N0CALL"}}]
+
+
+AUTH = {"Authorization": "Basic " + base64.b64encode(b"lora:commander").decode()}
+
+
+def get(url, headers=AUTH):
+    return urllib.request.urlopen(urllib.request.Request(url, headers=headers))
 
 
 def wait_for(condition, timeout=3.0):
@@ -90,7 +98,7 @@ class ServerTest(unittest.TestCase):
         wait_for(lambda: self.hub.boards["a"].status == "online")
 
     def post(self, body, content_type="application/json"):
-        request = urllib.request.Request(self.url + "/api/send", data=body, headers={"Content-Type": content_type})
+        request = urllib.request.Request(self.url + "/api/send", data=body, headers={"Content-Type": content_type, **AUTH})
         try:
             with urllib.request.urlopen(request) as response:
                 return response.status
@@ -99,10 +107,26 @@ class ServerTest(unittest.TestCase):
             return error.code
 
     def test_page_and_state(self):
-        with urllib.request.urlopen(self.url + "/") as response:
+        with get(self.url + "/") as response:
             self.assertIn(b"LoRa-Commander", response.read())
-        with urllib.request.urlopen(self.url + "/api/state") as response:
+        with get(self.url + "/api/state") as response:
             self.assertEqual(json.load(response)["boards"][0]["status"], "online")
+
+    def test_login_is_required(self):
+        wrong = {"Authorization": "Basic " + base64.b64encode(b"lora:sbagliata").decode()}
+        for headers in ({}, wrong):
+            for path in ("/", "/map.js", "/api/state"):
+                with self.assertRaises(urllib.error.HTTPError) as refused:
+                    get(self.url + path, headers)
+                refused.exception.close()
+                self.assertEqual(refused.exception.code, 401, path)
+            request = urllib.request.Request(self.url + "/api/send", data=b'{"board": "a", "text": "no"}',
+                                             headers={"Content-Type": "application/json", **headers})
+            with self.assertRaises(urllib.error.HTTPError) as refused:
+                urllib.request.urlopen(request)
+            refused.exception.close()
+            self.assertEqual(refused.exception.code, 401)
+        self.assertNotIn("no", [m.text for m in self.hub.store.last()])
 
     def test_send(self):
         self.assertEqual(self.post(b'{"board": "a", "text": "ciao"}'), 200)

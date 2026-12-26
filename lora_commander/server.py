@@ -1,8 +1,11 @@
 """Pagina web e piccola API JSON, solo libreria standard: funziona senza Internet."""
 from __future__ import annotations
 
+import base64
+import hmac
 import json
 import re
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Optional
@@ -14,13 +17,32 @@ from .maps import TilePack
 WEB = Path(__file__).with_name("web")
 TILE = re.compile(r"/tiles/(\d{1,2})/(\d{1,7})/(\d{1,7})")
 MAX_BODY = 4096
+DEFAULT_LOGIN = ("lora", "commander")  # si cambia con "web" nel file di configurazione
 
 
 class Handler(BaseHTTPRequestHandler):
     server: "Server"
     timeout = 30
 
+    def _authorized(self) -> bool:
+        """Accesso HTTP Basic, richiesto per la pagina, i suoi file e l'API."""
+        given = self.headers.get("Authorization", "")
+        if hmac.compare_digest(given.encode("utf-8", "replace"), self.server.authorization):
+            return True
+        if given:
+            time.sleep(1)  # rallenta chi prova password a caso
+        body = b"Accesso riservato"
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="LoRa-Commander", charset="UTF-8"')
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        return False
+
     def do_GET(self):
+        if not self._authorized():
+            return
         tile = TILE.fullmatch(self.path)
         if self.path == "/":
             self._reply(200, "text/html; charset=utf-8", (WEB / "index.html").read_bytes())
@@ -40,6 +62,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "non trovato"})
 
     def do_POST(self):
+        if not self._authorized():
+            return
         if self.path != "/api/send":
             return self._json(404, {"error": "non trovato"})
         # Solo JSON: un modulo di un altro sito non può far trasmettere la scheda.
@@ -85,6 +109,10 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, hub: Hub, tiles: Optional[TilePack] = None):
+    def __init__(self, address, hub: Hub, tiles: Optional[TilePack] = None, login=DEFAULT_LOGIN):
+        user, password = login
+        if not (isinstance(user, str) and isinstance(password, str) and user and password and ":" not in user):
+            raise ValueError("utente e password della pagina non validi")
         super().__init__(address, Handler)
         self.hub, self.tiles = hub, tiles
+        self.authorization = b"Basic " + base64.b64encode(f"{user}:{password}".encode("utf-8"))

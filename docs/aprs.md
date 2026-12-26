@@ -50,8 +50,9 @@ Regolare il volume di ricezione (`alsamixer`) finché Dire Wolf segnala un «aud
 
 ## Trasmettere
 
-La trasmissione è **spenta**: si accende con `"tx": true` e il proprio nominativo. Da quel momento chi apre la
-pagina (senza password) può far trasmettere la radio: con `--host 0.0.0.0` usare solo una rete di casa fidata.
+La trasmissione è **spenta**: si accende con `"tx": true` e il proprio nominativo. Da quel momento chi entra nella
+pagina può far trasmettere la radio: cambiare la password di fabbrica e, con `--host 0.0.0.0`, usare solo una
+rete di casa fidata (la pagina è in HTTP, non cifrata).
 Dire Wolf accetta collegamenti KISS da tutta la rete: chiudere la porta 8001 nel firewall.
 
 - Senza destinatario il testo parte come bollettino `BLN0`; con un nominativo è un messaggio APRS.

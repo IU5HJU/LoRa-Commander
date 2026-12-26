@@ -16,7 +16,8 @@ cd LoRa-Commander
 python3 -m lora_commander
 ```
 
-Poi si apre <http://127.0.0.1:8080>. Senza `--config` partono tre schede simulate.
+Poi si apre <http://127.0.0.1:8080>: utente **`lora`**, password **`commander`**. Senza `--config` partono
+tre schede simulate.
 
 | Opzione | A cosa serve |
 |---|---|
@@ -26,8 +27,9 @@ Poi si apre <http://127.0.0.1:8080>. Senza `--config` partono tre schede simulat
 | `--db lora-commander.db` | file con lo storico dei messaggi |
 | `--map zona.mbtiles` | mappa di zona senza Internet (di base `mappa.mbtiles`, se c'è) |
 
-La pagina **non ha ancora una password**: con `--host 0.0.0.0` chiunque sia sulla rete può inviare
-messaggi dalle schede. Non esporla su Internet.
+La password di fabbrica è scritta qui, quindi la conoscono tutti: si cambia in `config.json` con
+`"web": {"user": "...", "password": "..."}`. La pagina è in HTTP, non cifrata: chi ascolta la rete può
+leggere la password. Usarla solo nella rete di casa, non esporla su Internet.
 
 ## APRS a 144.800 con una radio
 

@@ -10,7 +10,7 @@ import sys
 
 from .hub import Hub
 from .maps import TilePack
-from .server import Server
+from .server import DEFAULT_LOGIN, Server
 from .storage import Store
 
 DEMO = [
@@ -31,16 +31,18 @@ def main(argv=None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
     try:
-        boards = DEMO
+        boards, web = DEMO, {}
         if args.config:
             with open(args.config, encoding="utf-8") as f:
-                boards = json.load(f)["boards"]
+                config = json.load(f)
+            boards, web = config["boards"], config.get("web", {})
+        login = (web.get("user", DEFAULT_LOGIN[0]), web.get("password", DEFAULT_LOGIN[1]))
         path = args.map or ("mappa.mbtiles" if os.path.exists("mappa.mbtiles") else None)
         tiles = TilePack(path) if path else None
         store = Store(args.db)
         hub = Hub(boards, store)
-        server = Server((args.host, args.port), hub, tiles)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+        server = Server((args.host, args.port), hub, tiles, login)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         print(f"lora-commander: avvio non riuscito: {exc!r}", file=sys.stderr)
         return 1
 
@@ -50,8 +52,8 @@ def main(argv=None) -> int:
     signal.signal(signal.SIGTERM, terminate)
     hub.start()
     logging.info("pagina su http://%s:%d (%d schede)", args.host, server.server_port, len(hub.boards))
-    if args.host not in ("127.0.0.1", "localhost"):
-        logging.warning("la pagina non ha password: chi la raggiunge può inviare messaggi dalle schede")
+    if args.host not in ("127.0.0.1", "localhost") and login == DEFAULT_LOGIN:
+        logging.warning("la pagina usa la password di fabbrica, che è pubblica: cambiarla nel file di configurazione")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
