@@ -4,7 +4,8 @@ Programma per Raspberry Pi che riunisce in un solo posto più schede LoRa con fi
 (MeshCom, Meshtastic, VoLoRa, LoRa APRS e altri), collegate via USB, rete, Bluetooth o Wi-Fi.
 
 **Stato: prima versione.** C'è il driver **MeshCom** in rete (Wi-Fi), provato solo contro un nodo finto:
-**non ancora con una scheda vera**, né su un Raspberry Pi. Gli altri firmware sono solo simulati.
+**non ancora con una scheda vera**. Gli altri firmware sono solo simulati. Su un Raspberry Pi 4 è stato provato
+con le sole schede simulate.
 
 ## Provarlo
 
@@ -59,6 +60,34 @@ La scheda resta **In attesa** finché non manda il primo messaggio o la prima po
 
 Un messaggio "inviato" è partito dal Pi verso la scheda: la conferma di ricezione non è ancora mostrata.
 UDP non ha password: chi è sulla stessa rete può fingersi la scheda.
+
+## Avvio automatico all'accensione
+
+Il file [config/lora-commander.service](config/lora-commander.service) fa partire il programma con il
+Raspberry Pi e lo riavvia se si blocca. Prevede l'utente `pi` e la cartella `/home/pi/LoRa-Commander`: se sono
+diversi, cambiarli nel file.
+
+1. Preparare `config.json` (da `config.example.json`), **cambiando la password**: il servizio rende la pagina
+   raggiungibile da tutta la rete di casa. Poi renderlo leggibile solo al proprio utente:
+   ```
+   chmod 600 config.json
+   ```
+2. Installare e avviare il servizio:
+   ```
+   sudo cp config/lora-commander.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now lora-commander
+   ```
+
+| Comando | A cosa serve |
+|---|---|
+| `systemctl status lora-commander` | stato |
+| `sudo journalctl -u lora-commander -f` | registro in diretta |
+| `sudo systemctl restart lora-commander` | riavvia, dopo una modifica a `config.json` |
+| `sudo systemctl disable --now lora-commander` | ferma e toglie l'avvio automatico |
+
+Le schede simulate scrivono di continuo nello storico: se si usano solo quelle, conviene tenerlo in memoria
+con l'opzione `--db` indicata nel file, per non consumare la scheda SD.
 
 ## Prove
 

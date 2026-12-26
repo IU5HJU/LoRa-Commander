@@ -1,0 +1,21 @@
+# Avvio automatico di LoRa-Commander con systemd: istruzioni nel README.
+# Se l'utente o la cartella non sono questi, cambiare User, Group e WorkingDirectory.
+[Unit]
+Description=LoRa-Commander
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=pi
+Group=pi
+WorkingDirectory=/home/pi/LoRa-Commander
+RuntimeDirectory=lora-commander
+ExecStart=/usr/bin/python3 -m lora_commander --config config.json --host 0.0.0.0 --db lora-commander.db
+# Con sole schede simulate conviene lo storico in memoria, per non consumare la SD (si azzera a ogni riavvio):
+# --db /run/lora-commander/storico.db
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
