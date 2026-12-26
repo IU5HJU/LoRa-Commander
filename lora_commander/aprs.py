@@ -1,0 +1,178 @@
+"""AX.25 (solo trame UI) e APRS: il minimo per messaggi e posizioni.
+
+Riferimento: APRS Protocol Reference 1.0.1. Le posizioni sono confrontate nelle prove con `decode_aprs` di Dire Wolf.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import List, Optional
+
+
+@dataclass
+class Frame:
+    source: str
+    destination: str
+    path: List[str]
+    info: bytes
+
+
+@dataclass
+class Packet:
+    kind: str  # "position", "message" o "other"
+    sender: str
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    comment: str = ""
+    addressee: str = ""
+    text: str = ""
+    number: str = ""
+
+
+def _address(raw: bytes) -> str:
+    call = "".join(chr(b >> 1) for b in raw[:6]).rstrip()
+    ssid = (raw[6] >> 1) & 0x0F
+    return f"{call}-{ssid}" if ssid else call
+
+
+def parse_frame(data: bytes) -> Frame:
+    addresses, offset = [], 0
+    while True:
+        block = data[offset:offset + 7]
+        if len(block) < 7 or len(addresses) > 10:
+            raise ValueError("indirizzi AX.25 non validi")
+        addresses.append(_address(block))
+        offset += 7
+        if block[6] & 1:
+            break
+    if len(addresses) < 2 or data[offset:offset + 2] != b"\x03\xf0":
+        raise ValueError("non è una trama UI")
+    return Frame(addresses[1], addresses[0], addresses[2:], data[offset + 2:])
+
+
+def build_frame(source: str, destination: str, path: List[str], info: bytes) -> bytes:
+    addresses = [destination, source, *path]
+    out = bytearray()
+    for index, address in enumerate(addresses):
+        call, _, ssid = address.upper().partition("-")
+        number = int(ssid or 0)
+        if not re.fullmatch(r"[A-Z0-9]{1,6}", call) or not 0 <= number <= 15:
+            raise ValueError(f"indirizzo AX.25 non valido: {address}")
+        out += bytes(ord(c) << 1 for c in call.ljust(6))
+        # destinazione: bit di comando a 1; l'ultimo indirizzo ha il bit di fine
+        out.append(0x60 | (0x80 if index == 0 else 0) | number << 1 | (index == len(addresses) - 1))
+    return bytes(out) + b"\x03\xf0" + info
+
+
+def message_info(addressee: str, text: str) -> bytes:
+    return f":{addressee:<9}:{text}".encode("utf-8")
+
+
+def parse(frame: Frame) -> Packet:
+    return _parse_info(frame.source, frame.destination, frame.info, depth=0)
+
+
+def _parse_info(sender: str, destination: str, info: bytes, depth: int) -> Packet:
+    other = Packet("other", sender)
+    if not info:
+        return other
+    kind = chr(info[0])
+    if kind in "`'\x1c\x1d":
+        return _mic_e(sender, destination, info) or other
+    text = info.decode("utf-8", errors="replace")
+    if kind in "!=":
+        return _position(sender, text[1:]) or other
+    if kind in "/@":
+        return _position(sender, text[8:]) or other
+    if kind == ";" and len(text) > 18 and text[10] == "*":  # oggetto attivo
+        return _position(text[1:10].strip(), text[18:]) or other
+    if kind == ")":  # voce (item)
+        match = re.match(r"\)([^!_]{3,9})!", text)
+        return (match and _position(match[1].strip(), text[match.end():])) or other
+    if kind == ":" and len(text) > 10 and text[10] == ":":
+        addressee, body = text[1:10].strip(), text[11:]
+        if addressee == sender or re.match(r"(ack|rej)\w{1,5}\}?", body):
+            return other  # definizioni di telemetria e ricevute
+        body, _, number = body.partition("{")
+        return Packet("message", sender, addressee=addressee, text=body.rstrip(), number=number)
+    if kind == "}" and depth == 0:  # traffico di terze parti (arrivato da un iGate)
+        match = re.match(r"\}([A-Z0-9-]+)>([A-Z0-9-]+)[^:]*:", text)
+        if match:
+            inner = info[len(match[0].encode("utf-8")):]
+            return _parse_info(match[1], match[2], inner, depth=1)
+    return other
+
+
+def _base91(text: str) -> int:
+    value = 0
+    for char in text:
+        digit = ord(char) - 33
+        if not 0 <= digit < 91:
+            raise ValueError("base91")
+        value = value * 91 + digit
+    return value
+
+
+def _position(sender: str, text: str) -> Optional[Packet]:
+    try:
+        if text[:1].isdigit():  # formato esteso: 4346.00N/01100.00E-commento
+            match = re.match(r"(\d\d)([0-5 ][0-9 ]\.[0-9 ]{2})([NS]).(\d{3})([0-5 ][0-9 ]\.[0-9 ]{2})([EW]).", text)
+            if not match:
+                return None
+            # le cifre lasciate vuote (posizione approssimata) valgono zero
+            lat = int(match[1]) + float(match[2].replace(" ", "0")) / 60
+            lon = int(match[4]) + float(match[5].replace(" ", "0")) / 60
+            lat, lon = (-lat if match[3] == "S" else lat), (-lon if match[6] == "W" else lon)
+            comment = text[match.end():]
+        else:  # formato compresso
+            if len(text) < 13 or not re.match(r"[/\\A-Za-j]", text):
+                return None
+            lat = 90 - _base91(text[1:5]) / 380926
+            lon = -180 + _base91(text[5:9]) / 190463
+            comment = text[13:]
+    except ValueError:
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    return Packet("position", sender, lat=lat, lon=lon, comment=comment.strip())
+
+
+def _mic_e(sender: str, destination: str, info: bytes) -> Optional[Packet]:
+    """Mic-E: la latitudine sta nell'indirizzo di destinazione, la longitudine nel testo."""
+    dest = destination.split("-")[0]
+    if len(dest) != 6 or len(info) < 9:
+        return None
+    digits = ""
+    for char in dest:
+        if char.isdigit():
+            digits += char
+        elif "A" <= char <= "J":
+            digits += str(ord(char) - ord("A"))
+        elif "P" <= char <= "Y":
+            digits += str(ord(char) - ord("P"))
+        elif char in "KLZ":
+            digits += "0"
+        else:
+            return None
+    lat = int(digits[:2]) + (int(digits[2:4]) + int(digits[4:]) / 100) / 60
+    if dest[3] < "P":
+        lat = -lat
+    if not 38 <= info[2] <= 97:
+        return None
+    degrees, minutes, hundredths = info[1] - 28, info[2] - 28, info[3] - 28
+    if dest[4] >= "P":
+        degrees += 100
+    if 180 <= degrees <= 189:
+        degrees -= 80
+    elif 190 <= degrees <= 199:
+        degrees -= 190
+    if minutes >= 60:
+        minutes -= 60
+    if not (0 <= degrees <= 180 and 0 <= minutes < 60 and 0 <= hundredths < 100 and abs(lat) <= 90):
+        return None
+    lon = degrees + (minutes + hundredths / 100) / 60
+    if dest[5] >= "P":
+        lon = -lon
+    comment = info[9:].decode("utf-8", errors="replace")
+    comment = re.sub(r"^[>\]`']?(.{3}\})?", "", comment)  # tipo di apparato e quota
+    return Packet("position", sender, lat=lat, lon=lon, comment="".join(c for c in comment if c.isprintable()).strip())

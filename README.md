@@ -29,6 +29,11 @@ Poi si apre <http://127.0.0.1:8080>. Senza `--config` partono tre schede simulat
 La pagina **non ha ancora una password**: con `--host 0.0.0.0` chiunque sia sulla rete può inviare
 messaggi dalle schede. Non esporla su Internet.
 
+## APRS a 144.800 con una radio
+
+Con Dire Wolf, Hamlib e una scheda audio (SCU-17 o simile) le posizioni APRS ricevute compaiono sulla mappa:
+[docs/aprs.md](docs/aprs.md).
+
 ## La mappa
 
 La mappa resta sempre visibile: di fianco su schermo largo, in alto sul telefono. Lo sfondo **Zona** usa il

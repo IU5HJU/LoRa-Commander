@@ -111,6 +111,6 @@ class Hub:
         with self.lock:
             nodes = sorted((asdict(n) for n in self.nodes.values()), key=lambda n: -n["last_seen"])
         boards = [{"id": b.id, "name": b.name, "firmware": b.driver.firmware, "status": b.status,
-                   "error": b.error, "last_contact": b.last_contact, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
+                   "error": b.error, "last_contact": b.last_contact, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
         return {"now": time.time(), "boards": boards, "nodes": nodes,
                 "messages": [asdict(m) for m in self.store.last()]}

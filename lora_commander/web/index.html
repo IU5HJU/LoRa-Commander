@@ -64,7 +64,7 @@
   .chip.offline { background:var(--error-container); color:var(--on-error-container); }
   .panel { background:var(--container-low); border:1px solid var(--outline-variant); border-radius:16px; overflow:hidden; }
   form { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px; padding:16px; border-bottom:1px solid var(--outline-variant); }
-  #board { grid-column:1 / -1; }
+  #to { width:12ch; }
   select, input, button { font:inherit; min-height:48px; }
   select, input { background:transparent; color:var(--on-surface); border:1px solid var(--outline); border-radius:4px; padding:0 16px; }
   select option { background:var(--container); color:var(--on-surface); }
@@ -113,7 +113,8 @@
       <div class="panel">
         <form id="form">
           <select id="board" aria-label="Scheda"></select>
-          <input id="text" placeholder="Messaggio a tutti" aria-label="Messaggio" autocomplete="off">
+          <input id="to" placeholder="A tutti" aria-label="Destinatario" autocomplete="off" maxlength="9">
+          <input id="text" placeholder="Messaggio" aria-label="Messaggio" autocomplete="off">
           <button>Invia</button>
         </form>
         <div id="messages"></div>
@@ -145,7 +146,7 @@ function show(s) {
 
   $("boards").replaceChildren(...s.boards.map(b => el("div", "card",
     el("div", "head", el("div", "title", b.name), el("span", "chip label " + b.status, STATUS[b.status])),
-    el("div", "label muted", b.firmware + " · " + (b.error || (b.last_contact ? "ultimo dato " + ago(s.now - b.last_contact) : "nessun dato ricevuto"))))));
+    el("div", "label muted", [b.firmware, b.info].filter(Boolean).join(" · ") + " · " + (b.error || (b.last_contact ? "ultimo dato " + ago(s.now - b.last_contact) : "nessun dato ricevuto"))))));
 
   const ids = s.boards.map(b => b.id).join("\n");
   if ($("board").dataset.ids !== ids) {
@@ -172,7 +173,8 @@ function show(s) {
       el("div", "body",
         el("div", "title", name),
         el("div", "muted", (names[n.board_id] || n.board_id) + " · " + ago(s.now - n.last_seen)),
-        el("div", "label muted", details.join(" · "))));
+        el("div", "label muted", details.join(" · ")),
+        el("div", "muted", n.comment || "")));
     if (n.lat !== null) row.onclick = () => LoRaMap.show(n);
     return row;
   });
@@ -195,7 +197,7 @@ $("form").addEventListener("submit", async ev => {
   ev.preventDefault();
   try {
     const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json" },
-                                        body: JSON.stringify({ board: $("board").value, text: $("text").value }) });
+                                        body: JSON.stringify({ board: $("board").value, text: $("text").value, to: $("to").value.trim() }) });
     const data = await r.json();
     $("alert").textContent = r.ok ? "" : data.error;
     if (r.ok) { $("text").value = ""; await refresh(); }

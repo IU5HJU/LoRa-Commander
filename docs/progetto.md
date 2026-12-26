@@ -39,6 +39,7 @@ Da verificare sulle versioni delle schede che si useranno: nessuna è ancora pro
 | MeshCom | JSON via UDP in rete (**driver scritto**, `drivers/meshcom.py`) |
 | LoRa APRS | KISS su TCP o seriale, secondo il firmware |
 | VoLoRa | seriale USB o rete |
+| APRS su radio analogica | Dire Wolf in KISS e rigctld (**driver scritto**, [aprs.md](aprs.md)) |
 
 ## Scelte e limiti
 

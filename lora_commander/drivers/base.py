@@ -25,6 +25,7 @@ class NotConnected(Exception):
 class Driver:
     firmware = "?"
     max_text_bytes = 0  # 0 = la scheda non può inviare testo
+    info = ""  # stato in più mostrato nella scheda, per esempio la frequenza
 
     def __init__(self, board_id: str, options: dict):
         self.board_id = board_id
