@@ -57,7 +57,7 @@ class AlertTest(unittest.TestCase):
 
     def test_worst_wins_and_reasons(self):
         self.assertEqual(alert({"temp": -1.5, "wind": 70, "rain": 1}),
-                         {"level": 2, "reasons": ["vento 70 km/h", "gelo -1,5 °C"], "fields": ["wind", "temp"]})
+                         {"level": 2, "reasons": ["vento 70 km/h", "gelo -1,5 °C"], "fields": ["wind", "temp"], "red": ["wind"]})
 
 
 class HubWeatherTest(unittest.TestCase):

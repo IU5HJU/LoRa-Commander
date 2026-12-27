@@ -35,8 +35,8 @@ ALERTS = {
 
 
 def alert(values: dict) -> dict:
-    """Livello (0 normale, 1 giallo, 2 rosso), motivi e campi che superano le soglie."""
-    level, reasons, fields = 0, [], []
+    """Livello (0 normale, 1 giallo, 2 rosso), motivi, campi oltre una soglia e, fra questi, quelli oltre la rossa."""
+    level, reasons, fields, over_red = 0, [], [], []
     for key, (name, unit, yellow, red) in ALERTS.items():
         value = values.get(key)
         if value is None:
@@ -47,7 +47,9 @@ def alert(values: dict) -> dict:
             level = max(level, reached)
             reasons.append(f"{name} {value:g} {unit}".replace(".", ","))
             fields.append(key)
-    return {"level": level, "reasons": reasons, "fields": fields}
+            if reached == 2:
+                over_red.append(key)
+    return {"level": level, "reasons": reasons, "fields": fields, "red": over_red}
 
 
 def clean(values: dict) -> dict:

@@ -49,7 +49,7 @@ class Handler(BaseHTTPRequestHandler):
         tile = TILE.fullmatch(self.path)
         if self.path == "/":
             self._reply(200, "text/html; charset=utf-8", (WEB / "index.html").read_bytes())
-        elif self.path in ("/map.js", "/vector.js"):
+        elif self.path in ("/map.js", "/vector.js", "/alarm.js"):
             self._reply(200, "text/javascript; charset=utf-8", (WEB / self.path[1:]).read_bytes())
         elif self.path == "/api/map":
             self._json(200, {"pack": self.server.tiles.info if self.server.tiles else None})

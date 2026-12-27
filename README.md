@@ -74,6 +74,11 @@ Sono soglie di questo programma (`ALERTS` in `weather.py`), **non** le allerte u
 non dicono in quanto tempo è caduta la «Pioggia». Dopo un'ora il dato è vecchio: l'etichetta torna grigia, con il solo
 bordo colorato.
 
+Con la spunta **«Avvisa con suono e riquadro»**, sopra l'elenco del meteo, ogni soglia rossa fa suonare la pagina e apre un
+riquadro in alto, che resta finché non si preme «Ho visto» o la situazione finisce. È spenta di base e vale per il solo
+browser in cui si mette. La pagina deve restare aperta e, dopo averla ricaricata, va toccata una volta: prima i browser
+bloccano il suono.
+
 Un dato va in mappa solo se si conosce la **posizione** della stazione. Altrimenti resta in archivio (30 giorni) e compare
 appena la posizione arriva, da qualunque scheda; le posizioni si ricordano per 90 giorni. Se una stazione non manda la posizione, si può scrivere in
 `config.json` (latitudine, longitudine):
