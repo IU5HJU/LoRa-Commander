@@ -24,6 +24,32 @@ LIMITS = {"temp": (-50, 60), "humidity": (1, 100), "rain": (0, 500), "rain_day":
 TITLE = re.compile(r"\s*meteo\b\s*(.*?)\s*(?:-|:|\btemp)", re.I)
 
 
+# Soglie di attenzione (gialla, rossa) scelte per questo programma: non sono le allerte ufficiali.
+ALERTS = {
+    "rain": ("pioggia", "mm", 10, 30),
+    "rain_day": ("pioggia da mezzanotte", "mm", 50, 100),
+    "wind": ("vento", "km/h", 40, 62),
+    "gust": ("raffica", "km/h", 60, 90),
+    "temp": ("gelo", "°C", 0, -5),  # qui conta scendere
+}
+
+
+def alert(values: dict) -> dict:
+    """Livello (0 normale, 1 giallo, 2 rosso), motivi e campi che superano le soglie."""
+    level, reasons, fields = 0, [], []
+    for key, (name, unit, yellow, red) in ALERTS.items():
+        value = values.get(key)
+        if value is None:
+            continue
+        sign = -1 if red < yellow else 1
+        reached = (value * sign >= yellow * sign) + (value * sign >= red * sign)
+        if reached:
+            level = max(level, reached)
+            reasons.append(f"{name} {value:g} {unit}".replace(".", ","))
+            fields.append(key)
+    return {"level": level, "reasons": reasons, "fields": fields}
+
+
 def clean(values: dict) -> dict:
     """Solo i valori presenti e credibili."""
     out = {}

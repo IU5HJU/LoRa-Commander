@@ -60,6 +60,20 @@ c'è rete, altrimenti disegna i quadrati dei locatori. Come preparare il file: [
 Dopo un'ora l'etichetta diventa **grigia**, con l'età del dato; dopo un giorno sparisce. Sono valori scritti da chi li
 trasmette: il programma scarta solo quelli impossibili.
 
+L'etichetta diventa **gialla** o **rossa**, e la stazione sale in cima all'elenco, quando un valore raggiunge queste soglie:
+
+| | Gialla | Rossa |
+|---|---|---|
+| Pioggia | 10 mm | 30 mm |
+| Pioggia da mezzanotte | 50 mm | 100 mm |
+| Vento | 40 km/h | 62 km/h |
+| Raffica | 60 km/h | 90 km/h |
+| Gelo | 0 °C o meno | -5 °C o meno |
+
+Sono soglie di questo programma (`ALERTS` in `weather.py`), **non** le allerte ufficiali della Protezione Civile. I messaggi
+non dicono in quanto tempo è caduta la «Pioggia». Dopo un'ora il dato è vecchio: l'etichetta torna grigia, con il solo
+bordo colorato.
+
 Un dato va in mappa solo se si conosce la **posizione** della stazione. Altrimenti resta in archivio (30 giorni) e compare
 appena la posizione arriva, da qualunque scheda; le posizioni si ricordano per 90 giorni. Se una stazione non manda la posizione, si può scrivere in
 `config.json` (latitudine, longitudine):

@@ -8,7 +8,7 @@ from lora_commander.hub import Hub
 from lora_commander.model import Message, Node, Weather
 from lora_commander.radar import HALF, LayerTimes, random_tile
 from lora_commander.storage import Store
-from lora_commander.weather import from_meshcom, from_text
+from lora_commander.weather import alert, from_meshcom, from_text
 
 # Testo vero, ricevuto il 27/12/2026 sul gruppo 22299.
 REAL = ("METEO Bientina(Pi) - Temp: 7°C Umid: 91% Pioggia: 0.0mm Da mezzanotte: 0.0mm Vento: 0Km/h "
@@ -47,6 +47,19 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(from_meshcom("a", "X", {"temp1": 21, "temp2": 4.5}, 5.0).temp, 4.5)  # quello esterno
 
 
+class AlertTest(unittest.TestCase):
+    def test_thresholds(self):
+        for values, level in (({}, 0), ({"rain": 9.9, "rain_day": 49, "wind": 39, "gust": 59, "temp": 0.1}, 0),
+                              ({"rain": 10}, 1), ({"rain": 30}, 2), ({"rain_day": 50}, 1), ({"rain_day": 100}, 2),
+                              ({"wind": 40}, 1), ({"wind": 62}, 2), ({"gust": 60}, 1), ({"gust": 90}, 2),
+                              ({"temp": 0}, 1), ({"temp": -4.9}, 1), ({"temp": -5}, 2), ({"temp": None}, 0)):
+            self.assertEqual(alert(values)["level"], level, values)
+
+    def test_worst_wins_and_reasons(self):
+        self.assertEqual(alert({"temp": -1.5, "wind": 70, "rain": 1}),
+                         {"level": 2, "reasons": ["vento 70 km/h", "gelo -1,5 °C"], "fields": ["wind", "temp"]})
+
+
 class HubWeatherTest(unittest.TestCase):
     def test_text_message_becomes_weather_and_survives_restart(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -77,6 +90,7 @@ class HubWeatherTest(unittest.TestCase):
             # la posizione arriva dopo, da un'altra scheda, ed è di 20 giorni fa quando si riavvia
             hub.boards["b"].node(Node("b", "N0CALL-1", last_seen=now - 20 * 86400, lat=43.7, lon=10.6))
             self.assertEqual(hub.snapshot()["weather"][0]["lat"], 43.7)
+            self.assertEqual(hub.snapshot()["weather"][0]["alert"]["level"], 0)
             store.close()
             store = Store(path)
             snapshot = Hub(SIM, store).snapshot()

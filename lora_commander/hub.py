@@ -11,7 +11,7 @@ from typing import Dict, Iterable, Optional, Tuple
 from .drivers import DRIVERS, Driver
 from .model import Message, Node, Weather
 from .storage import Store
-from .weather import from_text
+from .weather import alert, from_text
 
 STATION_AGE = 7 * 86400  # stazioni che si ritrovano dopo un riavvio
 WEATHER_AGE = 86400  # misure meteo più vecchie non si mostrano
@@ -173,6 +173,7 @@ class Hub:
                 n["lat"], n["lon"] = self.positions[n["node_id"].upper()]
         for w in weather:  # il meteo vale solo con una posizione: quella trasmessa o, se manca, quella del config
             call = w["station"].upper()
+            w["alert"] = alert(w)
             w["lat"], w["lon"] = self.located.get(call) or self.positions.get(call) or (None, None)
         boards = [{"id": b.id, "name": b.name, "firmware": b.driver.firmware, "status": b.status,
                    "error": b.error, "last_contact": b.last_contact, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]

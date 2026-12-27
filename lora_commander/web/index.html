@@ -47,6 +47,9 @@
   .map-bottom { position:absolute; left:12px; bottom:24px; max-width:calc(100% - 96px); display:grid; gap:8px; justify-items:start; pointer-events:none; }
   #map-legend, #map-info { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
   #map-legend > div:last-child { display:flex; flex-wrap:wrap; gap:2px 10px; margin-top:4px; }
+  .alert1, .alert2 { border-radius:4px; padding:2px 8px; width:fit-content; font-weight:600; }
+  .alert1 { background:#ffd23f; color:#191c20; }
+  .alert2 { background:#b3261e; color:#fff; }
   #map-legend i { display:inline-block; width:12px; height:12px; margin-right:4px; vertical-align:-2px; border:1px solid #0003; }
   .late { color:var(--error); font-weight:500; }
   #map-note { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
@@ -215,10 +218,12 @@ function show(s) {
   LoRaMap.update(s);
   // Senza una posizione il dato non serve sulla mappa: resta in archivio e compare appena la posizione arriva.
   const waiting = [...new Set(s.weather.filter(w => w.lat === null).map(w => w.station + (w.place ? " (" + w.place + ")" : "")))];
-  const readings = s.weather.filter(w => w.lat !== null).map(w => {
-    const old = s.now - w.ts > 3600;
+  const isOld = w => s.now - w.ts > 3600, urgency = w => isOld(w) ? 0 : w.alert.level;
+  const readings = s.weather.filter(w => w.lat !== null).sort((a, b) => urgency(b) - urgency(a)).map(w => {
+    const old = isOld(w);
     const row = el("div", "located", el("div", "body",
       el("div", "title", w.station + (w.place ? " · " + w.place : "")),
+      ...(w.alert.level ? [el("div", "alert" + w.alert.level, LoRaMap.alertText(w))] : []),
       el("div", "", LoRaMap.longText(w)),
       el("div", old ? "label late" : "label muted", LoRaMap.origin(w) + (old ? ", dato vecchio" : ""))));
     row.onclick = () => LoRaMap.show(w);
