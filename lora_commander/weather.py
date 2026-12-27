@@ -7,15 +7,16 @@ from typing import Optional
 from .model import Weather
 
 NUMBER = r"\s*[:=]?\s*(-?\d+(?:[.,]\d+)?)"
-# Esempio vero: METEO Bientina(Pi) - Temp: 7°C Umid: 91% Pioggia: 0.0mm Da mezzanotte: 0.0mm Vento: 0Km/h Pressione: 1008.13mb
+# Esempi veri: METEO Bientina(Pi) - Temp: 7°C Umid: 91% Pioggia: 0.0mm Da mezzanotte: 0.0mm Vento: 0Km/h Pressione: 1008.13mb
+#   METEO FIRENZE JN53os  - TEMP: 10°C RH: 68% PCPN : 0.0mm WSPD: 2Km/h WDIR: 112° QNH: 1015.92hPa
 FIELDS = {
     "temp": re.compile(r"\btemp(?:eratura)?\.?" + NUMBER, re.I),
-    "humidity": re.compile(r"\bumid(?:it[aà])?\.?" + NUMBER, re.I),
-    "rain": re.compile(r"\bpioggia" + NUMBER, re.I),
+    "humidity": re.compile(r"\b(?:umid(?:it[aà])?|rh)\.?" + NUMBER, re.I),
+    "rain": re.compile(r"\b(?:pioggia|pcpn)" + NUMBER, re.I),
     "rain_day": re.compile(r"\bda mezzanotte" + NUMBER, re.I),
-    "wind": re.compile(r"\bvento" + NUMBER + r"\s*km/h", re.I),
+    "wind": re.compile(r"\b(?:vento|wspd)" + NUMBER + r"\s*km/h", re.I),
     "gust": re.compile(r"\braffic(?:a|he)" + NUMBER + r"\s*km/h", re.I),
-    "pressure": re.compile(r"\bpress(?:ione)?\.?" + NUMBER, re.I),
+    "pressure": re.compile(r"\b(?:press(?:ione)?|qnh)\.?" + NUMBER, re.I),
 }
 # Fuori da questi limiti il valore è un errore e si scarta.
 LIMITS = {"temp": (-50, 60), "humidity": (1, 100), "rain": (0, 500), "rain_day": (0, 2000), "wind": (0, 400),

@@ -22,6 +22,12 @@ class ParseTest(unittest.TestCase):
             "a", "N0CALL-1", "text", 5.0, place="Bientina(Pi)", temp=7, humidity=91, rain=0, rain_day=0, wind=0,
             pressure=1008.13))
 
+    def test_real_text_with_english_abbreviations(self):
+        text = "METEO FIRENZE JN53os  - TEMP: 10°C RH: 68% PCPN : 0.0mm WSPD: 2Km/h WDIR: 112° QNH: 1015.92hPa"
+        self.assertEqual(from_text("a", "N0CALL-1", text, 5.0), Weather(
+            "a", "N0CALL-1", "text", 5.0, place="FIRENZE JN53os", temp=10, humidity=68, rain=0, wind=2,
+            pressure=1015.92))
+
     def test_negative_comma_and_gust(self):
         w = from_text("a", "X", "Meteo Abetone: Temp -3,5°C Vento 40 km/h Raffica: 72 Km/h", 5.0)
         self.assertEqual((w.place, w.temp, w.wind, w.gust), ("Abetone", -3.5, 40, 72))
