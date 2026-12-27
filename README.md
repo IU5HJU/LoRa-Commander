@@ -3,13 +3,14 @@
 Programma per Raspberry Pi che riunisce in un solo posto più schede LoRa con firmware diversi
 (MeshCom, Meshtastic, VoLoRa, LoRa APRS e altri), collegate via USB, rete, Bluetooth o Wi-Fi.
 
-**Stato: prima versione.** C'è il driver **MeshCom** in rete (Wi-Fi), provato solo contro un nodo finto:
+**Stato: prima versione.** C'è il driver **MeshCom**, in rete (Wi-Fi) e via Bluetooth, provato solo contro un nodo finto:
 **non ancora con una scheda vera**. Gli altri firmware sono solo simulati. Su un Raspberry Pi 4 è stato provato
 con le sole schede simulate.
 
 ## Provarlo
 
-Serve Python 3.9 o successivo; nessuna libreria da installare e nessuna connessione a Internet.
+Serve Python 3.9 o successivo; nessuna libreria da installare (solo il Bluetooth ne chiede una) e nessuna
+connessione a Internet.
 
 ```
 git clone https://github.com/IU5HJU/LoRa-Commander.git
@@ -26,6 +27,7 @@ tre schede simulate.
 | `--host 0.0.0.0` | rende la pagina raggiungibile dal telefono nella rete di casa |
 | `--port 8080` | porta della pagina |
 | `--db lora-commander.db` | file con lo storico dei messaggi |
+| `--scan-bt` | elenca i nodi MeshCom vicini via Bluetooth ed esce |
 | `--map zona.mbtiles` | mappa di zona senza Internet (di base `mappa.mbtiles`, se c'è) |
 
 La password di fabbrica è scritta qui, quindi la conoscono tutti: si cambia in `config.json` con
@@ -63,6 +65,33 @@ La scheda resta **In attesa** finché non manda il primo messaggio o la prima po
 
 Un messaggio "inviato" è partito dal Pi verso la scheda: la conferma di ricezione non è ancora mostrata.
 UDP non ha password: chi è sulla stessa rete può fingersi la scheda.
+
+## Collegare una scheda MeshCom via Bluetooth
+
+Non serve il Wi-Fi: basta che la scheda sia a pochi metri dal Pi. **Il nodo accetta un solo collegamento
+Bluetooth:** finché è collegato il Pi, l'app sul telefono resta fuori, e viceversa.
+
+1. Sul Pi, la libreria Bluetooth (non serve l'abbinamento, cioè il pairing):
+   ```
+   sudo apt install python3-bleak
+   ```
+2. Sulla scheda, dalla console seriale, impostare un PIN: senza, chiunque sia vicino può collegarsi e
+   trasmettere. Se il Bluetooth fosse spento, `--ble on`.
+   ```
+   --btcode 123456
+   ```
+3. Chiudere l'app sul telefono e cercare la scheda (compare come `MC-xxxx-NOMINATIVO`):
+   ```
+   python3 -m lora_commander --scan-bt
+   ```
+4. In `config.json`, con il nominativo o l'indirizzo Bluetooth in `device`:
+   ```
+   {"id": "meshcom", "name": "MeshCom di casa", "driver": "meshcom-bt",
+    "options": {"device": "N0CALL-1", "pin": 123456}}
+   ```
+
+Se la scheda si allontana o si spegne, il Pi riprova da solo. I messaggi arrivati nel frattempo restano nella
+memoria del nodo, finché c'è posto, e vengono letti al nuovo collegamento.
 
 ## Avvio automatico all'accensione
 

@@ -91,21 +91,88 @@ class _Listener:
         self.sock.close()
 
 
-class MeshComDriver(Driver):
+class MeshComBase(Driver):
+    """Quello che non dipende da come il nodo è collegato (rete o Bluetooth)."""
     firmware = "MeshCom"
     max_text_bytes = 150
 
     def __init__(self, board_id: str, options: dict):
         super().__init__(board_id, options)
+        self.callsign = str(options.get("callsign", ""))
+        self._sent: list = []  # (scadenza, destinatario, testo): per riconoscere l'eco del nodo
+        self._lock = threading.Lock()
+
+    def handle_item(self, item: dict, sink: Sink) -> None:
+        """Consegna un messaggio o una posizione, nel formato JSON dell'interfaccia UDP del nodo."""
+        kind, origin = item.get("type"), item.get("src_type")
+        if kind not in ("msg", "pos"):
+            return  # conferme e telemetria: non ancora usate
+        path = str(item["src"]).split(",")  # mittente, poi chi ha ripetuto
+        sender = path[0]
+        own = origin == "node"
+        if own:
+            self.callsign = sender
+        seen = item.get("heard_at") or time.time()  # via Bluetooth il nodo dice quando ha ricevuto
+        # RSSI e SNR sono dell'ultimo salto: valgono per il mittente solo se sentito direttamente.
+        direct = origin == "lora" and len(path) == 1 and (item.get("rssi"), item.get("snr")) != (0, 0)
+        rssi = item.get("rssi") if direct else None
+        snr = item.get("snr") if direct else None
+
+        if kind == "pos":
+            lat, lon = _coordinate(item, "lat", "lat_dir", "S"), _coordinate(item, "long", "long_dir", "W")
+            if (lat, lon) == (0, 0):
+                lat = lon = None
+            battery = item.get("batt")
+            sink.node(Node(self.board_id, sender, name=sender, last_seen=seen, lat=lat, lon=lon,
+                           rssi=rssi, snr=snr, battery=int(battery) if battery else None, own=own))
+            return
+
+        text = str(item["msg"])
+        if ACK_TEXT.fullmatch(text):
+            return
+        destination = str(item.get("dst") or "*").split(",")[0]
+        recipient = None if destination == "*" else destination
+        if recipient and not recipient.isdigit():
+            text = ACK_REQUEST.sub("", text)
+        if own and self._is_echo(recipient, text):
+            return
+        if not own and sender != self.callsign:
+            sink.node(Node(self.board_id, sender, name=sender, last_seen=seen, rssi=rssi, snr=snr))
+        sink.message(Message(self.board_id, "tx" if own else "rx", sender, text, recipient=recipient,
+                             ts=seen, rssi=rssi, snr=snr))
+
+    def _is_echo(self, recipient: Optional[str], text: str) -> bool:
+        with self._lock:
+            now = time.monotonic()
+            self._sent = [s for s in self._sent if s[0] > now]
+            for entry in self._sent:
+                # nei messaggi diretti il nodo cambia "{" in "("
+                if entry[1] == recipient and entry[2].replace("{", "(") == text.replace("{", "("):
+                    self._sent.remove(entry)
+                    return True
+        return False
+
+    def _expect_echo(self, to: Optional[str], text: str) -> tuple:
+        entry = (time.monotonic() + ECHO_SECONDS, to, text)
+        with self._lock:
+            self._sent.append(entry)
+        return entry
+
+    def _forget_echo(self, entry: tuple) -> None:
+        with self._lock:
+            if entry in self._sent:
+                self._sent.remove(entry)
+
+
+class MeshComDriver(MeshComBase):
+    def __init__(self, board_id: str, options: dict):
+        super().__init__(board_id, options)
         self.host = str(options.get("host", ""))
         if not self.host:
             raise ValueError(f"scheda {board_id}: manca options.host (indirizzo del nodo MeshCom)")
-        self.callsign = str(options.get("callsign", ""))
         self.port = int(options.get("port", PORT))
         self.listen = (str(options.get("listen", "0.0.0.0")), int(options.get("listen_port", PORT)))
         self._link = None  # (socket, indirizzo del nodo) mentre run() è attivo
-        self._sent: list = []  # (scadenza, destinatario, testo): per riconoscere l'eco del nodo
-        self._lock = threading.Lock()
 
     def run(self, sink: Sink, stop: threading.Event) -> None:
         ip = socket.gethostbyname(self.host)
@@ -129,53 +196,7 @@ class MeshComDriver(Driver):
             listener.leave(ip)
 
     def handle(self, data: bytes, sink: Sink) -> None:
-        item = json.loads(data.decode("utf-8", errors="replace"))
-        kind, origin = item.get("type"), item.get("src_type")
-        if kind not in ("msg", "pos"):
-            return  # conferme e telemetria: non ancora usate
-        path = str(item["src"]).split(",")  # mittente, poi chi ha ripetuto
-        sender = path[0]
-        own = origin == "node"
-        if own:
-            self.callsign = sender
-        # RSSI e SNR sono dell'ultimo salto: valgono per il mittente solo se sentito direttamente.
-        direct = origin == "lora" and len(path) == 1 and (item.get("rssi"), item.get("snr")) != (0, 0)
-        rssi = item.get("rssi") if direct else None
-        snr = item.get("snr") if direct else None
-
-        if kind == "pos":
-            lat, lon = _coordinate(item, "lat", "lat_dir", "S"), _coordinate(item, "long", "long_dir", "W")
-            if (lat, lon) == (0, 0):
-                lat = lon = None
-            battery = item.get("batt")
-            sink.node(Node(self.board_id, sender, name=sender, last_seen=time.time(), lat=lat, lon=lon,
-                           rssi=rssi, snr=snr, battery=int(battery) if battery else None, own=own))
-            return
-
-        text = str(item["msg"])
-        if ACK_TEXT.fullmatch(text):
-            return
-        destination = str(item.get("dst") or "*").split(",")[0]
-        recipient = None if destination == "*" else destination
-        if recipient and not recipient.isdigit():
-            text = ACK_REQUEST.sub("", text)
-        if own and self._is_echo(recipient, text):
-            return
-        if not own and sender != self.callsign:
-            sink.node(Node(self.board_id, sender, name=sender, last_seen=time.time(), rssi=rssi, snr=snr))
-        sink.message(Message(self.board_id, "tx" if own else "rx", sender, text, recipient=recipient,
-                             ts=time.time(), rssi=rssi, snr=snr))
-
-    def _is_echo(self, recipient: Optional[str], text: str) -> bool:
-        with self._lock:
-            now = time.monotonic()
-            self._sent = [s for s in self._sent if s[0] > now]
-            for entry in self._sent:
-                # nei messaggi diretti il nodo cambia "{" in "("
-                if entry[1] == recipient and entry[2].replace("{", "(") == text.replace("{", "("):
-                    self._sent.remove(entry)
-                    return True
-        return False
+        self.handle_item(json.loads(data.decode("utf-8", errors="replace")), sink)
 
     def send_text(self, text: str, to: Optional[str] = None) -> str:
         destination = to or "*"
@@ -187,14 +208,11 @@ class MeshComDriver(Driver):
         link = self._link
         if link is None:
             raise NotConnected("scheda non collegata")
-        entry = (time.monotonic() + ECHO_SECONDS, to, text)
-        with self._lock:
-            self._sent.append(entry)
+        entry = self._expect_echo(to, text)
         try:
             link[0].sendto(data, link[1])
         except OSError as exc:
-            with self._lock:
-                self._sent.remove(entry)
+            self._forget_echo(entry)
             raise NotConnected(f"invio non riuscito: {exc}") from exc
         return self.callsign or self.board_id
 

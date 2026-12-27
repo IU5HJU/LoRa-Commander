@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import logging
 import os
 import signal
 import sys
 
+from .drivers.meshcom_bt import list_nodes
 from .hub import Hub
 from .maps import TilePack
 from .server import DEFAULT_LOGIN, Server
@@ -27,8 +29,17 @@ def main(argv=None) -> int:
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--db", default="lora-commander.db", help="storico dei messaggi")
     parser.add_argument("--map", help="mappa di zona MBTiles (di base mappa.mbtiles, se c'è)")
+    parser.add_argument("--scan-bt", action="store_true", help="elenca i nodi MeshCom vicini via Bluetooth ed esce")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+    if args.scan_bt:
+        try:
+            asyncio.run(list_nodes())
+        except Exception as exc:  # libreria assente, Bluetooth spento...
+            print(f"lora-commander: ricerca non riuscita: {exc}", file=sys.stderr)
+            return 1
+        return 0
 
     try:
         boards, web = DEMO, {}
