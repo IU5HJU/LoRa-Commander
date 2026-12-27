@@ -60,6 +60,30 @@ class HubWeatherTest(unittest.TestCase):
         self.assertEqual([(w["station"], w["temp"], w["lat"]) for w in snapshot["weather"]], [("N0CALL-1", 7, 43.7)])
         self.assertEqual([(n["node_id"], n["lat"], n["own"]) for n in snapshot["nodes"]], [("N0CALL-1", 43.7, False)])
 
+    def test_reading_waits_for_a_position(self):
+        now = time.time()
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / "s.db")
+            store = Store(path)
+            hub = Hub([*SIM, {"id": "b", "driver": "simulator", "options": {}}], store)
+            hub.boards["a"].message(Message("a", "rx", "N0CALL-1", REAL, ts=now - 3000))
+            self.assertIsNone(hub.snapshot()["weather"][0]["lat"])
+            # la posizione arriva dopo, da un'altra scheda, ed è di 20 giorni fa quando si riavvia
+            hub.boards["b"].node(Node("b", "N0CALL-1", last_seen=now - 20 * 86400, lat=43.7, lon=10.6))
+            self.assertEqual(hub.snapshot()["weather"][0]["lat"], 43.7)
+            store.close()
+            store = Store(path)
+            snapshot = Hub(SIM, store).snapshot()
+            store.close()
+        self.assertEqual((snapshot["weather"][0]["lat"], snapshot["nodes"]), (43.7, []))
+
+    def test_old_readings_are_deleted(self):
+        now, store = time.time(), Store()
+        store.add_weather(Weather("a", "X", "text", now - 40 * 86400, temp=1))
+        store.add_weather(Weather("a", "X", "text", now - 20 * 86400, temp=2))
+        Hub(SIM, store).boards["a"].weather(Weather("a", "X", "text", now, temp=3))
+        self.assertEqual([w.temp for w in store.weather_since(0)], [2, 3])
+
     def test_manual_position(self):
         hub = Hub(SIM, Store(), positions={"n0call-1": [43.7, 10.6]})
         hub.boards["a"].message(Message("a", "rx", "N0CALL-1", REAL))

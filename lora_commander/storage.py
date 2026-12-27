@@ -77,6 +77,10 @@ class Store:
                                     (ts,)).fetchall()
         return [Weather(**dict(r)) for r in rows]
 
+    def forget_weather(self, before: float) -> None:
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM weather WHERE ts < ?", (before,))
+
     def save_station(self, node: Node) -> None:
         data = asdict(node)
         with self._lock, self._db:

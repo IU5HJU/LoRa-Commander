@@ -193,6 +193,8 @@
     g.fillStyle = "#191c20"; g.fillText(name, x + 14, y + 4);
   }
 
+  const vector = VectorMap(() => redraw());
+
   function draw() {
     const w = canvas.clientWidth, h = canvas.clientHeight, dpr = window.devicePixelRatio || 1;
     if (!w || !h || !ready) return;  // prima si aspetta di sapere se c'è la mappa di zona
@@ -200,7 +202,9 @@
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const bg = background();
     const left = worldX(view.lon, view.zoom) - w / 2, top = worldY(view.lat, view.zoom) - h / 2;
-    if (bg.kind === "grid") drawGrid(w, h, left, top); else drawTiles(bg.kind, w, h, left, top);
+    if (bg.kind === "grid") drawGrid(w, h, left, top);
+    else if (bg.kind === "zone" && pack.vector) vector.draw(g, pack, view.zoom, w, h, left, top, dpr);
+    else drawTiles(bg.kind, w, h, left, top);
     if (bg.kind === "osm" && weatherOn && layer) {
       if (Date.now() - layerChecked > LAYER_CHECK) checkLayer();
       if (layerTime) { g.globalAlpha = .6; drawTiles("layer", w, h, left, top); g.globalAlpha = 1; }

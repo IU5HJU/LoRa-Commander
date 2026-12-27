@@ -15,6 +15,8 @@ from .weather import from_text
 
 STATION_AGE = 7 * 86400  # stazioni che si ritrovano dopo un riavvio
 WEATHER_AGE = 86400  # misure meteo più vecchie non si mostrano
+WEATHER_KEEP = 30 * 86400  # e dopo questo tempo si cancellano dall'archivio
+POSITION_KEEP = 90 * 86400  # una posizione vale per il meteo anche se la stazione non la ripete da tempo
 SAVE_SECONDS = 600  # la posizione di una stazione ferma si riscrive al massimo ogni 10 minuti
 
 log = logging.getLogger("lora_commander")
@@ -43,6 +45,7 @@ class Board:
             self.hub.nodes[key] = node
             if node.lat is None:
                 return
+            self.hub.located[node.node_id.upper()] = (node.lat, node.lon)
             saved = self.hub.saved.get(key)
             if saved and saved[:2] == (node.lat, node.lon) and node.last_seen - saved[2] < SAVE_SECONDS:
                 return
@@ -62,6 +65,9 @@ class Board:
         with self.hub.lock:
             self.hub.weather[key] = reading
         self.hub.store.add_weather(reading)
+        if reading.ts - self.hub.cleaned > 86400:
+            self.hub.cleaned = reading.ts
+            self.hub.store.forget_weather(reading.ts - WEATHER_KEEP)
 
     def delivery(self, radio_id: str, status: str, by: Optional[str] = None, new_id: Optional[str] = None) -> None:
         with self.sending:
@@ -97,6 +103,8 @@ class Hub:
         self.boards: Dict[str, Board] = {}
         self.saved: Dict[Tuple[str, str], tuple] = {}
         self.weather: Dict[tuple, Weather] = {}
+        self.cleaned = 0.0
+        self.located: Dict[str, tuple] = {}  # ultima posizione di ogni nominativo, da qualunque scheda
         self.positions = {}  # messe a mano nel config, per chi non trasmette la sua
         for call, place in (positions or {}).items():
             lat, lon = map(float, place)
@@ -115,8 +123,9 @@ class Hub:
             driver = DRIVERS[cfg["driver"]](board_id, cfg.get("options", {}))
             self.boards[board_id] = Board(self, board_id, str(cfg.get("name", board_id)), driver)
         now = time.time()
-        for node in store.stations_since(now - STATION_AGE):
-            if node.board_id in self.boards:
+        for node in sorted(store.stations_since(now - POSITION_KEEP), key=lambda n: n.last_seen):
+            self.located[node.node_id.upper()] = (node.lat, node.lon)
+            if node.board_id in self.boards and now - node.last_seen < STATION_AGE:
                 self.nodes[node.board_id, node.node_id] = node
         for w in store.weather_since(now - WEATHER_AGE):
             if w.board_id in self.boards:
@@ -162,11 +171,9 @@ class Hub:
         for n in nodes:
             if n["lat"] is None and n["node_id"].upper() in self.positions:
                 n["lat"], n["lon"] = self.positions[n["node_id"].upper()]
-        known = {(n["board_id"], n["node_id"]): (n["lat"], n["lon"]) for n in nodes}
-        for w in weather:
-            w["lat"], w["lon"] = known.get((w["board_id"], w["station"])) or (None, None)
-            if w["lat"] is None:
-                w["lat"], w["lon"] = self.positions.get(w["station"].upper(), (None, None))
+        for w in weather:  # il meteo vale solo con una posizione: quella trasmessa o, se manca, quella del config
+            call = w["station"].upper()
+            w["lat"], w["lon"] = self.located.get(call) or self.positions.get(call) or (None, None)
         boards = [{"id": b.id, "name": b.name, "firmware": b.driver.firmware, "status": b.status,
                    "error": b.error, "last_contact": b.last_contact, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
         return {"now": now, "boards": boards, "nodes": nodes, "weather": weather,

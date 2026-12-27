@@ -6,4 +6,5 @@ __pycache__/
 .venv/
 *.db
 *.mbtiles
+*.pmtiles
 /config.json

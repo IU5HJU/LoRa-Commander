@@ -6,8 +6,17 @@ import threading
 from pathlib import Path
 from typing import Optional
 
+from .pmtiles import VectorPack
+
+
+def open_map(path: str):
+    """Il pacchetto giusto secondo il tipo di file: vettoriale (.pmtiles) o immagini (.mbtiles)."""
+    return VectorPack(path) if path.lower().endswith(".pmtiles") else TilePack(path)
+
 
 class TilePack:
+    encoding = None  # le immagini sono già compresse
+
     def __init__(self, path: str):
         if not Path(path).is_file():
             raise OSError(f"mappa non trovata: {path}")

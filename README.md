@@ -28,7 +28,7 @@ tre schede simulate.
 | `--port 8080` | porta della pagina |
 | `--db lora-commander.db` | file con lo storico dei messaggi |
 | `--scan-bt` | elenca i nodi MeshCom vicini via Bluetooth ed esce |
-| `--map zona.mbtiles` | mappa di zona senza Internet (di base `mappa.mbtiles`, se c'è) |
+| `--map zona.pmtiles` | mappa di zona senza Internet, `.pmtiles` o `.mbtiles` (di base `mappa.pmtiles`, se c'è) |
 
 La password di fabbrica è scritta qui, quindi la conoscono tutti: si cambia in `config.json` con
 `"web": {"user": "...", "password": "..."}`. La pagina è in HTTP, non cifrata: chi ascolta la rete può
@@ -45,7 +45,7 @@ Con Dire Wolf, Hamlib e una scheda audio (SCU-17 o simile) le posizioni APRS ric
 ## La mappa
 
 La mappa resta sempre visibile: di fianco su schermo largo, in alto sul telefono. Lo sfondo **Zona** usa il
-file MBTiles sul Pi e non richiede Internet; senza file, o fuori zona, prende le tessere di OpenStreetMap se
+file della mappa che sta sul Pi e non richiede Internet; senza file, o fuori zona, prende le tessere di OpenStreetMap se
 c'è rete, altrimenti disegna i quadrati dei locatori. Come preparare il file: [docs/mappa.md](docs/mappa.md).
 
 ## Il meteo
@@ -58,7 +58,10 @@ c'è rete, altrimenti disegna i quadrati dei locatori. Come preparare il file: [
   `METEO Bientina(Pi) - Temp: 7°C Umid: 91% Pioggia: 0.0mm Vento: 0Km/h Pressione: 1008.13mb`.
 
 Dopo un'ora l'etichetta diventa **grigia**, con l'età del dato; dopo un giorno sparisce. Sono valori scritti da chi li
-trasmette: il programma scarta solo quelli impossibili. Se una stazione non manda la posizione, si può scrivere in
+trasmette: il programma scarta solo quelli impossibili.
+
+Un dato va in mappa solo se si conosce la **posizione** della stazione. Altrimenti resta in archivio (30 giorni) e compare
+appena la posizione arriva, da qualunque scheda; le posizioni si ricordano per 90 giorni. Se una stazione non manda la posizione, si può scrivere in
 `config.json` (latitudine, longitudine):
 
 ```

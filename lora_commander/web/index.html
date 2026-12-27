@@ -143,6 +143,7 @@
     <section><h2>Stazioni ascoltate</h2><div class="panel rows" id="nodes"></div></section>
   </div>
 </main>
+<script src="vector.js"></script>
 <script src="map.js"></script>
 <script>
 "use strict";
@@ -212,16 +213,20 @@ function show(s) {
     return row;
   });
   LoRaMap.update(s);
-  const readings = s.weather.map(w => {
+  // Senza una posizione il dato non serve sulla mappa: resta in archivio e compare appena la posizione arriva.
+  const waiting = [...new Set(s.weather.filter(w => w.lat === null).map(w => w.station + (w.place ? " (" + w.place + ")" : "")))];
+  const readings = s.weather.filter(w => w.lat !== null).map(w => {
     const old = s.now - w.ts > 3600;
-    const row = el("div", w.lat === null ? "" : "located", el("div", "body",
+    const row = el("div", "located", el("div", "body",
       el("div", "title", w.station + (w.place ? " · " + w.place : "")),
       el("div", "", LoRaMap.longText(w)),
-      el("div", old ? "label late" : "label muted", LoRaMap.origin(w) + (old ? ", dato vecchio" : "") + (w.lat === null ? " · posizione sconosciuta" : ""))));
-    if (w.lat !== null) row.onclick = () => LoRaMap.show(w);
+      el("div", old ? "label late" : "label muted", LoRaMap.origin(w) + (old ? ", dato vecchio" : ""))));
+    row.onclick = () => LoRaMap.show(w);
     return row;
   });
-  $("weather-list").replaceChildren(...(readings.length ? readings : [el("div", "empty", "Ancora nessun dato meteo via radio.")]));
+  if (!readings.length) readings.push(el("div", "empty", "Ancora nessun dato meteo con una posizione."));
+  if (waiting.length) readings.push(el("div", "label muted", el("div", "body", "In attesa di posizione: " + waiting.join(", "))));
+  $("weather-list").replaceChildren(...readings);
   $("nodes").replaceChildren(...(nodes.length ? nodes : [el("div", "empty", "Ancora nessuna stazione.")]));
 }
 

@@ -11,7 +11,7 @@ import sys
 
 from .drivers.meshcom_bt import list_nodes
 from .hub import Hub
-from .maps import TilePack
+from .maps import open_map
 from .server import DEFAULT_LOGIN, Server
 from .storage import Store
 
@@ -28,7 +28,7 @@ def main(argv=None) -> int:
     parser.add_argument("--host", default="127.0.0.1", help="0.0.0.0 per aprire la pagina dal telefono")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--db", default="lora-commander.db", help="storico dei messaggi")
-    parser.add_argument("--map", help="mappa di zona MBTiles (di base mappa.mbtiles, se c'è)")
+    parser.add_argument("--map", help="mappa di zona .pmtiles o .mbtiles (di base mappa.pmtiles o mappa.mbtiles, se c'è)")
     parser.add_argument("--scan-bt", action="store_true", help="elenca i nodi MeshCom vicini via Bluetooth ed esce")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -51,8 +51,8 @@ def main(argv=None) -> int:
         login = (web.get("user", DEFAULT_LOGIN[0]), web.get("password", DEFAULT_LOGIN[1]))
         if web.get("login", True) is False:  # solo false esplicito: un valore sbagliato non apre la pagina
             login = None
-        path = args.map or ("mappa.mbtiles" if os.path.exists("mappa.mbtiles") else None)
-        tiles = TilePack(path) if path else None
+        path = args.map or next(filter(os.path.exists, ("mappa.pmtiles", "mappa.mbtiles")), None)
+        tiles = open_map(path) if path else None
         store = Store(args.db)
         hub = Hub(boards, store, positions=positions)
         server = Server((args.host, args.port), hub, tiles, login)

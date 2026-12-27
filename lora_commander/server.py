@@ -49,8 +49,8 @@ class Handler(BaseHTTPRequestHandler):
         tile = TILE.fullmatch(self.path)
         if self.path == "/":
             self._reply(200, "text/html; charset=utf-8", (WEB / "index.html").read_bytes())
-        elif self.path == "/map.js":
-            self._reply(200, "text/javascript; charset=utf-8", (WEB / "map.js").read_bytes())
+        elif self.path in ("/map.js", "/vector.js"):
+            self._reply(200, "text/javascript; charset=utf-8", (WEB / self.path[1:]).read_bytes())
         elif self.path == "/api/map":
             self._json(200, {"pack": self.server.tiles.info if self.server.tiles else None})
         elif tile and self.server.tiles:
@@ -58,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
             if data is None:
                 self._json(404, {"error": "tessera assente"})
             else:
-                self._reply(200, self.server.tiles.mime, data)
+                self._reply(200, self.server.tiles.mime, data, self.server.tiles.encoding)
         elif self.path.startswith("/api/layer/") and self.path[11:] in LAYERS:
             self._json(200, {"time": self.server.layer_times.get(self.path[11:])})
         elif self.path == "/api/state":
@@ -94,10 +94,12 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, code: int, data: dict):
         self._reply(code, "application/json", json.dumps(data).encode("utf-8"))
 
-    def _reply(self, code: int, content_type: str, body: bytes):
+    def _reply(self, code: int, content_type: str, body: bytes, encoding: Optional[str] = None):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        if encoding:
+            self.send_header("Content-Encoding", encoding)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
