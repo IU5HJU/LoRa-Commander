@@ -1,0 +1,101 @@
+"""Meteo ricevuto via radio: testi METEO, telemetria MeshCom, archivio e posizioni."""
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from lora_commander.hub import Hub
+from lora_commander.model import Message, Node, Weather
+from lora_commander.radar import HALF, LayerTimes, random_tile
+from lora_commander.storage import Store
+from lora_commander.weather import from_meshcom, from_text
+
+# Testo vero, ricevuto il 27/12/2026 sul gruppo 22299.
+REAL = ("METEO Bientina(Pi) - Temp: 7°C Umid: 91% Pioggia: 0.0mm Da mezzanotte: 0.0mm Vento: 0Km/h "
+        "Pressione: 1008.13mb")
+SIM = [{"id": "a", "driver": "simulator", "options": {}}]
+
+
+class ParseTest(unittest.TestCase):
+    def test_real_text(self):
+        self.assertEqual(from_text("a", "N0CALL-1", REAL, 5.0), Weather(
+            "a", "N0CALL-1", "text", 5.0, place="Bientina(Pi)", temp=7, humidity=91, rain=0, rain_day=0, wind=0,
+            pressure=1008.13))
+
+    def test_negative_comma_and_gust(self):
+        w = from_text("a", "X", "Meteo Abetone: Temp -3,5°C Vento 40 km/h Raffica: 72 Km/h", 5.0)
+        self.assertEqual((w.place, w.temp, w.wind, w.gust), ("Abetone", -3.5, 40, 72))
+
+    def test_other_texts_and_absurd_values(self):
+        for text in ("Che meteo! Temp: 7 Umid: 91%", "METEO brutto domani", "METEO X - Temp: 7°C", "",
+                     "METEO X - Temp: 900°C Umid: 91%"):
+            self.assertIsNone(from_text("a", "X", text, 5.0), text)
+
+    def test_node_without_sensors(self):  # dato vero: il nodo manda gli zeri
+        self.assertIsNone(from_meshcom("a", "X", {"batt": 89, "temp1": 0, "temp2": 0, "hum": 0, "qfe": 0,
+                                                  "pressure_alt": 0, "gas": 0, "co2": 0}, 5.0))
+
+    def test_sensor_values(self):
+        w = from_meshcom("a", "X", {"temp1": 0, "temp2": 0, "hum": 60.5, "qfe": 900.2, "qnh": 1010.1}, 5.0)
+        self.assertEqual((w.temp, w.humidity, w.pressure, w.pressure_local, w.rain), (0, 60.5, 1010.1, 900.2, None))
+        self.assertEqual(from_meshcom("a", "X", {"temp1": 21, "temp2": 4.5}, 5.0).temp, 4.5)  # quello esterno
+
+
+class HubWeatherTest(unittest.TestCase):
+    def test_text_message_becomes_weather_and_survives_restart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path, now = str(Path(folder) / "s.db"), time.time()
+            store = Store(path)
+            hub = Hub(SIM, store)
+            hub.boards["a"].message(Message("a", "rx", "N0CALL-1", REAL, ts=now))
+            self.assertIsNone(hub.snapshot()["weather"][0]["lat"])
+            hub.boards["a"].node(Node("a", "N0CALL-1", name="N0CALL-1", last_seen=now, lat=43.7, lon=10.6))
+            hub.boards["a"].node(Node("a", "N0CALL-1", name="N0CALL-1", last_seen=now + 1))  # senza posizione
+            hub.boards["a"].weather(Weather("a", "N0CALL-2", "sensor", now - 90000, temp=3))  # troppo vecchia
+            store.close()
+
+            store = Store(path)
+            snapshot = Hub(SIM, store).snapshot()
+            store.close()
+        self.assertEqual([(w["station"], w["temp"], w["lat"]) for w in snapshot["weather"]], [("N0CALL-1", 7, 43.7)])
+        self.assertEqual([(n["node_id"], n["lat"], n["own"]) for n in snapshot["nodes"]], [("N0CALL-1", 43.7, False)])
+
+    def test_manual_position(self):
+        hub = Hub(SIM, Store(), positions={"n0call-1": [43.7, 10.6]})
+        hub.boards["a"].message(Message("a", "rx", "N0CALL-1", REAL))
+        self.assertEqual(hub.snapshot()["weather"][0]["lon"], 10.6)
+        with self.assertRaises(ValueError):
+            Hub(SIM, Store(), positions={"X": [143, 10]})
+
+    def test_still_station_is_not_rewritten_every_time(self):
+        store = Store()
+        hub, saved = Hub(SIM, store), []
+        store.save_station = saved.append
+        for ts, lat in ((1000, 43.7), (1100, 43.7), (1200, 43.8), (1900, 43.8)):
+            hub.boards["a"].node(Node("a", "X", last_seen=ts, lat=lat, lon=10.6))
+        self.assertEqual([n.last_seen for n in saved], [1000, 1200, 1900])
+
+
+class LayerTimesTest(unittest.TestCase):
+    def test_keeps_answer_and_reports_failure(self):
+        asked = []
+
+        def read(layer):
+            asked.append(layer)
+            if layer == "sri":
+                raise OSError("senza rete")
+            return 1000.0
+
+        times = LayerTimes(read)
+        self.assertEqual([times.get(name) for name in ("srt1", "srt1", "sri", "sri")], [1000.0, 1000.0, None, None])
+        self.assertEqual(asked, ["srt1", "sri"])
+
+    def test_random_tile_is_on_the_grid(self):
+        west, south, east, north = map(float, random_tile().split(","))
+        size = 2 * HALF / 2 ** 17
+        self.assertAlmostEqual((west + HALF) / size, round((west + HALF) / size), 3)
+        self.assertAlmostEqual(east - west, north - south, 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

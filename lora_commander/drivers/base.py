@@ -4,7 +4,7 @@ from __future__ import annotations
 import threading
 from typing import Optional, Protocol
 
-from ..model import Message, Node
+from ..model import Message, Node, Weather
 
 
 class Sink(Protocol):
@@ -16,6 +16,9 @@ class Sink(Protocol):
     def node(self, node: Node) -> None: ...
 
     def message(self, message: Message) -> None: ...
+
+    def weather(self, reading: Weather) -> None:
+        """Misura di un sensore. I testi METEO li riconosce già il nucleo, da message()."""
 
     def delivery(self, radio_id: str, status: str, by: Optional[str] = None, new_id: Optional[str] = None) -> None:
         """Stato (model.DELIVERY) del messaggio inviato con quel codice; new_id è il codice dato dalla scheda.

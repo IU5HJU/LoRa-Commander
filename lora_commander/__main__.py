@@ -42,18 +42,19 @@ def main(argv=None) -> int:
         return 0
 
     try:
-        boards, web = DEMO, {}
+        boards, web, positions = DEMO, {}, {}
         if args.config:
             with open(args.config, encoding="utf-8") as f:
                 config = json.load(f)
             boards, web = config["boards"], config.get("web", {})
+            positions = config.get("positions", {})
         login = (web.get("user", DEFAULT_LOGIN[0]), web.get("password", DEFAULT_LOGIN[1]))
         if web.get("login", True) is False:  # solo false esplicito: un valore sbagliato non apre la pagina
             login = None
         path = args.map or ("mappa.mbtiles" if os.path.exists("mappa.mbtiles") else None)
         tiles = TilePack(path) if path else None
         store = Store(args.db)
-        hub = Hub(boards, store)
+        hub = Hub(boards, store, positions=positions)
         server = Server((args.host, args.port), hub, tiles, login)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         print(f"lora-commander: avvio non riuscito: {exc!r}", file=sys.stderr)

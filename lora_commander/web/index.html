@@ -41,7 +41,15 @@
   .overlay button[aria-pressed="true"] { background:var(--primary-container); color:var(--on-primary-container); }
   .modes { top:12px; left:12px; }
   .zoom { right:12px; bottom:24px; flex-direction:column; }
-  #map-note { position:absolute; left:12px; bottom:24px; max-width:calc(100% - 96px); background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
+  .weather { top:68px; left:12px; }
+  .weather select { min-height:40px; border:0; border-radius:20px; max-width:180px; }
+  [hidden] { display:none !important; }
+  .map-bottom { position:absolute; left:12px; bottom:24px; max-width:calc(100% - 96px); display:grid; gap:8px; justify-items:start; pointer-events:none; }
+  #map-legend, #map-info { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
+  #map-legend > div:last-child { display:flex; flex-wrap:wrap; gap:2px 10px; margin-top:4px; }
+  #map-legend i { display:inline-block; width:12px; height:12px; margin-right:4px; vertical-align:-2px; border:1px solid #0003; }
+  .late { color:var(--error); font-weight:500; }
+  #map-note { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
   #map-note:empty { display:none; }
   #map-credit { position:absolute; right:0; bottom:0; background:#fffc; color:#222; font-size:10px; line-height:14px; padding:0 6px; }
   .side { padding:24px 16px 40px; display:grid; gap:32px; align-content:start; min-width:0; }
@@ -81,11 +89,12 @@
   .msg .meta { opacity:.75; }
   .msg .delivery { font-weight:500; margin-top:4px; }
   .msg .delivery.failed { color:var(--on-error-container); background:var(--error-container); border-radius:8px; padding:2px 8px; width:fit-content; }
-  #nodes > div { display:flex; gap:16px; padding:12px 16px; }
-  #nodes > div + div { border-top:1px solid var(--outline-variant); }
-  #nodes > div.located { cursor:pointer; }
+  .rows > div { display:flex; gap:16px; padding:12px 16px; }
+  .rows > div + div { border-top:1px solid var(--outline-variant); }
+  .rows > div.located { cursor:pointer; }
   .avatar { flex:none; width:40px; height:40px; border-radius:50%; background:var(--primary-container); color:var(--on-primary-container); display:grid; place-items:center; font-weight:500; }
-  #nodes .body { min-width:0; overflow-wrap:anywhere; }
+  .rows .body { min-width:0; overflow-wrap:anywhere; }
+  .rows > .empty { display:block; }
   .empty { padding:24px 16px; text-align:center; color:var(--on-surface-variant); }
 </style>
 </head>
@@ -104,7 +113,15 @@
       <button type="button" id="zoom-out" aria-label="Riduci">−</button>
       <button type="button" id="fit" class="label">Tutto</button>
     </div>
-    <div id="map-note" class="label"></div>
+    <div class="overlay weather">
+      <button type="button" class="label" id="weather">Meteo</button>
+      <select id="layer" class="label" aria-label="Strato meteo da Internet" hidden></select>
+    </div>
+    <div class="map-bottom">
+      <div id="map-info" hidden></div>
+      <div id="map-legend" class="label" hidden></div>
+      <div id="map-note" class="label"></div>
+    </div>
     <div id="map-credit"></div>
   </div>
   <div class="side">
@@ -122,7 +139,8 @@
         <div id="messages"></div>
       </div>
     </section>
-    <section><h2>Stazioni ascoltate</h2><div class="panel" id="nodes"></div></section>
+    <section><h2>Meteo via radio</h2><div class="panel rows" id="weather-list"></div></section>
+    <section><h2>Stazioni ascoltate</h2><div class="panel rows" id="nodes"></div></section>
   </div>
 </main>
 <script src="map.js"></script>
@@ -194,6 +212,16 @@ function show(s) {
     return row;
   });
   LoRaMap.update(s);
+  const readings = s.weather.map(w => {
+    const old = s.now - w.ts > 3600;
+    const row = el("div", w.lat === null ? "" : "located", el("div", "body",
+      el("div", "title", w.station + (w.place ? " · " + w.place : "")),
+      el("div", "", LoRaMap.longText(w)),
+      el("div", old ? "label late" : "label muted", LoRaMap.origin(w) + (old ? ", dato vecchio" : "") + (w.lat === null ? " · posizione sconosciuta" : ""))));
+    if (w.lat !== null) row.onclick = () => LoRaMap.show(w);
+    return row;
+  });
+  $("weather-list").replaceChildren(...(readings.length ? readings : [el("div", "empty", "Ancora nessun dato meteo via radio.")]));
   $("nodes").replaceChildren(...(nodes.length ? nodes : [el("div", "empty", "Ancora nessuna stazione.")]));
 }
 

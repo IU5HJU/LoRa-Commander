@@ -1,15 +1,17 @@
-"""Storico dei messaggi su SQLite."""
+"""Archivio su SQLite: messaggi, misure meteo e ultima posizione delle stazioni."""
 from __future__ import annotations
 
 import sqlite3
 import threading
 import time
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from typing import List, Optional
 
-from .model import DELIVERY, Message
+from .model import DELIVERY, Message, Node, Weather
 
 FIELDS = ("board_id", "direction", "sender", "recipient", "text", "ts", "rssi", "snr", "radio_id", "status", "status_by")
+WEATHER_FIELDS = tuple(f.name for f in fields(Weather))
+STATION_FIELDS = ("board_id", "node_id", "name", "last_seen", "lat", "lon", "battery", "own")
 STATUS_AGE = 2 * 86400  # i codici delle schede si ripetono: una conferma non riguarda messaggi più vecchi
 
 
@@ -22,6 +24,13 @@ class Store:
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, board_id TEXT, direction TEXT,"
                 " sender TEXT, recipient TEXT, text TEXT, ts REAL, rssi REAL, snr REAL)")
+            texts = ("board_id", "station", "source", "place")
+            self._db.execute("CREATE TABLE IF NOT EXISTS weather (id INTEGER PRIMARY KEY, " + ", ".join(
+                f"{f} {'TEXT' if f in texts else 'REAL'}" for f in WEATHER_FIELDS) + ")")
+            self._db.execute("CREATE INDEX IF NOT EXISTS weather_ts ON weather (ts)")
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS stations (board_id TEXT, node_id TEXT, name TEXT, last_seen REAL,"
+                " lat REAL, lon REAL, battery INTEGER, own INTEGER, PRIMARY KEY (board_id, node_id))")
             present = {row["name"] for row in self._db.execute("PRAGMA table_info(messages)")}
             for column in ("radio_id", "status", "status_by"):  # archivi creati prima delle conferme
                 if column not in present:
@@ -55,6 +64,29 @@ class Store:
         with self._lock:
             rows = self._db.execute("SELECT * FROM messages ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [Message(**dict(r)) for r in reversed(rows)]
+
+    def add_weather(self, reading: Weather) -> None:
+        data = asdict(reading)
+        with self._lock, self._db:
+            self._db.execute(f"INSERT INTO weather ({', '.join(WEATHER_FIELDS)}) VALUES"
+                             f" ({', '.join('?' * len(WEATHER_FIELDS))})", [data[f] for f in WEATHER_FIELDS])
+
+    def weather_since(self, ts: float) -> List[Weather]:
+        with self._lock:
+            rows = self._db.execute(f"SELECT {', '.join(WEATHER_FIELDS)} FROM weather WHERE ts >= ? ORDER BY ts",
+                                    (ts,)).fetchall()
+        return [Weather(**dict(r)) for r in rows]
+
+    def save_station(self, node: Node) -> None:
+        data = asdict(node)
+        with self._lock, self._db:
+            self._db.execute(f"INSERT OR REPLACE INTO stations ({', '.join(STATION_FIELDS)}) VALUES"
+                             f" ({', '.join('?' * len(STATION_FIELDS))})", [data[f] for f in STATION_FIELDS])
+
+    def stations_since(self, ts: float) -> List[Node]:
+        with self._lock:
+            rows = self._db.execute("SELECT * FROM stations WHERE last_seen >= ?", (ts,)).fetchall()
+        return [Node(**{**dict(r), "own": bool(r["own"])}) for r in rows]
 
     def close(self) -> None:
         with self._lock:

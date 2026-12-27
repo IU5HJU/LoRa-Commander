@@ -48,6 +48,27 @@ La mappa resta sempre visibile: di fianco su schermo largo, in alto sul telefono
 file MBTiles sul Pi e non richiede Internet; senza file, o fuori zona, prende le tessere di OpenStreetMap se
 c'è rete, altrimenti disegna i quadrati dei locatori. Come preparare il file: [docs/mappa.md](docs/mappa.md).
 
+## Il meteo
+
+**Via radio, senza Internet.** Sulla mappa ogni stazione che trasmette dati meteo ha un'etichetta, per esempio
+`7° · 0 mm · 12 km/h`; toccandola si vedono tutti i valori, da dove vengono e da quanto tempo. I dati arrivano:
+
+- dai **sensori dei nodi** MeshCom (temperatura, umidità, pressione);
+- dai **messaggi** che cominciano con `METEO`, come
+  `METEO Bientina(Pi) - Temp: 7°C Umid: 91% Pioggia: 0.0mm Vento: 0Km/h Pressione: 1008.13mb`.
+
+Dopo un'ora l'etichetta diventa **grigia**, con l'età del dato; dopo un giorno sparisce. Sono valori scritti da chi li
+trasmette: il programma scarta solo quelli impossibili. Se una stazione non manda la posizione, si può scrivere in
+`config.json` (latitudine, longitudine):
+
+```
+"positions": {"N0CALL-1": [43.71, 10.62]}
+```
+
+**Da Internet, solo sulla mappa Internet:** pioggia ora, in 1 ora e in 24 ore, e temperatura, dalla piattaforma
+[Radar-DPC](https://dpc-radar.readthedocs.io) della Protezione Civile. La legenda dice di quando sono i dati e avvisa
+se non sono aggiornati. Sono dati informativi, non convalidati, e non sostituiscono i bollettini di allerta.
+
 ## Collegare una scheda MeshCom in Wi-Fi
 
 Pi e scheda devono stare nella stessa rete, meglio se con indirizzi fissi (prenotati sul router).

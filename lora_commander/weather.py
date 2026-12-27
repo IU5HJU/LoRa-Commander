@@ -1,0 +1,60 @@
+"""Meteo ricevuto via radio: valori dei sensori dei nodi e testi "METEO ..." mandati da una stazione."""
+from __future__ import annotations
+
+import re
+from typing import Optional
+
+from .model import Weather
+
+NUMBER = r"\s*[:=]?\s*(-?\d+(?:[.,]\d+)?)"
+# Esempio vero: METEO Bientina(Pi) - Temp: 7°C Umid: 91% Pioggia: 0.0mm Da mezzanotte: 0.0mm Vento: 0Km/h Pressione: 1008.13mb
+FIELDS = {
+    "temp": re.compile(r"\btemp(?:eratura)?\.?" + NUMBER, re.I),
+    "humidity": re.compile(r"\bumid(?:it[aà])?\.?" + NUMBER, re.I),
+    "rain": re.compile(r"\bpioggia" + NUMBER, re.I),
+    "rain_day": re.compile(r"\bda mezzanotte" + NUMBER, re.I),
+    "wind": re.compile(r"\bvento" + NUMBER + r"\s*km/h", re.I),
+    "gust": re.compile(r"\braffic(?:a|he)" + NUMBER + r"\s*km/h", re.I),
+    "pressure": re.compile(r"\bpress(?:ione)?\.?" + NUMBER, re.I),
+}
+# Fuori da questi limiti il valore è un errore e si scarta.
+LIMITS = {"temp": (-50, 60), "humidity": (1, 100), "rain": (0, 500), "rain_day": (0, 2000), "wind": (0, 400),
+          "gust": (0, 400), "pressure": (850, 1100), "pressure_local": (300, 1100)}
+TITLE = re.compile(r"\s*meteo\b\s*(.*?)\s*(?:-|:|\btemp)", re.I)
+
+
+def clean(values: dict) -> dict:
+    """Solo i valori presenti e credibili."""
+    out = {}
+    for key, value in values.items():
+        low, high = LIMITS[key]
+        if value is not None and low <= float(value) <= high:
+            out[key] = float(value)
+    return out
+
+
+def from_text(board_id: str, station: str, text: str, ts: float) -> Optional[Weather]:
+    """Legge un testo METEO; None se non lo è o se contiene meno di due valori."""
+    title = TITLE.match(text)
+    if not title:
+        return None
+    found = {key: pattern.search(text) for key, pattern in FIELDS.items()}
+    values = clean({key: m[1].replace(",", ".") for key, m in found.items() if m})
+    if len(values) < 2:
+        return None
+    return Weather(board_id, station, "text", ts, place=title[1][:40], **values)
+
+
+def from_meshcom(board_id: str, station: str, item: dict, ts: float) -> Optional[Weather]:
+    """Telemetria di un nodo MeshCom. Lo zero vuol dire "sensore assente": il nodo manda comunque tutti i campi."""
+    def number(key: str) -> float:
+        return float(item.get(key) or 0)
+
+    humidity, local, sea, inside, outside = map(number, ("hum", "qfe", "qnh", "temp1", "temp2"))
+    # temp2 è il sensore esterno, se c'è. Zero gradi è un valore vero solo se un altro sensore funziona.
+    temp = outside or inside
+    if not (temp or humidity or local):
+        return None
+    values = clean({"temp": temp, "humidity": humidity or None, "pressure": sea or None,
+                    "pressure_local": local or None})
+    return Weather(board_id, station, "sensor", ts, **values) if values else None

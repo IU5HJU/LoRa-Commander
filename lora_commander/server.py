@@ -13,6 +13,7 @@ from typing import Optional
 from .drivers import NotConnected
 from .hub import Hub
 from .maps import TilePack
+from .radar import LAYERS, LayerTimes
 
 WEB = Path(__file__).with_name("web")
 TILE = re.compile(r"/tiles/(\d{1,2})/(\d{1,7})/(\d{1,7})")
@@ -58,6 +59,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(404, {"error": "tessera assente"})
             else:
                 self._reply(200, self.server.tiles.mime, data)
+        elif self.path.startswith("/api/layer/") and self.path[11:] in LAYERS:
+            self._json(200, {"time": self.server.layer_times.get(self.path[11:])})
         elif self.path == "/api/state":
             self._json(200, self.server.hub.snapshot())
         else:
@@ -99,7 +102,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline';"
-                         " img-src 'self' https://tile.openstreetmap.org")
+                         " img-src 'self' https://tile.openstreetmap.org https://radar-geowebcache.protezionecivile.it")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")  # richiesto dalle tessere OSM
         self.end_headers()
         self.wfile.write(body)
@@ -119,5 +122,5 @@ class Server(ThreadingHTTPServer):
                 raise ValueError("utente e password della pagina non validi")
             authorization = b"Basic " + base64.b64encode(f"{user}:{password}".encode("utf-8"))
         super().__init__(address, Handler)
-        self.hub, self.tiles = hub, tiles
+        self.hub, self.tiles, self.layer_times = hub, tiles, LayerTimes()
         self.authorization = authorization

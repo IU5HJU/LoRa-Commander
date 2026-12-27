@@ -21,6 +21,7 @@ import time
 from typing import Optional
 
 from ..model import Message, Node
+from ..weather import from_meshcom
 from .base import Driver, NotConnected, Sink
 
 log = logging.getLogger("lora_commander")
@@ -108,7 +109,7 @@ class MeshComBase(Driver):
         """Consegna un messaggio o una posizione, nel formato JSON dell'interfaccia UDP del nodo."""
         kind, origin = item.get("type"), item.get("src_type")
         if kind not in ("msg", "pos"):
-            return  # telemetria: non ancora usata
+            return
         path = str(item["src"]).split(",")  # mittente, poi chi ha ripetuto
         sender = path[0]
         own = origin == "node"
@@ -210,6 +211,10 @@ class MeshComDriver(MeshComBase):
             status = ACK_STATUS.get(item["status"])
             if status:
                 sink.delivery(str(item["msg_id"]).upper(), status, by=str(item.get("from") or "") or None)
+        elif kind == "tele":  # accompagna ogni posizione, anche di chi non ha sensori
+            reading = from_meshcom(self.board_id, str(item["src"]).split(",")[0], item, time.time())
+            if reading:
+                sink.weather(reading)
         else:
             self.handle_item(item, sink)
 

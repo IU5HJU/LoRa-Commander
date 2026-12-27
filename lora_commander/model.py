@@ -37,5 +37,23 @@ class Message:
     status_by: Optional[str] = None  # nominativo di chi ha confermato, ripetuto o conservato
 
 
+@dataclass
+class Weather:
+    """Una misura meteo ricevuta via radio. None = valore non trasmesso."""
+    board_id: str
+    station: str  # nominativo di chi l'ha trasmessa
+    source: str  # "sensor" (telemetria del nodo) oppure "text" (messaggio METEO)
+    ts: float
+    place: str = ""  # località scritta nel testo
+    temp: Optional[float] = None  # °C
+    humidity: Optional[float] = None  # %
+    rain: Optional[float] = None  # mm, come indicato da chi trasmette
+    rain_day: Optional[float] = None  # mm da mezzanotte
+    wind: Optional[float] = None  # km/h
+    gust: Optional[float] = None  # km/h
+    pressure: Optional[float] = None  # hPa, al livello del mare
+    pressure_local: Optional[float] = None  # hPa, alla quota della stazione
+
+
 # Stati di un messaggio inviato, in ordine: uno stato non torna mai indietro.
 DELIVERY = ("accepted", "heard", "gateway", "held", "failed", "delivered")

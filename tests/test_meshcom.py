@@ -109,6 +109,14 @@ class MeshComTest(unittest.TestCase):
         self.assertEqual([t[3] for t in self.texts()], ["vero"])
         self.assertEqual(len(self.hub.snapshot()["nodes"]), 2)  # la stazione però è stata sentita
 
+    def test_telemetry(self):
+        zeros = {"temp1": 0, "temp2": 0, "hum": 0, "qfe": 0, "pressure_alt": 0, "gas": 0, "co2": 0}
+        self.from_node(src_type="lora", type="tele", src="N0CALL-1,N0CALL-9", batt=89, **zeros)
+        self.from_node(src_type="lora", type="tele", src="N0CALL-2", batt=80, **{**zeros, "temp1": 7.5, "hum": 80})
+        wait_for(lambda: self.hub.snapshot()["weather"])
+        self.assertEqual([(w["station"], w["temp"], w["source"]) for w in self.hub.snapshot()["weather"]],
+                         [("N0CALL-2", 7.5, "sensor")])
+
     def test_longest_text_still_fits(self):
         self.hub.send("m", "x" * 150, "N0CALL-12")
         self.assertIn("ref", json.loads(self.node.recv(2048)))

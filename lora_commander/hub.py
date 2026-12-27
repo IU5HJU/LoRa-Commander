@@ -9,8 +9,13 @@ from dataclasses import asdict, fields
 from typing import Dict, Iterable, Optional, Tuple
 
 from .drivers import DRIVERS, Driver
-from .model import Message, Node
+from .model import Message, Node, Weather
 from .storage import Store
+from .weather import from_text
+
+STATION_AGE = 7 * 86400  # stazioni che si ritrovano dopo un riavvio
+WEATHER_AGE = 86400  # misure meteo più vecchie non si mostrano
+SAVE_SECONDS = 600  # la posizione di una stazione ferma si riscrive al massimo ogni 10 minuti
 
 log = logging.getLogger("lora_commander")
 
@@ -36,10 +41,27 @@ class Board:
                     if getattr(node, f.name) is None:
                         setattr(node, f.name, getattr(previous, f.name))
             self.hub.nodes[key] = node
+            if node.lat is None:
+                return
+            saved = self.hub.saved.get(key)
+            if saved and saved[:2] == (node.lat, node.lon) and node.last_seen - saved[2] < SAVE_SECONDS:
+                return
+            self.hub.saved[key] = (node.lat, node.lon, node.last_seen)
+        self.hub.store.save_station(node)
 
     def message(self, message: Message) -> None:
         message.ts = message.ts or time.time()
         self.hub.store.add(message)
+        if message.direction == "rx":
+            reading = from_text(message.board_id, message.sender, message.text, message.ts)
+            if reading:
+                self.weather(reading)
+
+    def weather(self, reading: Weather) -> None:
+        key = (reading.board_id, reading.station, reading.source, reading.place)
+        with self.hub.lock:
+            self.hub.weather[key] = reading
+        self.hub.store.add_weather(reading)
 
     def delivery(self, radio_id: str, status: str, by: Optional[str] = None, new_id: Optional[str] = None) -> None:
         with self.sending:
@@ -67,11 +89,20 @@ class Board:
 
 
 class Hub:
-    def __init__(self, boards: Iterable[dict], store: Store, first_delay: float = 1.0, max_delay: float = 60.0):
+    def __init__(self, boards: Iterable[dict], store: Store, first_delay: float = 1.0, max_delay: float = 60.0,
+                 positions: Optional[dict] = None):
         self.store = store
         self.lock = threading.Lock()
         self.nodes: Dict[Tuple[str, str], Node] = {}
         self.boards: Dict[str, Board] = {}
+        self.saved: Dict[Tuple[str, str], tuple] = {}
+        self.weather: Dict[tuple, Weather] = {}
+        self.positions = {}  # messe a mano nel config, per chi non trasmette la sua
+        for call, place in (positions or {}).items():
+            lat, lon = map(float, place)
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                raise ValueError(f"posizione di {call} non valida")
+            self.positions[call.upper()] = (lat, lon)
         self._delays = (first_delay, max_delay)
         self._stop = threading.Event()
         self._threads = []
@@ -83,6 +114,13 @@ class Hub:
                 raise ValueError(f"scheda {board_id}: driver sconosciuto {cfg.get('driver')!r}")
             driver = DRIVERS[cfg["driver"]](board_id, cfg.get("options", {}))
             self.boards[board_id] = Board(self, board_id, str(cfg.get("name", board_id)), driver)
+        now = time.time()
+        for node in store.stations_since(now - STATION_AGE):
+            if node.board_id in self.boards:
+                self.nodes[node.board_id, node.node_id] = node
+        for w in store.weather_since(now - WEATHER_AGE):
+            if w.board_id in self.boards:
+                self.weather[w.board_id, w.station, w.source, w.place] = w
 
     def start(self) -> None:
         for board in self.boards.values():
@@ -116,9 +154,20 @@ class Hub:
         return message
 
     def snapshot(self) -> dict:
+        now = time.time()
         with self.lock:
             nodes = sorted((asdict(n) for n in self.nodes.values()), key=lambda n: -n["last_seen"])
+            weather = sorted((asdict(w) for w in self.weather.values() if now - w.ts < WEATHER_AGE),
+                             key=lambda w: -w["ts"])
+        for n in nodes:
+            if n["lat"] is None and n["node_id"].upper() in self.positions:
+                n["lat"], n["lon"] = self.positions[n["node_id"].upper()]
+        known = {(n["board_id"], n["node_id"]): (n["lat"], n["lon"]) for n in nodes}
+        for w in weather:
+            w["lat"], w["lon"] = known.get((w["board_id"], w["station"])) or (None, None)
+            if w["lat"] is None:
+                w["lat"], w["lon"] = self.positions.get(w["station"].upper(), (None, None))
         boards = [{"id": b.id, "name": b.name, "firmware": b.driver.firmware, "status": b.status,
                    "error": b.error, "last_contact": b.last_contact, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
-        return {"now": time.time(), "boards": boards, "nodes": nodes,
+        return {"now": now, "boards": boards, "nodes": nodes, "weather": weather,
                 "messages": [asdict(m) for m in self.store.last()]}

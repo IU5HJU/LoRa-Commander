@@ -11,6 +11,94 @@
   let points = [], colors = {}, ok = 0, failed = 0, queued = false;
   const cache = new Map();
 
+  // Meteo. Le etichette vengono dalla radio e si vedono su ogni sfondo; gli strati vengono da Internet
+  // (radar e stazioni della Protezione Civile, https://dpc-radar.readthedocs.io) e solo sullo sfondo Internet.
+  const STALE = 3600, LAYER_CHECK = 120000, LAYER_OLD = { sri: 1800, srt1: 3600, srt24: 7200, temperature: 10800 };
+  const RAIN = [["#7ff", "0"], ["#4bff4b", "10"], ["#ffff4b", "20"], ["#ff7d19", "40"], ["#ff1919", "60"], ["#ff19ff", "100 mm"]];
+  const LAYERS = {
+    sri: { name: "Pioggia ora", legend: [["#ccc", "area radar"], ["#64ffff", "debole"], ["#4bff4b", "moderata"], ["#ff8232", "intensa"], ["#ff4b4b", "forte"], ["#d24bff", "molto forte"]] },
+    srt1: { name: "Pioggia in 1 ora", legend: RAIN },
+    srt24: { name: "Pioggia in 24 ore", legend: RAIN },
+    temperature: { name: "Temperatura", legend: [["#4b4bcd", "-20"], ["#4b91ff", "-5"], ["#00c8ff", "0"], ["#4bff4b", "5"], ["#7de664", "10"], ["#d7ff91", "15"], ["#d7c84b", "20"], ["#d7964b", "30"], ["#d24b4b", "40 °C"]] },
+  };
+  const legendBox = document.getElementById("map-legend"), infoBox = document.getElementById("map-info");
+  const weatherButton = document.getElementById("weather"), layerSelect = document.getElementById("layer");
+  let weather = [], weatherOn = localStorage.getItem("mapWeather") !== "no", selected = null, now = Date.now() / 1000;
+  let layer = localStorage.getItem("mapLayer"), layerTime = 0, layerChecked = 0, layerError = false;
+  if (!LAYERS[layer] && layer !== "") layer = "sri";
+
+  const num = (v, d = 0) => v.toLocaleString("it-IT", { maximumFractionDigits: d });
+  const age = s => s < 60 ? "adesso" : s < 3600 ? Math.floor(s / 60) + " min fa" : Math.floor(s / 3600) + " h fa";
+  const has = v => v !== null && v !== undefined;
+  function shortText(w) {
+    const parts = [];
+    if (has(w.temp)) parts.push(num(w.temp) + "°");
+    if (has(w.rain)) parts.push(num(w.rain, 1) + " mm");
+    if (has(w.wind)) parts.push(num(w.wind) + " km/h");
+    if (!has(w.rain) && !has(w.wind) && has(w.humidity)) parts.push(num(w.humidity) + "%");
+    if (!parts.length) parts.push(num(has(w.pressure) ? w.pressure : w.pressure_local) + " hPa");
+    return parts.join(" · ") + (now - w.ts > STALE ? " · " + age(now - w.ts) : "");
+  }
+  function longText(w) {
+    return [["temp", "", " °C", 1], ["humidity", "umidità ", "%", 0], ["rain", "pioggia ", " mm", 1], ["rain_day", "da mezzanotte ", " mm", 1],
+      ["wind", "vento ", " km/h", 0], ["gust", "raffica ", " km/h", 0], ["pressure", "pressione ", " hPa", 1], ["pressure_local", "pressione in quota ", " hPa", 1]]
+      .filter(([key]) => has(w[key])).map(([key, before, unit, digits]) => before + num(w[key], digits) + unit).join(" · ");
+  }
+  const origin = w => (w.source === "text" ? "messaggio METEO" : "sensore del nodo") + " · " + age(now - w.ts);
+
+  async function checkLayer() {
+    layerChecked = Date.now();
+    const asked = layer;
+    try {
+      const time = (await (await fetch("api/layer/" + asked)).json()).time;
+      if (asked !== layer) return;
+      layerError = !time;
+      if (time) layerTime = time;
+    } catch (e) { if (asked === layer) layerError = true; }
+    redraw();
+  }
+
+  // Senza orario arriva l'ultima immagine pubblicata: indicarne uno troppo recente darebbe un'immagine vuota (radar.py).
+  function layerUrl(z, x, y) {
+    const half = 20037508.342789244, size = 2 * half / 2 ** z;
+    const box = [x * size - half, half - (y + 1) * size, (x + 1) * size - half, half - y * size].map(v => v.toFixed(6)).join(",");
+    return "https://radar-geowebcache.protezionecivile.it/service/wms?service=WMS&version=1.1.1&request=GetMap&styles=&format=image/png" +
+      "&transparent=true&tiled=true&srs=EPSG:900913&width=256&height=256&layers=radar:" + layer + "&bbox=" + box + "&v=" + layerTime;
+  }
+
+  function drawLegend(visible) {
+    layerSelect.hidden = !weatherOn || !visible;
+    legendBox.hidden = !weatherOn || !visible || !layer;
+    if (legendBox.hidden) return;
+    const seconds = Date.now() / 1000 - layerTime;
+    const title = document.createElement("div"), row = document.createElement("div");
+    const late = layerTime && seconds > LAYER_OLD[layer];
+    title.textContent = LAYERS[layer].name + ": " + (layerTime ? "dati di " + age(seconds) + (late ? ", NON aggiornati" : "") : layerError ? "servizio non raggiungibile" : "carico…") +
+      (layerTime && layerError ? " (rete assente)" : "");
+    title.className = late || layerError ? "late" : "";
+    for (const [color, text] of LAYERS[layer].legend) {
+      const swatch = document.createElement("i"); swatch.style.background = color;
+      const item = document.createElement("span"); item.append(swatch, text); row.append(item);
+    }
+    legendBox.replaceChildren(title, row);
+  }
+
+  function drawWeather(w, x, y) {
+    const text = shortText(w), old = now - w.ts > STALE;
+    g.font = "600 12px system-ui, sans-serif"; g.textAlign = "left";
+    const width = g.measureText(text).width + 10;
+    g.fillStyle = old ? "#6b7280" : "#0b4f8a"; g.fillRect(x + 10, y + 10, width, 18);
+    g.fillStyle = "#fff"; g.fillText(text, x + 15, y + 23);
+    w.box = [x - 9, y - 10, x + 10 + width, y + 28];
+  }
+
+  function drawInfo() {
+    const list = weatherOn && selected ? weather.filter(w => w.station === selected) : [];
+    infoBox.hidden = !list.length;
+    infoBox.replaceChildren(...list.flatMap((w, i) => [[i ? "" : w.station, "title"], [w.place, ""], [longText(w), ""], [origin(w), now - w.ts > STALE ? "late" : "muted"]]
+      .filter(([text]) => text).map(([text, cls]) => { const e = document.createElement("div"); e.className = cls; e.textContent = text; return e; })));
+  }
+
   const worldX = (lon, z) => (lon + 180) / 360 * 256 * 2 ** z;
   const worldY = (lat, z) => { const f = lat * Math.PI / 180; return (1 - Math.log(Math.tan(f) + 1 / Math.cos(f)) / Math.PI) / 2 * 256 * 2 ** z; };
   const lonAt = (x, z) => x / (256 * 2 ** z) * 360 - 180;
@@ -34,23 +122,23 @@
   }
 
   function tile(kind, z, x, y) {
-    const key = kind + z + "/" + x + "/" + y;
+    const key = kind + (kind === "layer" ? layer + layerTime + "-" : "") + z + "/" + x + "/" + y;
     let image = cache.get(key);
     if (!image) {
       image = new Image();
       image.onload = () => { if (kind === "osm") ok++; redraw(); };
       image.onerror = () => { if (kind === "osm") { failed++; redraw(); } };
-      image.src = kind === "osm" ? "https://tile.openstreetmap.org/" + z + "/" + x + "/" + y + ".png" : "tiles/" + z + "/" + x + "/" + y;
+      image.src = kind === "layer" ? layerUrl(z, x, y) : kind === "osm" ? "https://tile.openstreetmap.org/" + z + "/" + x + "/" + y + ".png" : "tiles/" + z + "/" + x + "/" + y;
       cache.set(key, image);
-      if (cache.size > 300) cache.delete(cache.keys().next().value);
+      if (cache.size > 600) cache.delete(cache.keys().next().value);
     }
     return image;
   }
 
   function drawTiles(kind, w, h, left, top) {
-    const max = kind === "zone" ? pack.maxzoom : 19;
+    const max = kind === "zone" ? pack.maxzoom : kind === "layer" ? 11 : 19;
     const z = clamp(Math.floor(view.zoom), 0, max), size = 256 * 2 ** (view.zoom - z), n = 2 ** z;
-    g.fillStyle = "#e5e3df"; g.fillRect(0, 0, w, h);
+    if (kind !== "layer") { g.fillStyle = "#e5e3df"; g.fillRect(0, 0, w, h); }
     for (let ty = Math.floor(top / size); ty <= Math.floor((top + h) / size); ty++)
       for (let tx = Math.floor(left / size); tx <= Math.floor((left + w) / size); tx++) {
         if (ty < 0 || ty >= n) continue;
@@ -113,9 +201,22 @@
     const bg = background();
     const left = worldX(view.lon, view.zoom) - w / 2, top = worldY(view.lat, view.zoom) - h / 2;
     if (bg.kind === "grid") drawGrid(w, h, left, top); else drawTiles(bg.kind, w, h, left, top);
+    if (bg.kind === "osm" && weatherOn && layer) {
+      if (Date.now() - layerChecked > LAYER_CHECK) checkLayer();
+      if (layerTime) { g.globalAlpha = .6; drawTiles("layer", w, h, left, top); g.globalAlpha = 1; }
+    }
+    drawLegend(bg.kind === "osm");
     for (const p of points) drawPoint(p, worldX(p.lon, view.zoom) - left, worldY(p.lat, view.zoom) - top);
+    const seen = new Set();
+    for (const item of weather) {  // prima la misura più recente: una sola etichetta per stazione
+      item.box = null;
+      if (!weatherOn || item.lat === null || seen.has(item.station)) continue;
+      seen.add(item.station);
+      drawWeather(item, worldX(item.lon, view.zoom) - left, worldY(item.lat, view.zoom) - top);
+    }
+    drawInfo();
     noteBox.textContent = bg.note;
-    credit.textContent = bg.kind === "zone" ? pack.attribution : bg.kind === "osm" ? "© OpenStreetMap contributors" : "";
+    credit.textContent = bg.kind === "zone" ? pack.attribution : bg.kind === "osm" ? "© OpenStreetMap contributors" + (legendBox.hidden ? "" : " · meteo: Radar-DPC, Protezione Civile (CC BY-SA)") : "";
     canvas.dataset.background = bg.kind;
   }
 
@@ -144,8 +245,15 @@
   }
 
   const pointers = new Map();
+  let pressed = null;
   const local = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-  canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, local(e)); });
+  canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); pressed = pointers.size ? null : local(e); pointers.set(e.pointerId, local(e)); });
+  canvas.addEventListener("pointerup", e => {
+    const p = local(e);
+    if (!pressed || Math.hypot(p.x - pressed.x, p.y - pressed.y) > 6) return;
+    const hit = weather.filter(w => w.box && p.x >= w.box[0] && p.x <= w.box[2] && p.y >= w.box[1] && p.y <= w.box[3]).pop();
+    selected = hit ? hit.station : null; redraw();
+  });
   canvas.addEventListener("pointermove", e => {
     const old = pointers.get(e.pointerId);
     if (!old) return;
@@ -175,7 +283,18 @@
       redraw();
     };
   }
-  window.addEventListener("online", () => { ok = failed = 0; cache.clear(); redraw(); });
+  weatherButton.setAttribute("aria-pressed", String(weatherOn));
+  weatherButton.onclick = () => {
+    weatherOn = !weatherOn; localStorage.setItem("mapWeather", weatherOn ? "si" : "no");
+    weatherButton.setAttribute("aria-pressed", String(weatherOn)); redraw();
+  };
+  layerSelect.replaceChildren(...Object.entries(LAYERS).map(([id, l]) => new Option(l.name, id)), new Option("Solo dati radio", ""));
+  layerSelect.value = layer;
+  layerSelect.onchange = () => {
+    layer = layerSelect.value; localStorage.setItem("mapLayer", layer);
+    layerTime = layerChecked = 0; layerError = false; redraw();
+  };
+  window.addEventListener("online", () => { layerChecked = 0; ok = failed = 0; cache.clear(); redraw(); });
   window.addEventListener("offline", redraw);
   new ResizeObserver(() => { if (moved) redraw(); else fit(); }).observe(canvas);
 
@@ -183,10 +302,11 @@
     .finally(() => { ready = true; if (!moved) fit(); else redraw(); });
 
   window.LoRaMap = {
-    colors: COLORS,
+    colors: COLORS, longText, origin,
     update(state) {
       colors = Object.fromEntries(state.boards.map((b, i) => [b.id, COLORS[i % COLORS.length]]));
       const hadNone = !points.length;
+      now = state.now; weather = state.weather;
       points = state.nodes.filter(n => n.lat !== null && n.lon !== null);
       if (hadNone && points.length && !moved) fit(); else redraw();
     },
