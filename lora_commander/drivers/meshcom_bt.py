@@ -176,7 +176,7 @@ class MeshComBluetoothDriver(MeshComBase):
             sink.node(Node(self.board_id, call, name=call, last_seen=time.time() - 60 * float(item["AGE"]),
                            rssi=item.get("RSSI"), snr=item.get("SNR")))
 
-    def send_text(self, text: str, to: Optional[str] = None) -> str:
+    def send_text(self, text: str, to: Optional[str] = None, ref: str = "") -> str:
         if to:
             to = to.upper()  # come fa il nodo: serve per riconoscere l'eco
             if not DESTINATION.fullmatch(to):

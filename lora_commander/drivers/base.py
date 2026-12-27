@@ -17,6 +17,12 @@ class Sink(Protocol):
 
     def message(self, message: Message) -> None: ...
 
+    def delivery(self, radio_id: str, status: str, by: Optional[str] = None, new_id: Optional[str] = None) -> None:
+        """Stato (model.DELIVERY) del messaggio inviato con quel codice; new_id è il codice dato dalla scheda.
+
+        Aspetta la fine di un invio in corso: non va chiamata dal thread di cui send_text attende la risposta.
+        """
+
 
 class NotConnected(Exception):
     """La scheda non è collegata: il messaggio non è partito."""
@@ -38,9 +44,10 @@ class Driver:
         """
         raise NotImplementedError
 
-    def send_text(self, text: str, to: Optional[str] = None) -> str:
+    def send_text(self, text: str, to: Optional[str] = None, ref: str = "") -> str:
         """Invia un testo (chiamata da un altro thread) e ritorna il nominativo mittente.
 
+        ref identifica il messaggio: chi riceve conferme dalla scheda lo ripassa a sink.delivery().
         Solleva NotConnected se la scheda non è collegata.
         """
         raise NotImplementedError

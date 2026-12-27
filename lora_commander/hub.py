@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import secrets
 import threading
 import time
 from dataclasses import asdict, fields
@@ -19,6 +20,7 @@ class Board:
         self.hub, self.id, self.name, self.driver = hub, board_id, name, driver
         self.status, self.error = "connecting", ""
         self.last_contact: Optional[float] = None
+        self.sending = threading.Lock()  # la conferma può arrivare prima che il messaggio sia nell'archivio
 
     # Sink usato dal driver
     def online(self) -> None:
@@ -38,6 +40,10 @@ class Board:
     def message(self, message: Message) -> None:
         message.ts = message.ts or time.time()
         self.hub.store.add(message)
+
+    def delivery(self, radio_id: str, status: str, by: Optional[str] = None, new_id: Optional[str] = None) -> None:
+        with self.sending:
+            self.hub.store.delivery(self.id, radio_id, status, by, new_id)
 
     def supervise(self, stop: threading.Event, first_delay: float, max_delay: float) -> None:
         delay = first_delay
@@ -102,9 +108,11 @@ class Hub:
             raise ValueError("questa scheda non invia testo")
         if len(text.encode("utf-8")) > limit:
             raise ValueError(f"testo troppo lungo (massimo {limit} byte)")
-        sender = board.driver.send_text(text, to)
-        message = Message(board_id, "tx", sender, text, recipient=to, ts=time.time())
-        self.store.add(message)
+        ref = secrets.token_hex(4)
+        with board.sending:
+            sender = board.driver.send_text(text, to, ref)
+            message = Message(board_id, "tx", sender, text, recipient=to, ts=time.time(), radio_id=ref)
+            self.store.add(message)
         return message
 
     def snapshot(self) -> dict:

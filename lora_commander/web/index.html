@@ -79,6 +79,8 @@
   .msg .who { font-weight:500; }
   .msg .text { font-size:16px; line-height:24px; white-space:pre-wrap; }
   .msg .meta { opacity:.75; }
+  .msg .delivery { font-weight:500; margin-top:4px; }
+  .msg .delivery.failed { color:var(--on-error-container); background:var(--error-container); border-radius:8px; padding:2px 8px; width:fit-content; }
   #nodes > div { display:flex; gap:16px; padding:12px 16px; }
   #nodes > div + div { border-top:1px solid var(--outline-variant); }
   #nodes > div.located { cursor:pointer; }
@@ -137,6 +139,19 @@ function el(tag, cls, ...children) {
 const clock = ts => new Date(ts * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
 const ago = s => s < 60 ? "pochi secondi fa" : s < 3600 ? Math.floor(s / 60) + " min fa" : Math.floor(s / 3600) + " h fa";
 const signal = x => x.rssi === null ? [] : ["RSSI " + x.rssi + " dBm", "SNR " + x.snr + " dB"];
+// Un messaggio diretto aspetta la conferma del destinatario; a un gruppo o a tutti non risponde nessuno.
+function delivery(m) {
+  const by = m.status_by ? " " + m.status_by : "", direct = m.recipient && !/^(\*|\d+)$/.test(m.recipient);
+  const text = {
+    accepted: direct ? "… In attesa di conferma" : "Preso in carico dalla scheda",
+    heard: "↻ Ripetuto da" + (by || " un altro nodo") + (direct ? ", in attesa di conferma" : ""),
+    gateway: "✓ Arrivato a un gateway" + by,
+    held: "In custodia presso" + (by || " un altro nodo"),
+    failed: "✗ Nessuna conferma" + (by && " da" + by),
+    delivered: "✓ Consegnato" + (by && " a" + by),
+  }[m.status];
+  return text ? [el("div", "delivery label " + m.status, text)] : [];
+}
 const STATUS = { online: "Online", connecting: "In attesa", offline: "Offline" };
 
 function show(s) {
@@ -157,7 +172,7 @@ function show(s) {
   const messages = s.messages.slice(-30).reverse().map(m => el("div", "msg " + m.direction,
     el("div", "who label", m.sender + (m.recipient ? " → " + m.recipient : "")),
     el("div", "text", m.text),
-    el("div", "meta label", [clock(m.ts), names[m.board_id] || m.board_id, ...signal(m)].join(" · "))));
+    el("div", "meta label", [clock(m.ts), names[m.board_id] || m.board_id, ...signal(m)].join(" · ")), ...delivery(m)));
   $("messages").replaceChildren(...(messages.length ? messages : [el("div", "empty", "Ancora nessun messaggio.")]));
 
   const nodes = s.nodes.map(n => {

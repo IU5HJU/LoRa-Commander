@@ -1,5 +1,6 @@
 import base64
 import json
+import sqlite3
 import tempfile
 import threading
 import time
@@ -39,6 +40,26 @@ class Broken(Driver):
     def run(self, sink, stop):
         Broken.attempts += 1
         raise OSError("cavo staccato")
+
+
+class StoreTest(unittest.TestCase):
+    def test_opens_history_created_before_delivery_states(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / "storico.db")
+            with sqlite3.connect(path) as db:
+                db.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, board_id TEXT, direction TEXT,"
+                           " sender TEXT, recipient TEXT, text TEXT, ts REAL, rssi REAL, snr REAL)")
+                db.execute("INSERT INTO messages (board_id, direction, sender, text, ts) VALUES ('a','tx','N0CALL','x',1)")
+            db.close()
+            for _ in range(2):
+                store = Store(path)
+                self.assertEqual([(m.text, m.status) for m in store.last()], [("x", None)])
+                store.close()
+
+    def test_old_message_is_not_matched(self):
+        store = Store()
+        store.add(Message("a", "tx", "N0CALL", "x", ts=1.0, radio_id="AB"))
+        self.assertFalse(store.delivery("a", "AB", "delivered"))
 
 
 class HubTest(unittest.TestCase):

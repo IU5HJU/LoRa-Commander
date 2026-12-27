@@ -116,7 +116,7 @@ class AprsDriver(Driver):
         recipient = None if packet.addressee.startswith("BLN") else packet.addressee
         sink.message(Message(self.board_id, "rx", packet.sender, packet.text, recipient=recipient, ts=now))
 
-    def send_text(self, text: str, to: Optional[str] = None) -> str:
+    def send_text(self, text: str, to: Optional[str] = None, ref: str = "") -> str:
         if not self.tx:
             raise ValueError("trasmissione disattivata")
         addressee = (to or "BLN0").upper()  # senza destinatario: bollettino a tutti

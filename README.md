@@ -63,7 +63,12 @@ Pi e scheda devono stare nella stessa rete, meglio se con indirizzi fissi (preno
 La scheda resta **In attesa** finché non manda il primo messaggio o la prima posizione. La porta UDP
 **1799** del Pi deve essere libera (la usano anche altri programmi per MeshCom) e aperta nel firewall.
 
-Un messaggio "inviato" è partito dal Pi verso la scheda: la conferma di ricezione non è ancora mostrata.
+Sotto ogni messaggio inviato compare lo stato: ripetuto, arrivato a un gateway, **✓ Consegnato** o
+**✗ Nessuna conferma**. La conferma del destinatario c'è solo per i messaggi diretti, non per i gruppi. ✗ non
+vuol dire per forza "non ricevuto": può essersi persa solo la conferma. Serve un firmware recente, come il 4.41a;
+via Bluetooth lo stato non è ancora mostrato.
+
+I messaggi automatici dell'ora (`{CET}...`) non vengono mostrati.
 UDP non ha password: chi è sulla stessa rete può fingersi la scheda.
 
 ## Collegare una scheda MeshCom via Bluetooth

@@ -56,7 +56,9 @@ class MeshComTest(unittest.TestCase):
 
     def test_send_and_no_duplicate_from_echo(self):
         self.hub.send("m", "prova è")
-        self.assertEqual(json.loads(self.node.recv(2048)), {"type": "msg", "dst": "*", "msg": "prova è"})
+        sent = json.loads(self.node.recv(2048))
+        self.assertRegex(sent.pop("ref"), r"^[0-9a-f]{8}$")
+        self.assertEqual(sent, {"type": "msg", "dst": "*", "msg": "prova è"})
         self.from_node(src_type="node", type="msg", src="N0CALL-7", dst="*", msg="prova è", rssi=0, snr=0)
         self.from_node(src_type="node", type="msg", src="N0CALL-7", dst="222", msg="dal telefono", rssi=0, snr=0)
         wait_for(lambda: len(self.texts()) == 2)
@@ -73,6 +75,43 @@ class MeshComTest(unittest.TestCase):
         self.from_node(src_type="lora", type="msg", src="N0CALL-1", dst="*", msg="buono")
         wait_for(self.texts)
         self.assertEqual([t[3] for t in self.texts()], ["buono"])
+
+    def state(self):
+        m = self.hub.snapshot()["messages"][-1]
+        return m["status"], m["status_by"]
+
+    def test_delivery_states(self):
+        self.hub.send("m", "ciao", "N0CALL-1")
+        ref = json.loads(self.node.recv(2048))["ref"]
+        self.assertEqual(self.state(), (None, None))
+        self.from_node(type="ack", msg_id="FFFFFFFF", status=2)  # di un altro messaggio
+        self.from_node(type="msgid", msg_id="91A435F4", dst="N0CALL-1", ref=ref)
+        wait_for(lambda: self.state() == ("accepted", None))
+        for status, by, expected in ((0, "N0CALL-9", "heard"), (3, "N0CALL-1", "failed"), (2, "N0CALL-1", "delivered")):
+            self.from_node(type="ack", msg_id="91a435f4", status=status, **{"from": by}, via="lora")
+            wait_for(lambda: self.state() == (expected, by))
+        self.from_node(type="ack", msg_id="91A435F4", status=0, **{"from": "N0CALL-8"})  # non torna indietro
+        self.from_node(type="ack", msg_id="91A435F4", status=9)
+        self.from_node(src_type="lora", type="msg", src="N0CALL-1", dst="*", msg="fine")
+        wait_for(lambda: self.texts()[-1][3] == "fine")
+        first = self.hub.snapshot()["messages"][0]
+        self.assertEqual((first["status"], first["status_by"]), ("delivered", "N0CALL-1"))
+
+    def test_delivery_of_a_message_written_on_the_node(self):
+        self.from_node(src_type="node", type="msg", src="N0CALL-7", dst="N0CALL-1", msg="dal nodo", msg_id="0001A3F2")
+        self.from_node(type="ack", msg_id="0001A3F2", status=3, **{"from": "N0CALL-1"})
+        wait_for(lambda: self.texts() and self.state() == ("failed", "N0CALL-1"))
+
+    def test_time_beacons_are_hidden(self):
+        self.from_node(src_type="lora", type="msg", src="N0CALL-3", dst="*", msg="{CET}2026-12-27 21:20:34")
+        self.from_node(src_type="lora", type="msg", src="N0CALL-1", dst="*", msg="vero")
+        wait_for(self.texts)
+        self.assertEqual([t[3] for t in self.texts()], ["vero"])
+        self.assertEqual(len(self.hub.snapshot()["nodes"]), 2)  # la stazione però è stata sentita
+
+    def test_longest_text_still_fits(self):
+        self.hub.send("m", "x" * 150, "N0CALL-12")
+        self.assertIn("ref", json.loads(self.node.recv(2048)))
 
     def test_rejects_bad_destination_and_oversize(self):
         with self.assertRaises(ValueError):

@@ -32,3 +32,10 @@ class Message:
     rssi: Optional[float] = None
     snr: Optional[float] = None
     id: Optional[int] = None  # assegnato dall'archivio
+    radio_id: Optional[str] = None  # codice del messaggio sulla scheda (prima il nostro ref), per abbinare le conferme
+    status: Optional[str] = None  # uno di DELIVERY; None = la scheda non ha detto nulla
+    status_by: Optional[str] = None  # nominativo di chi ha confermato, ripetuto o conservato
+
+
+# Stati di un messaggio inviato, in ordine: uno stato non torna mai indietro.
+DELIVERY = ("accepted", "heard", "gateway", "held", "failed", "delivered")

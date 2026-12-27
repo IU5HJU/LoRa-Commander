@@ -39,7 +39,7 @@ class SimulatorDriver(Driver):
         finally:
             self._connected.clear()
 
-    def send_text(self, text: str, to: Optional[str] = None) -> str:
+    def send_text(self, text: str, to: Optional[str] = None, ref: str = "") -> str:
         if not self._connected.is_set():
             raise NotConnected("scheda non collegata")
         return self.callsign

@@ -30,6 +30,8 @@ MAX_DATAGRAM = 254  # il nodo ne legge al massimo tanti
 DESTINATION = re.compile(r"\*|[A-Za-z0-9-]{1,9}")
 ACK_TEXT = re.compile(r".{9}:(ack|rej)\d{3}")  # ricevute di servizio, non messaggi
 ACK_REQUEST = re.compile(r"\{\d{3}$")  # coda aggiunta ai messaggi diretti
+SERVICE_TEXT = ("{CET}", "{SET}")  # ora e comandi trasmessi in automatico, non messaggi
+ACK_STATUS = {0: "heard", 1: "gateway", 2: "delivered", 3: "failed", 4: "held"}
 ECHO_SECONDS = 30.0
 
 
@@ -106,7 +108,7 @@ class MeshComBase(Driver):
         """Consegna un messaggio o una posizione, nel formato JSON dell'interfaccia UDP del nodo."""
         kind, origin = item.get("type"), item.get("src_type")
         if kind not in ("msg", "pos"):
-            return  # conferme e telemetria: non ancora usate
+            return  # telemetria: non ancora usata
         path = str(item["src"]).split(",")  # mittente, poi chi ha ripetuto
         sender = path[0]
         own = origin == "node"
@@ -138,8 +140,11 @@ class MeshComBase(Driver):
             return
         if not own and sender != self.callsign:
             sink.node(Node(self.board_id, sender, name=sender, last_seen=seen, rssi=rssi, snr=snr))
+        if text.startswith(SERVICE_TEXT):
+            return
+        radio_id = str(item["msg_id"]).upper() if own and item.get("msg_id") else None
         sink.message(Message(self.board_id, "tx" if own else "rx", sender, text, recipient=recipient,
-                             ts=seen, rssi=rssi, snr=snr))
+                             ts=seen, rssi=rssi, snr=snr, radio_id=radio_id))
 
     def _is_echo(self, recipient: Optional[str], text: str) -> bool:
         with self._lock:
@@ -196,13 +201,27 @@ class MeshComDriver(MeshComBase):
             listener.leave(ip)
 
     def handle(self, data: bytes, sink: Sink) -> None:
-        self.handle_item(json.loads(data.decode("utf-8", errors="replace")), sink)
+        item = json.loads(data.decode("utf-8", errors="replace"))
+        kind = item.get("type")
+        if kind == "msgid":  # il nodo ha accettato un nostro messaggio e gli ha dato il suo codice
+            if item.get("ref"):
+                sink.delivery(str(item["ref"]), "accepted", new_id=str(item["msg_id"]).upper())
+        elif kind == "ack":
+            status = ACK_STATUS.get(item["status"])
+            if status:
+                sink.delivery(str(item["msg_id"]).upper(), status, by=str(item.get("from") or "") or None)
+        else:
+            self.handle_item(item, sink)
 
-    def send_text(self, text: str, to: Optional[str] = None) -> str:
+    def send_text(self, text: str, to: Optional[str] = None, ref: str = "") -> str:
         destination = to or "*"
         if not DESTINATION.fullmatch(destination):
             raise ValueError("destinatario non valido (nominativo o gruppo, al massimo 9 caratteri)")
-        data = json.dumps({"type": "msg", "dst": destination, "msg": text}, ensure_ascii=False).encode("utf-8")
+        item = {"type": "msg", "dst": destination, "msg": text}
+        data = json.dumps(item, ensure_ascii=False).encode("utf-8")
+        with_ref = json.dumps({**item, "ref": ref}, ensure_ascii=False).encode("utf-8")
+        if ref and len(with_ref) <= MAX_DATAGRAM:  # senza ref parte lo stesso, ma senza conferme
+            data = with_ref
         if len(data) > MAX_DATAGRAM:
             raise ValueError("testo troppo lungo per il nodo")
         link = self._link
