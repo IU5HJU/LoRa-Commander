@@ -58,6 +58,9 @@
   .msg.rx { cursor:pointer; }
   .ask { margin-top:8px; padding-top:8px; border-top:1px solid var(--outline-variant); display:grid; gap:8px; }
   .picks button.yes { background:var(--primary); color:var(--on-primary); border-color:transparent; }
+  .past { display:grid; gap:8px; }
+  .past + .past { margin-top:16px; }
+  .download { display:inline-flex; align-items:center; min-height:40px; padding:0 14px; border-radius:8px; background:var(--primary-container); color:var(--on-primary-container); text-decoration:none; }
   #event-members { display:grid; gap:8px; }
   .member-row { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px; }
   .member-row button { min-height:48px; padding:4px 14px; border-radius:8px; background:var(--container-high); color:var(--on-surface); font-weight:400; }
@@ -168,7 +171,8 @@
           <input id="event-calls" placeholder="Operatori: N0CALL, N1CALL" aria-label="Nominativi degli operatori" required autocomplete="off" autocapitalize="characters">
           <button>Apri evento</button>
         </form>
-        <div class="picks" id="event-past"></div>
+        <div class="label muted" id="event-past-title" hidden>Eventi chiusi</div>
+        <div id="event-past"></div>
       </div>
       <div class="panel" id="event-active" hidden>
         <div><div class="title" id="event-title"></div><div class="label muted" id="event-since"></div></div>
@@ -178,6 +182,7 @@
           <button>Aggiungi</button>
         </form>
         <div id="event-blocked-box" hidden><div class="label muted">Bloccati</div><div class="picks" id="event-blocked" role="group" aria-label="Nominativi bloccati"></div></div>
+        <div id="event-report"></div>
         <button type="button" class="label" id="event-close">Chiudi evento</button>
       </div>
     </section>

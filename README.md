@@ -77,6 +77,12 @@ Accanto al nome c'è l'ultimo contatto (messaggio, posizione o misura) e, se è 
 MeshCom di fabbrica manda la posizione ogni 30 minuti**: se l'operatore non scrive, l'avviso può scattare anche se va tutto
 bene. Conviene accorciare quell'intervallo sugli apparati in campo, per esempio `--postime 600` (10 minuti; il minimo è 300).
 
+**Scarica registro** crea un file Excel (`.xlsx`, si apre anche con LibreOffice), a evento aperto o chiuso, con i fogli:
+riassunto, operatori (ultimo messaggio e ultima posizione), messaggi con orario ed esito, posizioni ricevute durante
+l'evento, operazioni (chi è stato aggiunto, bloccato o tolto, e quando). Comprende anche chi è stato tolto e i diretti a noi
+di chi è stato bloccato. Una stazione ferma è registrata al massimo ogni 10 minuti. Il file contiene nominativi, testi e
+posizioni: va trattato come riservato.
+
 Regole:
 
 - L'evento è sul Raspberry ed è **uguale per tutte le postazioni**: quando uno lo apre, le altre passano alla scheda

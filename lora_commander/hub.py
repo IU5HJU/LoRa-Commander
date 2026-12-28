@@ -11,7 +11,8 @@ from typing import Dict, Iterable, Optional, Tuple
 from .drivers import DRIVERS, Driver
 from .model import Message, Node, Weather
 from .storage import Store
-from .events import SILENT, Event, base
+from .events import SILENT, Event, base, read_calls
+from .report import event_report
 from .filters import Filter
 from .weather import alert, from_text
 
@@ -53,6 +54,9 @@ class Board:
             if saved and saved[:2] == (node.lat, node.lon) and node.last_seen - saved[2] < SAVE_SECONDS:
                 return
             self.hub.saved[key] = (node.lat, node.lon, node.last_seen)
+            event = self.hub.event
+            if event and base(node.node_id) in event.members:
+                self.hub.keep_position(event, node)
         self.hub.store.save_station(node)
 
     def message(self, message: Message) -> None:
@@ -197,6 +201,23 @@ class Hub:
             self.store.save_event(event)
             if action == "open":
                 self.events.insert(0, event)
+            touched = read_calls(calls) if action in ("open", "add", "block", "remove") else []
+            self.store.event_step(event.id, action, touched)
+            for node in self.nodes.values():  # da dove parte ogni operatore
+                if node.lat is not None and base(node.node_id) in (event.members if action == "reopen" else touched if
+                                                                   action in ("open", "add") else ()):
+                    self.keep_position(event, node)
+
+    def keep_position(self, event: Event, node: Node) -> None:
+        self.store.event_position(event.id, node.node_id, node.located or node.last_seen, node.lat, node.lon)
+
+    def report(self, event_id: int) -> Optional[Tuple[str, bytes]]:
+        with self.lock:
+            event = next((replace(e) for e in self.events if e.id == event_id), None)
+        if event is None:
+            return None
+        calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
+        return event_report(self.store, event, calls, {b.id: b.name for b in self.boards.values()})
 
     def snapshot(self, chosen: Filter = Filter()) -> dict:
         now = time.time()

@@ -8,8 +8,8 @@ import time
 from dataclasses import asdict, fields
 from typing import Iterable, List, Optional
 
-from .events import SENDER, Event, base as base_call, places
-from .filters import TO_GROUP, Filter
+from .events import RECIPIENT, SENDER, Event, base as base_call, places
+from .filters import DIRECT, TO_GROUP, Filter
 from .model import DELIVERY, Message, Node, Weather
 
 FIELDS = ("board_id", "direction", "sender", "recipient", "text", "ts", "rssi", "snr", "radio_id", "status", "status_by")
@@ -39,6 +39,10 @@ class Store:
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, name TEXT, opened REAL, closed REAL,"
                 " members TEXT, blocked TEXT)")
+            self._db.execute("CREATE TABLE IF NOT EXISTS event_steps (id INTEGER PRIMARY KEY, event_id INTEGER, ts REAL,"
+                             " action TEXT, calls TEXT)")
+            self._db.execute("CREATE TABLE IF NOT EXISTS event_positions (event_id INTEGER, station TEXT, ts REAL, lat REAL,"
+                             " lon REAL, PRIMARY KEY (event_id, station, ts))")
             present = {row["name"] for row in self._db.execute("PRAGMA table_info(messages)")}
             for column in ("radio_id", "status", "status_by"):  # archivi creati prima delle conferme
                 if column not in present:
@@ -108,6 +112,31 @@ class Store:
             else:
                 self._db.execute("UPDATE events SET name = ?, opened = ?, closed = ?, members = ?, blocked = ?"
                                  " WHERE id = ?", (*values, event.id))
+
+    def event_step(self, event_id: int, action: str, calls: Iterable[str]) -> None:
+        with self._lock, self._db:
+            self._db.execute("INSERT INTO event_steps (event_id, ts, action, calls) VALUES (?, ?, ?, ?)",
+                             (event_id, time.time(), action, " ".join(calls)))
+
+    def event_position(self, event_id: int, station: str, ts: float, lat: float, lon: float) -> None:
+        with self._lock, self._db:  # la stessa posizione sentita da due schede conta una volta
+            self._db.execute("INSERT OR IGNORE INTO event_positions VALUES (?, ?, ?, ?, ?)", (event_id, station, ts, lat, lon))
+
+    def event_steps(self, event_id: int) -> List[dict]:
+        with self._lock:
+            return [dict(r) for r in self._db.execute("SELECT * FROM event_steps WHERE event_id = ? ORDER BY id", (event_id,))]
+
+    def event_positions(self, event_id: int) -> List[dict]:
+        with self._lock:
+            return [dict(r) for r in self._db.execute(
+                "SELECT * FROM event_positions WHERE event_id = ? ORDER BY ts, station", (event_id,))]
+
+    def event_messages(self, senders: List[str], own: List[str], since: float, until: float) -> List[dict]:
+        """Per il registro: senza limite di numero e con i diretti a noi di chiunque, anche bloccato."""
+        with self._lock:
+            return [dict(r) for r in self._db.execute(
+                f"SELECT * FROM messages WHERE ts BETWEEN ? AND ? AND (direction = 'tx' OR {SENDER} IN {places(senders)}"
+                f" OR ({DIRECT} AND {RECIPIENT} IN {places(own)})) ORDER BY ts, id", (since, until, *senders, *own))]
 
     def events(self) -> List[Event]:
         """Tutti gli eventi, dal più recente."""

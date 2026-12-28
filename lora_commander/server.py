@@ -17,6 +17,7 @@ from .maps import TilePack
 from .radar import LAYERS, LayerTimes
 
 WEB = Path(__file__).with_name("web")
+REPORT = re.compile(r"/api/event/(\d{1,9})\.xlsx")
 TILE = re.compile(r"/tiles/(\d{1,2})/(\d{1,7})/(\d{1,7})")
 MAX_BODY = 4096
 DEFAULT_LOGIN = ("lora", "commander")  # si cambia con "web" nel file di configurazione
@@ -62,6 +63,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._reply(200, self.server.tiles.mime, data, self.server.tiles.encoding)
         elif self.path.startswith("/api/layer/") and self.path[11:] in LAYERS:
             self._json(200, {"time": self.server.layer_times.get(self.path[11:])})
+        elif REPORT.fullmatch(self.path):
+            report = self.server.hub.report(int(REPORT.fullmatch(self.path)[1]))
+            if report is None:
+                self._json(404, {"error": "evento sconosciuto"})
+            else:
+                self._reply(200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", report[1], filename=report[0])
         elif self.path.partition("?")[0] == "/api/state":
             self._json(200, self.server.hub.snapshot(Filter.from_query(self.path.partition("?")[2])))
         else:
@@ -102,12 +109,15 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, code: int, data: dict):
         self._reply(code, "application/json", json.dumps(data).encode("utf-8"))
 
-    def _reply(self, code: int, content_type: str, body: bytes, encoding: Optional[str] = None):
+    def _reply(self, code: int, content_type: str, body: bytes, encoding: Optional[str] = None,
+               filename: Optional[str] = None):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         if encoding:
             self.send_header("Content-Encoding", encoding)
+        if filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",

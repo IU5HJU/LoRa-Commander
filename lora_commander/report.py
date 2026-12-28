@@ -1,0 +1,133 @@
+"""Registro di un evento in un file Excel (.xlsx), scritto con la sola libreria standard."""
+from __future__ import annotations
+
+import io
+import re
+import time
+import unicodedata
+import zipfile
+from datetime import datetime
+from typing import Dict, Iterable, List, Tuple
+from xml.sax.saxutils import escape, quoteattr
+
+from .events import BEFORE, base
+
+BAD = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # caratteri vietati in XML
+ACTIONS = {"open": "Evento aperto", "reopen": "Evento riaperto", "close": "Evento chiuso", "add": "Aggiunti",
+           "block": "Bloccati", "remove": "Tolti"}
+STATUS = {"accepted": "preso in carico", "heard": "ripetuto", "gateway": "arrivato a un gateway", "held": "in custodia",
+          "failed": "nessuna conferma", "delivered": "consegnato"}
+MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+RELATIONS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+PACKAGE = "http://schemas.openxmlformats.org/package/2006"
+HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+STYLES = (f'{HEAD}<styleSheet xmlns="{MAIN}"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy hh:mm:ss"/>'
+          '</numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/>'
+          '<name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill>'
+          '<patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1">'
+          '<xf/></cellStyleXfs><cellXfs count="3"><xf applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'
+          '<xf fontId="1" applyFont="1"/><xf numFmtId="164" applyNumberFormat="1" applyAlignment="1">'
+          '<alignment vertical="top" horizontal="left"/></xf></cellXfs></styleSheet>')
+
+
+class When(float):
+    """Un orario (secondi Unix) da scrivere come data, nell'ora locale del Raspberry."""
+
+
+def _cell(name: str, value, style: int) -> str:
+    if value is None or value == "":
+        return ""
+    if isinstance(value, When):
+        days = (datetime.fromtimestamp(value) - datetime(1899, 12, 30)).total_seconds() / 86400
+        return f'<c r="{name}" s="2"><v>{days:.8f}</v></c>'
+    if isinstance(value, (int, float)):
+        return f'<c r="{name}" s="{style}"><v>{value}</v></c>'
+    # Sempre testo: un messaggio che comincia con "=" non diventa una formula.
+    text = escape(BAD.sub("", str(value))[:32000])
+    return f'<c r="{name}" s="{style}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>'
+
+
+def _sheet(widths: List[int], rows: List[list]) -> str:
+    """La prima riga è l'intestazione: grassetto, ferma in alto, con i filtri."""
+    columns = "".join(f'<col min="{i}" max="{i}" width="{w}" customWidth="1"/>' for i, w in enumerate(widths, 1))
+    lines = []
+    for number, row in enumerate(rows, 1):
+        cells = "".join(_cell(f"{chr(65 + i)}{number}", v, 1 if number == 1 else 0) for i, v in enumerate(row))
+        lines.append(f'<row r="{number}">{cells}</row>')
+    area = f"A1:{chr(64 + len(widths))}{len(rows)}"
+    return (f'{HEAD}<worksheet xmlns="{MAIN}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2"'
+            f' activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>{columns}</cols>'
+            f'<sheetData>{"".join(lines)}</sheetData><autoFilter ref="{area}"/></worksheet>')
+
+
+def workbook(sheets: List[Tuple[str, List[int], List[list]]]) -> bytes:
+    numbers = range(1, len(sheets) + 1)
+    kind = "application/vnd.openxmlformats-officedocument.spreadsheetml"
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", f'{HEAD}<Types xmlns="{PACKAGE}/content-types"><Default Extension="rels"'
+                   ' ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml"'
+                   f' ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="{kind}.sheet.main+xml"/>'
+                   f'<Override PartName="/xl/styles.xml" ContentType="{kind}.styles+xml"/>' + "".join(
+                       f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="{kind}.worksheet+xml"/>'
+                       for i in numbers) + "</Types>")
+        z.writestr("_rels/.rels", f'{HEAD}<Relationships xmlns="{PACKAGE}/relationships"><Relationship Id="rId1"'
+                   f' Type="{RELATIONS}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        z.writestr("xl/workbook.xml", f'{HEAD}<workbook xmlns="{MAIN}" xmlns:r="{RELATIONS}"><sheets>' + "".join(
+            f'<sheet name={quoteattr(s[0])} sheetId="{i}" r:id="rId{i}"/>' for i, s in zip(numbers, sheets))
+            + "</sheets></workbook>")
+        z.writestr("xl/_rels/workbook.xml.rels", f'{HEAD}<Relationships xmlns="{PACKAGE}/relationships">' + "".join(
+            f'<Relationship Id="rId{i}" Type="{RELATIONS}/worksheet" Target="worksheets/sheet{i}.xml"/>' for i in numbers)
+            + f'<Relationship Id="rId{len(sheets) + 1}" Type="{RELATIONS}/styles" Target="styles.xml"/></Relationships>')
+        z.writestr("xl/styles.xml", STYLES)
+        for i, (_, widths, rows) in zip(numbers, sheets):
+            z.writestr(f"xl/worksheets/sheet{i}.xml", _sheet(widths, rows))
+    return out.getvalue()
+
+
+def event_report(store, event, own: Iterable[str], boards: Dict[str, str]) -> Tuple[str, bytes]:
+    """Nome del file e contenuto. Comprende anche chi è stato tolto o bloccato durante l'evento."""
+    now = time.time()
+    own = sorted({base(c) for c in own if c})
+    steps = store.event_steps(event.id)
+    ever = list(dict.fromkeys([*event.members, *(c for s in steps if s["action"] in ("open", "add")
+                                                 for c in s["calls"].split())]))
+    since, until = event.opened - BEFORE, event.closed or now
+    messages = store.event_messages([*ever, *own], own, since, until)
+    positions = store.event_positions(event.id)
+
+    def role(call: str) -> str:
+        return ("nostra stazione" if call in own else "operatore" if call in event.members else
+                "bloccato" if call in event.blocked else "operatore tolto" if call in ever else "esterno")
+
+    def note(ts: float) -> str:
+        return "prima dell'apertura" if ts < event.opened else ""
+
+    summary = [["Voce", "Valore"], ["Evento", event.name], ["Aperto", When(event.opened)],
+               ["Chiuso", When(event.closed) if event.closed else "ancora aperto"], ["Registro creato", When(now)],
+               ["Operatori", ", ".join(event.members)], ["Bloccati", ", ".join(event.blocked)],
+               ["Messaggi", len(messages)], ["Posizioni", len(positions)],
+               ["Nota", "Orari del Raspberry. I nominativi ricevuti via radio non sono verificati. Ci sono i messaggi delle"
+                        " 24 ore prima dell'apertura. Non ci sono i messaggi fra estranei all'evento."]]
+    people = [["Nominativo", "Ruolo", "Messaggi", "Ultimo messaggio", "Ultima posizione", "Apparato", "Latitudine", "Longitudine"]]
+    for call in [*ever, *(c for c in event.blocked if c not in ever)]:
+        sent = [m["ts"] for m in messages if base(m["sender"]) == call]
+        last = max((p for p in positions if base(p["station"]) == call), key=lambda p: p["ts"], default=None)
+        people.append([call, role(call), len(sent), When(max(sent)) if sent else "mai",
+                       *([When(last["ts"]), last["station"], last["lat"], last["lon"]] if last else ["sconosciuta"])])
+    log = [["Orario", "Verso", "Da", "A", "Testo", "Ruolo di chi scrive", "Esito", "Scheda", "RSSI dBm", "SNR dB", "Nota"]]
+    for m in messages:
+        result = STATUS.get(m["status"] or "", "") + (f" ({m['status_by']})" if m["status_by"] else "")
+        log.append([When(m["ts"]), "inviato" if m["direction"] == "tx" else "ricevuto", m["sender"], m["recipient"] or "tutti",
+                    m["text"], role(base(m["sender"])), result, boards.get(m["board_id"], m["board_id"]), m["rssi"], m["snr"],
+                    note(m["ts"])])
+    track = [["Orario", "Stazione", "Latitudine", "Longitudine", "Nota"]]
+    track += [[When(p["ts"]), p["station"], p["lat"], p["lon"], note(p["ts"])] for p in positions]
+    history = [["Orario", "Operazione", "Nominativi"]]
+    history += [[When(s["ts"]), ACTIONS.get(s["action"], s["action"]), s["calls"].replace(" ", ", ")] for s in steps]
+    plain = unicodedata.normalize("NFKD", event.name).encode("ascii", "ignore").decode().lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", plain).strip("-") or "evento"
+    name = f"registro-{slug}-{datetime.fromtimestamp(event.opened):%Y-%m-%d}.xlsx"
+    return name, workbook([("Evento", [18, 80], summary), ("Operatori", [14, 18, 10, 20, 20, 14, 12, 12], people),
+                           ("Messaggi", [20, 10, 13, 13, 70, 20, 28, 18, 10, 9, 20], log),
+                           ("Posizioni", [20, 14, 12, 12, 20], track), ("Operazioni", [20, 18, 60], history)])

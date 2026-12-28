@@ -1,4 +1,5 @@
 """Evento di protezione civile: operatori, diretti da decidere, blocchi."""
+import io
 import json
 import tempfile
 import threading
@@ -6,7 +7,9 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 from lora_commander.events import read_calls
 from lora_commander.filters import Filter
@@ -84,6 +87,36 @@ class EventTest(unittest.TestCase):
         self.hub.event.opened -= 1900
         self.assertEqual(self.hub.snapshot()["event"]["silent"], ["N3OP", "N4OP"])  # noi mai
 
+    def test_report(self):
+        now, board = time.time(), self.hub.boards["a"]
+        board.node(Node("a", "N1OP-7", last_seen=now - 500, lat=43.7, lon=10.9))
+        self.hub.change_event("open", name="Alluvione d'Empoli è <1>", calls="N1OP N2OP")
+        number = self.hub.event.id
+        board.node(Node("a", "N1OP-7", last_seen=now + 1, lat=43.8, lon=10.8))
+        board.node(Node("a", "N9XX", last_seen=now + 1, lat=40, lon=10))
+        self.rx("N2OP-1", "222", "=1+1 <b>&\x07")
+        self.rx("N7EX", "N0ME-11", "disturbo")
+        self.rx("N8EX", "222", "fuori")
+        self.hub.change_event("block", number, calls="N7EX")
+        self.hub.change_event("remove", number, calls="N2OP")
+        self.hub.change_event("close", number)
+        board.node(Node("a", "N1OP-7", last_seen=now + 900, lat=1, lon=1))  # dopo la chiusura non conta
+        name, data = self.hub.report(number)
+        self.assertRegex(name, r"^registro-alluvione-d-empoli-e-1-\d{4}-\d\d-\d\d\.xlsx$")
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for part in z.namelist():
+                ElementTree.fromstring(z.read(part))
+            sheets = [[["".join(c.itertext()) for c in row] for row in ElementTree.fromstring(
+                z.read(f"xl/worksheets/sheet{i}.xml")).iter("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}row")]
+                for i in range(1, 6)]
+        summary, people, log, track, steps = sheets
+        self.assertEqual([(r[0], r[1], r[2]) for r in people[1:]], [("N1OP", "operatore", "0"),
+                         ("N2OP", "operatore tolto", "1"), ("N7EX", "bloccato", "1")])
+        self.assertEqual([r[4] for r in log[1:]], ["=1+1 <b>&", "disturbo"])
+        self.assertEqual([r[1:4] for r in track[1:]], [["N1OP-7", "43.7", "10.9"], ["N1OP-7", "43.8", "10.8"]])
+        self.assertEqual([r[1:] for r in steps[1:]], [["Evento aperto", "N1OP, N2OP"], ["Bloccati", "N7EX"], ["Tolti", "N2OP"], ["Evento chiuso"]])
+        self.assertIsNone(self.hub.report(number + 1))
+
     def test_errors(self):
         self.assertEqual(read_calls(" iz5iof-11,IW5EIV;iu5kzg\nIZ5IOF "), ["IZ5IOF", "IW5EIV", "IU5KZG"])
         for name, calls in (("", "N1OP"), ("x" * 61, "N1OP"), ("X", ""), ("X", "ABC"), ("X", "12345"), ("X", "N1<b>")):
@@ -134,6 +167,13 @@ class EventTest(unittest.TestCase):
             self.assertEqual([post(opening, "text/plain"), post({**opening, "calls": ["N1OP"]}), post([]), post(opening),
                               post(opening)], [415, 400, 400, 200, 400])
             self.assertEqual(self.hub.event.name, "X")
+            url = f"http://127.0.0.1:{server.server_port}/api/event/{self.hub.event.id}.xlsx"
+            with urllib.request.urlopen(urllib.request.Request(url, headers=AUTH)) as response:
+                self.assertIn("registro-x-", response.headers["Content-Disposition"])
+                self.assertEqual(response.read(2), b"PK")
+            with self.assertRaises(urllib.error.HTTPError) as missing:
+                urllib.request.urlopen(urllib.request.Request(url.replace(".xlsx", "9.xlsx"), headers=AUTH))
+            missing.exception.close()
         finally:
             server.shutdown()
             server.server_close()

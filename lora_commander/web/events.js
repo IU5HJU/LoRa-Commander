@@ -30,6 +30,11 @@ window.EventPanel = function ($, el, changed) {
     drop.setAttribute("aria-label", "Togli " + call);
     return el("div", "member-row", show, drop);
   }
+  function report(id) {
+    const a = el("a", "download label", "Scarica registro");
+    a.href = "api/event/" + id + ".xlsx"; a.download = "";
+    return a;
+  }
   const chips = calls => calls.map(call => {
     const b = button(call + " ✕", () => { if (confirm("Togliere " + call + " dall'elenco?")) send("remove", { calls: call }); });
     b.setAttribute("aria-label", "Togli " + call);
@@ -67,7 +72,10 @@ window.EventPanel = function ($, el, changed) {
         $("event-blocked-box").hidden = !event.blocked.length;
         $("event-blocked").replaceChildren(...chips(event.blocked));
       }
-      $("event-past").replaceChildren(...s.past_events.map(e => button("Riapri: " + e.name + " (" + when(e.opened) + ")", () => send("reopen", { id: e.id }))));
+      $("event-report").replaceChildren(...(event ? [report(event.id)] : []));
+      $("event-past-title").hidden = !s.past_events.length;
+      $("event-past").replaceChildren(...s.past_events.map(e => el("div", "past", el("div", "", e.name + " · " + when(e.opened)),
+        el("div", "picks", report(e.id), button("Riapri", () => { if (confirm("Riaprire l'evento «" + e.name + "»?")) send("reopen", { id: e.id }); })))));
     },
     // Riga in più sotto un messaggio diretto a noi da chi non è nell'evento.
     ask(m) {
