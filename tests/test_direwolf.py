@@ -38,6 +38,22 @@ class ConfigurationTest(unittest.TestCase):
             with self.assertRaises(ValueError, msg=options):
                 direwolf.configuration(options)
 
+    def test_radio_only_receives(self):
+        vhf = {"id": "vhf", "driver": "aprs", "options": {"callsign": "N0ME-8", "audio": "CODEC"}}
+        text = direwolf.radio_configuration(direwolf.radio_board({"boards": [*BOARDS, vhf]}))
+        self.assertIn("ADEVICE plughw:CARD=CODEC,DEV=0 null\n", text)
+        self.assertIn("KISSPORT 8011\n", text)
+        for word in ("IG", "PTT", "BEACON", "DIGIPEAT", "pass"):  # né in aria né in Internet
+            self.assertNotIn(word, text)
+        driver = AprsDriver("vhf", vhf["options"])
+        self.assertEqual((driver.port, driver.internet, driver.max_text_bytes), (8011, False, 0))
+        for bad in ({"callsign": "N0ME-8", "audio": "a b"}, {"callsign": "N0ME-8", "audio": "X\nPTT"}, {"callsign": "N0CALL", "audio": "CODEC"}, {**vhf["options"], "tx": True}):
+            with self.assertRaises(ValueError, msg=bad):
+                direwolf.radio_configuration(bad)
+        for boards in (BOARDS, [{**vhf, "enabled": False}]):
+            with self.assertRaises(ValueError):
+                direwolf.radio_board({"boards": boards})
+
     def test_launcher_hides_the_password(self):
         with tempfile.TemporaryDirectory() as folder:
             config, program = Path(folder) / "c.json", Path(folder) / "finto"

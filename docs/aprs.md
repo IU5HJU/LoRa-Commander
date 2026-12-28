@@ -1,6 +1,6 @@
 # APRS
 
-Tre strade, separate, che si possono usare insieme:
+Più strade, separate, che si possono usare insieme:
 
 - **da Internet** (rete APRS-IS), senza radio: qui sotto. Provata sulla rete vera, in sola ricezione;
 - **LoRa APRS via radio** a 433.775 MHz, con una scheda in Wi-Fi: [qui](#lora-aprs-a-433775-mhz);
@@ -77,6 +77,31 @@ antenna ── scheda LoRa 433 MHz (firmware iGate CA2RXU) ── Wi-Fi, KISS 80
 
 La scheda non comunica RSSI e SNR. Con la trasmissione accesa, chiunque sia nella rete di casa può trasmettere dalla porta 8001.
 Una scheda già scritta nel `config.json` ma non ancora in uso si lascia ferma con `"enabled": false`.
+
+## APRS a 144.800 MHz: solo ricevere
+
+```
+radio ── scheda audio USB (SCU-17 o simile) ── Dire Wolf ── KISS 8011 ── LoRa-Commander
+```
+
+Basta l'audio: niente CAT, niente PTT, le porte seriali non si aprono. La frequenza e il modo si scelgono a mano sulla radio: **144.800 MHz, FM**,
+squelch **aperto**. Il nome della scheda audio è la parola dopo «card N:» in `arecord -l`.
+
+```
+{"id": "vhf", "name": "APRS 144.800", "driver": "aprs",
+ "options": {"callsign": "N0CALL-8", "audio": "CODEC"}}
+```
+
+```
+sudo cp config/lora-commander-direwolf-radio.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now lora-commander-direwolf-radio
+sudo systemctl restart lora-commander
+```
+
+È un Dire Wolf separato da quello di Internet: ciò che si sente via radio **non viene rilanciato ad APRS-IS** (niente iGate) e nulla si
+trasmette. Le stazioni si vedono su tutte le mappe, come ogni dato via radio. Il livello audio giusto è intorno a 50; con meno di 10 non si
+decodifica quasi niente.
 
 ## APRS a 144.800 MHz con una radio analogica
 

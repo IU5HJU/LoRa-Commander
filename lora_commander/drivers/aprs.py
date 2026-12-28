@@ -44,7 +44,7 @@ class AprsDriver(Driver):
 
     def __init__(self, board_id: str, options: dict):
         super().__init__(board_id, options)
-        self.host, self.port = str(options.get("host", "127.0.0.1")), int(options.get("port", 8001))
+        self.host, self.port = str(options.get("host", "127.0.0.1")), int(options.get("port", 8011 if options.get("audio") else 8001))
         self.callsign = str(options.get("callsign", "")).upper()
         self.path = [str(p) for p in options.get("path", ["WIDE1-1", "WIDE2-1"])]
         self.internet = options.get("source") == "internet"
@@ -52,6 +52,8 @@ class AprsDriver(Driver):
         if self.internet:
             self.firmware, self.network = "APRS-IS, con Dire Wolf", "APRS-IS (Internet)"
         self.tx = options.get("tx") is True
+        if options.get("audio"):  # Dire Wolf avviato con "radio": vedi direwolf.py
+            self.info = "sola ricezione, scheda audio " + str(options["audio"])
         if self.tx and self.internet:
             raise ValueError(f"scheda {board_id}: l'invio verso APRS-IS non c'è ancora")
         if self.tx:
