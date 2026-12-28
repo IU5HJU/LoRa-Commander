@@ -11,6 +11,7 @@ from typing import Iterable, List, Optional
 from .events import RECIPIENT, SENDER, Event, base as base_call, places, read_devices
 from .filters import DIRECT, TO_GROUP, Filter
 from .model import DELIVERY, Message, Node, Weather
+from .points import Point
 from .quakes import Quake
 from .volcanoes import Notice
 
@@ -48,6 +49,8 @@ class Store:
                              " action TEXT, calls TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS event_positions (event_id INTEGER, station TEXT, ts REAL, lat REAL,"
                              " lon REAL, PRIMARY KEY (event_id, station, ts))")
+            self._db.execute("CREATE TABLE IF NOT EXISTS event_points (id INTEGER PRIMARY KEY, event_id INTEGER, kind TEXT, name TEXT,"
+                             " lat REAL, lon REAL, note TEXT, created REAL, changed REAL, removed REAL)")
             self._db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS quakes (id INTEGER PRIMARY KEY, ts REAL, data TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS volcanoes (id INTEGER PRIMARY KEY, ts REAL, data TEXT)")
@@ -217,6 +220,17 @@ class Store:
         with self._lock:
             return [dict(r) for r in self._db.execute(
                 "SELECT * FROM event_positions WHERE event_id = ? ORDER BY ts, station", (event_id,))]
+
+    def save_point(self, point: Point) -> None:
+        data = asdict(point)
+        with self._lock, self._db:
+            cur = self._db.execute(f"INSERT OR REPLACE INTO event_points ({', '.join(data)}) VALUES ({', '.join('?' * len(data))})", list(data.values()))
+            point.id = cur.lastrowid
+
+    def event_points(self, event_id: int) -> List[Point]:
+        """Anche quelli tolti dalla mappa."""
+        with self._lock:
+            return [Point(**dict(r)) for r in self._db.execute("SELECT * FROM event_points WHERE event_id = ? ORDER BY id", (event_id,))]
 
     def event_messages(self, senders: List[str], own: List[str], since: float, until: float) -> List[dict]:
         """Per il registro: senza limite di numero e con i diretti a noi di chiunque, anche bloccato."""

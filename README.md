@@ -109,9 +109,14 @@ impostato, e nessuno conferma. Il programma manda invece un **messaggio diretto 
 - **Diretto non vuol dire riservato**: viaggia in chiaro, chi ascolta la frequenza può leggerlo.
 - Il registro contiene ogni messaggio, con il suo esito, e l'operazione.
 
+**Punti sulla mappa.** Con **Aggiungi un punto** si tocca la mappa e si scrivono tipo, nome e nota: sala radio, centro operativo, area di
+attesa, strada o ponte chiuso, allagamento, argine da sorvegliare, pericolo, altro. Stanno sul Raspberry: si vedono **anche senza
+Internet**, su ogni sfondo e da tutte le postazioni. La matita li modifica, li sposta o li toglie. Quando l'evento si chiude spariscono
+dalla mappa, ma restano nel registro, anche quelli tolti, con gli orari.
+
 **Scarica registro** crea un file Excel (`.xlsx`, si apre anche con LibreOffice), a evento aperto o chiuso, con i fogli:
 riassunto, operatori (ultimo messaggio e ultima posizione), messaggi con orario ed esito, posizioni ricevute durante
-l'evento, terremoti e vulcani ricevuti via radio (con orario, provenienza e testo), operazioni (chi è stato aggiunto, bloccato o tolto, e quando). Comprende anche chi è stato tolto e i diretti a noi
+l'evento, terremoti e vulcani ricevuti via radio (con orario, provenienza e testo), operazioni (chi è stato aggiunto, bloccato o tolto, e quando), punti messi sulla mappa. Comprende anche chi è stato tolto e i diretti a noi
 di chi è stato bloccato. Una stazione ferma è registrata al massimo ogni 10 minuti. Il file contiene nominativi, testi e
 posizioni: va trattato come riservato.
 
@@ -162,6 +167,8 @@ Con Dire Wolf, Hamlib e una scheda audio (SCU-17 o simile) le posizioni APRS ric
 [docs/aprs.md](docs/aprs.md).
 
 ## La mappa
+
+Il pulsante **Strati** sceglie che cosa si vede: punti dell'evento, meteo, vento, terremoti, vulcani e, sulla mappa Internet, pioggia e temperatura.
 
 La mappa resta sempre visibile: di fianco su schermo largo, in alto sul telefono. Lo sfondo **Zona** usa il
 file della mappa che sta sul Pi e non richiede Internet; senza file, o fuori zona, disegna i quadrati dei locatori.

@@ -17,7 +17,7 @@ from .events import Event, base, read_devices
 from .report import event_report
 from .filters import Filter
 from .multisend import MultiSend, recipients
-from . import backup, quakes, settings, volcanoes
+from . import backup, points, quakes, settings, volcanoes
 from .places import locator
 from .weather import alert, from_text
 
@@ -289,6 +289,27 @@ class Hub:
                 if node.lat is not None and base(node.node_id) in touched and event.follows(node.node_id):
                     self.keep_position(event, node)
 
+    def change_point(self, action: str, event_id: int, point_id: Optional[int], data: dict) -> None:
+        """Punti messi a mano sulla mappa dell'evento: add, edit, remove."""
+        with self.lock:
+            if not self.event or self.event.id != event_id:
+                raise ValueError("questo evento non è più aperto")
+            present, now = {p.id: p for p in self.store.event_points(event_id) if p.removed is None}, time.time()
+            if action == "add":
+                if len(present) >= points.MAX_POINTS:
+                    raise ValueError(f"troppi punti (massimo {points.MAX_POINTS})")
+                point = points.Point(event_id, created=now, **points.checked(data))
+            elif action not in ("edit", "remove"):
+                raise ValueError("azione sconosciuta")
+            elif point_id not in present:
+                raise ValueError("questo punto è già stato tolto")
+            elif action == "edit":
+                point = replace(present[point_id], changed=now, **points.checked(data))
+            else:
+                point = replace(present[point_id], removed=now)
+            self.store.save_point(point)
+            self.store.event_step(event_id, "point_" + action, [points.describe(point)])
+
     def change_settings(self, changes: dict) -> None:
         with self.lock:
             new = settings.checked(self.settings, changes)
@@ -366,7 +387,8 @@ class Hub:
                     if call.upper() not in known or ts > known[call.upper()]["ts"]:
                         known[call.upper()] = {"id": call.upper(), "ts": ts, "internet": net}
             info = {**asdict(event), "heard": {c: sorted(d.values(), key=lambda x: x["id"]) for c, d in devices.items()}, "pending": found["pending"], "contacts": contacts, "online": via_net, "levels": levels,
-                    "recipients": self.recipients(event, everyone)}
+                    "recipients": self.recipients(event, everyone),
+                    "points": [asdict(p) for p in self.store.event_points(event.id) if p.removed is None]}
             for n in nodes + far:
                 n["operator"] = event.follows(n["node_id"])
                 n["level"] = levels[base(n["node_id"])] if n["operator"] else ""

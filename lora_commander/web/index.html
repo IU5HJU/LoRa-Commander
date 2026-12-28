@@ -35,17 +35,18 @@
   header .tools { display:flex; align-items:center; gap:12px; }
   #settings-open { min-height:40px; min-width:40px; padding:0 12px; background:transparent; color:var(--on-surface); border:1px solid var(--outline-variant); }
   @media (max-width:560px) { #settings-open span { display:none; } }
-  #settings { margin:auto; width:min(440px, calc(100% - 24px)); border:1px solid var(--outline-variant); border-radius:16px; padding:20px; background:var(--container-low); color:var(--on-surface); }
-  #settings::backdrop { background:#0008; }
-  #settings form { display:grid; grid-template-columns:minmax(0, 1fr); gap:14px; padding:0; border:0; }
-  #settings h2 { margin:0; font-size:20px; }
+  #settings, #point { margin:auto; width:min(440px, calc(100% - 24px)); border:1px solid var(--outline-variant); border-radius:16px; padding:20px; background:var(--container-low); color:var(--on-surface); }
+  #settings::backdrop, #point::backdrop { background:#0008; }
+  #settings form, #point form { display:grid; grid-template-columns:minmax(0, 1fr); gap:14px; padding:0; border:0; }
+  #settings h2, #point h2 { margin:0; font-size:20px; }
   #settings h3 { font-size:16px; font-weight:500; }
   #settings .setting { display:grid; grid-template-columns:14px minmax(0, 1fr) 100px auto; align-items:center; gap:10px; }
   #settings .dot { width:14px; height:14px; border-radius:50%; }
   #settings .setting input { width:100%; min-width:0; }
   #settings-cancel { background:transparent; color:var(--primary); }
-  #settings .actions { display:flex; justify-content:flex-end; gap:8px; }
-  #settings-error { color:var(--error); }
+  #settings .actions, #point .actions { display:flex; justify-content:flex-end; gap:8px; }
+  #point label { display:grid; gap:4px; }
+  #settings-error, #point-error { color:var(--error); }
   h1 { font-size:22px; line-height:28px; font-weight:400; }
   main { display:block; }
   .map-panel { position:sticky; top:56px; z-index:2; height:42vh; min-height:240px; background:var(--container); }
@@ -57,9 +58,16 @@
   .modes button { display:grid; align-content:center; justify-items:center; line-height:16px; }
   .modes small { font-size:11px; line-height:13px; font-weight:400; }
   .zoom { right:12px; bottom:24px; flex-direction:column; }
-  .weather { top:68px; left:12px; max-width:calc(100% - 24px); flex-wrap:wrap; }
-  @media (max-width:560px) { .weather button { padding:0 10px; } }
-  .weather select { min-height:40px; border:0; border-radius:20px; max-width:180px; }
+  #layers-open { position:absolute; top:72px; left:12px; min-height:40px; padding:0 16px; background:var(--container-high); color:var(--on-surface); box-shadow:0 1px 4px #0005; }
+  #layers-open::before { content:"☰ "; }
+  #layers-open[aria-expanded="true"] { background:var(--primary-container); color:var(--on-primary-container); }
+  .weather { top:116px; left:12px; z-index:1; flex-direction:column; border-radius:16px; max-height:calc(100% - 128px); overflow:auto; }
+  .weather button { flex:none; text-align:left; border-radius:12px; }
+  .weather button::before { content:"☐ "; } .weather button[aria-pressed="true"]::before { content:"☑ "; }
+  #map-pick { background:var(--primary); color:var(--on-primary); border-radius:12px; padding:8px 8px 8px 14px; font-weight:500; display:flex; align-items:center; gap:12px; pointer-events:auto; }
+  #map-pick button { min-height:40px; background:var(--on-primary); color:var(--primary); }
+  #point-list { display:grid; gap:8px; margin-top:6px; }
+  .weather select { flex:none; min-height:40px; border:0; border-radius:12px; max-width:200px; }
   [hidden] { display:none !important; }
   .map-bottom { position:absolute; left:12px; bottom:24px; max-width:calc(100% - 96px); display:grid; gap:8px; justify-items:start; pointer-events:none; }
   #map-legend, #wind-legend, #map-info, #map-online, #silence-alarm-note { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
@@ -187,6 +195,18 @@
     <div class="actions"><button type="button" class="label" id="settings-cancel">Annulla</button><button type="submit" class="label">Salva</button></div>
   </form>
 </dialog>
+<dialog id="point" aria-labelledby="point-title">
+  <form id="point-form">
+    <h2 id="point-title"></h2>
+    <label>Tipo<select id="point-kind"></select></label>
+    <label>Nome<input id="point-name" maxlength="60" required autocomplete="off" placeholder="Per esempio Ponte alla Navetta"></label>
+    <label>Nota<input id="point-note" maxlength="200" autocomplete="off" placeholder="Facoltativa: chi l'ha segnalato, deviazioni…"></label>
+    <div class="label muted">Posizione: <span id="point-where"></span></div>
+    <div class="picks"><button type="button" class="label" id="point-move">Sposta sulla mappa</button><button type="button" class="label" id="point-drop">Togli il punto</button></div>
+    <div id="point-error" role="alert"></div>
+    <div class="actions"><button type="button" class="label" id="point-cancel">Annulla</button><button type="submit" class="label" id="point-save">Salva</button></div>
+  </form>
+</dialog>
 <div id="clock" role="alert" hidden></div>
 <div id="alarm" role="alert" hidden></div>
 <main>
@@ -202,7 +222,9 @@
       <button type="button" id="zoom-out" aria-label="Riduci">−</button>
       <button type="button" id="fit" class="label">Tutto</button>
     </div>
-    <div class="overlay weather">
+    <button type="button" class="label" id="layers-open" aria-expanded="false" aria-controls="layers">Strati</button>
+    <div class="overlay weather" id="layers" role="group" aria-label="Che cosa si vede sulla mappa" hidden>
+      <button type="button" class="label" id="points-on">Punti dell'evento</button>
       <button type="button" class="label" id="weather">Meteo</button>
       <button type="button" class="label" id="wind">Vento</button>
       <button type="button" class="label" id="quakes">Terremoti</button>
@@ -210,6 +232,7 @@
       <select id="layer" class="label" aria-label="Strato meteo da Internet" hidden></select>
     </div>
     <div class="map-bottom">
+      <div id="map-pick" role="status" hidden></div>
       <div id="map-silent" role="alert" hidden></div>
       <div id="map-online" class="label" hidden></div>
       <div id="silence-alarm-note" class="label" hidden>Suono degli operatori bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
@@ -242,6 +265,8 @@
           <input id="member-new" placeholder="Altro: N0CALL o N0CALL-9" aria-label="Nominativo da aggiungere" required autocomplete="off" autocapitalize="characters">
           <button>Aggiungi</button>
         </form>
+        <div><div class="label muted">Punti sulla mappa</div><div id="point-list"></div>
+          <div class="picks" style="margin-top:8px"><button type="button" class="label" id="point-add">Aggiungi un punto</button></div></div>
         <div id="event-blocked-box" hidden><div class="label muted">Bloccati</div><div class="picks" id="event-blocked" role="group" aria-label="Nominativi bloccati"></div></div>
         <div id="event-report"></div>
         <button type="button" class="label" id="event-close">Chiudi evento</button>
@@ -305,6 +330,7 @@
 <script src="events.js"></script>
 <script src="settings.js"></script>
 <script src="multisend.js"></script>
+<script src="points.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -400,6 +426,7 @@ function show(s) {
 
   settings.update(s);
   multi.update(s);
+  points.update(s);
   events.update(s);
   const messages = s.messages.slice(filters.view === "event" ? -100 : -30);
   const now = JSON.stringify([messages, s.event && [s.event.id, s.event.name], names, s.hidden > 0, filters.view]);
@@ -492,6 +519,7 @@ const alarm = RadioAlarm($("alarm"), el, [
 const filters = MessageFilters($, el, () => refresh());
 const events = EventPanel($, el, () => refresh());
 const multi = MultiSend($, el, () => refresh());
+const points = EventPoints($, el, () => refresh());
 const settings = SettingsMenu($, () => refresh());
 let lost = false, asked = 0;
 async function refresh() {

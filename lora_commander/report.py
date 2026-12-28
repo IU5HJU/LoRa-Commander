@@ -11,6 +11,7 @@ from typing import Dict, Iterable, List, Tuple
 from xml.sax.saxutils import escape, quoteattr
 
 from .events import BEFORE, base
+from .points import KINDS as POINTS
 from .quakes import by_radio
 
 BAD = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # caratteri vietati in XML
@@ -18,6 +19,7 @@ ACTIONS = {"open": "Evento aperto", "reopen": "Evento riaperto", "close": "Event
            "block": "Bloccati", "remove": "Tolti", "device": "Apparato seguito", "limits": "Minuti di preallarme e allarme",
            "send": "Messaggio agli operatori", "send_retry": "Messaggio agli operatori, ritentato",
            "send_stop": "Messaggio agli operatori fermato, non inviato a",
+           "point_add": "Punto aggiunto", "point_edit": "Punto modificato", "point_remove": "Punto tolto",
            "clock": "ATTENZIONE: orologio non sincronizzato, orari da verificare"}
 COLORS = {"green": "verde", "yellow": "giallo", "orange": "arancione", "red": "rosso"}
 KINDS = {"aviation": "codice aviazione (VONA)", "civil": "allerta Protezione Civile", "": "allerta, tipo non indicato"}
@@ -154,11 +156,14 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
     natural.insert(0, ["Ricevuto", "Tipo", "Avvenuto o emesso", "Luogo", "Magnitudo", "Profondità km", "Livello", "Latitudine", "Longitudine",
                        "Posizione", "Provenienza", "Testo ricevuto", "Nota"])
     history = [["Orario", "Operazione", "Nominativi"]]
-    history += [[local(s["ts"]), ACTIONS.get(s["action"], s["action"]), s["calls"].replace(" ", ", ")] for s in steps]
+    history += [[local(s["ts"]), ACTIONS.get(s["action"], s["action"]), s["calls"] if s["action"].startswith("point_") else s["calls"].replace(" ", ", ")] for s in steps]
+    points = [["Tipo", "Nome", "Nota", "Latitudine", "Longitudine", "Messo", "Modificato", "Tolto"]]
+    points += [[POINTS[p.kind], p.name, p.note, p.lat, p.lon, *(local(t) if t else "" for t in (p.created, p.changed, p.removed))] for p in store.event_points(event.id)]
     plain = unicodedata.normalize("NFKD", event.name).encode("ascii", "ignore").decode().lower()
     slug = re.sub(r"[^a-z0-9]+", "-", plain).strip("-") or "evento"
     name = f"registro-{slug}-{local(event.opened):%Y-%m-%d}.xlsx"
     return name, workbook([("Evento", [22, 80], summary), ("Operatori", [14, 18, 20, 10, 20, 20, 14, 12, 12, 24], people),
                            ("Messaggi", [20, 10, 13, 13, 70, 20, 28, 18, 10, 9, 20], log),
                            ("Posizioni", [20, 14, 12, 12, 24, 20], track),
-                           ("Terremoti e vulcani", [20, 11, 20, 30, 11, 14, 34, 12, 12, 26, 44, 70, 26], natural), ("Operazioni", [20, 32, 60], history)])
+                           ("Terremoti e vulcani", [20, 11, 20, 30, 11, 14, 34, 12, 12, 26, 44, 70, 26], natural), ("Operazioni", [20, 32, 60], history),
+                           ("Punti", [26, 34, 50, 12, 12, 20, 20, 20], points)])

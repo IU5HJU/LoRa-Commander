@@ -111,6 +111,31 @@
     g.lineWidth = 4; g.strokeStyle = "#fff"; g.lineJoin = "round"; g.strokeText(text, x, y - r - 5); g.fillStyle = color; g.fillText(text, x, y - r - 5);
   }
 
+  // Punti dell'evento messi a mano: si vedono su ogni sfondo, non vengono né dalla radio né da Internet.
+  const POINTS = { base: { name: "Sala radio", color: "#4a2c91", sign: "R" }, coc: { name: "Centro operativo (COC)", color: "#4a2c91", sign: "C" },
+    area: { name: "Area di attesa", color: "#1a7f37", sign: "A" }, closed: { name: "Strada o ponte chiuso", color: "#c4001a", sign: "✕" },
+    flood: { name: "Allagamento", color: "#0b62c4", sign: "≈" }, bank: { name: "Argine da sorvegliare", color: "#a34d00", sign: "!" },
+    danger: { name: "Pericolo", color: "#c4001a", sign: "!" }, other: { name: "Altro", color: "#474e57", sign: "•" } };
+  const pointsButton = document.getElementById("points-on"), pickBox = document.getElementById("map-pick");
+  let marks = [], marksOn = localStorage.getItem("mapPoints") !== "no", chosenMark = null, picking = null;
+  function drawMark(m, x, y) {
+    const kind = POINTS[m.kind];
+    m.at = [x, y, 16];
+    g.fillStyle = "#fff"; g.fillRect(x - 13, y - 13, 26, 26); g.fillStyle = kind.color; g.fillRect(x - 11, y - 11, 22, 22);
+    g.fillStyle = "#fff"; g.font = "700 16px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(kind.sign, x, y + 1); g.textBaseline = "alphabetic";
+    if (view.zoom < 9 && m.id !== chosenMark) return;
+    g.font = "700 12px system-ui, sans-serif"; g.lineWidth = 4; g.lineJoin = "round"; g.strokeStyle = "#fff";
+    g.strokeText(m.name, x, y + 27); g.fillStyle = kind.color; g.fillText(m.name, x, y + 27);
+  }
+  const markLines = m => [m.name, POINTS[m.kind].name, m.note, "Messo a mano " + age(now - m.created) + (m.changed ? ", modificato " + age(now - m.changed) : "")].filter(Boolean);
+  function pick(text, done) {
+    picking = done || null; pickBox.hidden = !picking; canvas.style.cursor = picking ? "crosshair" : "";
+    if (!picking) return;
+    const cancel = document.createElement("button");
+    cancel.type = "button"; cancel.className = "label"; cancel.textContent = "Annulla"; cancel.onclick = () => pick(null);
+    pickBox.replaceChildren(text, cancel);
+  }
+
   // Vulcani: un triangolo del colore dell'avviso. Il codice VONA è per l'aviazione, non è l'allerta per la popolazione.
   const VOLCANO = { green: ["verde", "#1a7f37"], yellow: ["giallo", "#f2c200"], orange: ["arancione", "#e87500"], red: ["rosso", "#c4001a"] };
   const KINDS = { aviation: "codice aviazione", civil: "allerta Protezione Civile", "": "allerta, tipo non indicato" };
@@ -189,9 +214,10 @@
     const list = (weatherOn || windOn) && selected ? weather.filter(w => w.station === selected) : [];
     const shaken = quakesOn && chosenQuake ? quakesHere().find(q => quakeKey(q) === chosenQuake) : null;
     const volcano = volcanoesOn && chosenVolcano ? volcanoesHere().find(v => volcanoKey(v) === chosenVolcano) : null;
-    infoBox.hidden = !list.length && !shaken && !volcano;
-    if (shaken || volcano) {
-      infoBox.replaceChildren(...(volcano ? ["Vulcano", ...volcanoLines(volcano)] : ["Terremoto", ...quakeLines(shaken)]).map((text, i) => { const e = document.createElement("div"); e.className = i ? "" : "title"; e.textContent = text; return e; }));
+    const mark = marksOn && chosenMark ? marks.find(m => m.id === chosenMark) : null;
+    infoBox.hidden = !list.length && !shaken && !volcano && !mark;
+    if (shaken || volcano || mark) {
+      infoBox.replaceChildren(...(mark ? markLines(mark) : volcano ? ["Vulcano", ...volcanoLines(volcano)] : ["Terremoto", ...quakeLines(shaken)]).map((text, i) => { const e = document.createElement("div"); e.className = i ? "" : "title"; e.textContent = text; return e; }));
       return;
     }
     infoBox.replaceChildren(...list.flatMap((w, i) => [[i ? "" : w.station, "title"], [w.place, ""], [alertText(w), "alert" + w.alert.level], [longText(w), ""], [origin(w), now - w.ts > STALE ? "late" : "muted"]]
@@ -354,6 +380,8 @@
     for (const [station, item] of labels) if (winds.has(station)) item.windAt = winds.get(station).windAt;
     for (const item of [...labels.values()].sort((a, b) => urgency(a) - urgency(b)))
       drawWeather(item, worldX(item.lon, view.zoom) - left, worldY(item.lat, view.zoom) - top);
+    for (const m of marks) m.at = null;
+    if (marksOn) for (const m of marks) drawMark(m, worldX(m.lon, view.zoom) - left, worldY(m.lat, view.zoom) - top);
     points.filter(p => p.operator).forEach(place);  // gli operatori dell'evento stanno sopra a tutto, meteo compreso
     drawInfo();
     noteBox.textContent = bg.note;
@@ -362,7 +390,7 @@
 
   function fit() {
     moved = false;
-    const near = points.filter(p => !p.internet || p.operator);  // l'inquadratura la decidono le stazioni sentite via radio
+    const near = [...points.filter(p => !p.internet || p.operator), ...(marksOn ? marks : [])];  // l'inquadratura la decidono le stazioni sentite via radio e i punti dell'evento
     if (near.length) {
       const lats = near.map(p => p.lat), lons = near.map(p => p.lon);
       const w = canvas.clientWidth - 120, h = canvas.clientHeight - 80;
@@ -392,6 +420,13 @@
   canvas.addEventListener("pointerup", e => {
     const p = local(e);
     if (!pressed || Math.hypot(p.x - pressed.x, p.y - pressed.y) > 6) return;
+    if (picking) {
+      const done = picking, left = worldX(view.lon, view.zoom) - canvas.clientWidth / 2, top = worldY(view.lat, view.zoom) - canvas.clientHeight / 2;
+      pick(null); done(latAt(p.y + top, view.zoom), lonAt(p.x + left, view.zoom)); return;
+    }
+    const mark = marksOn ? marks.filter(m => m.at && Math.hypot(p.x - m.at[0], p.y - m.at[1]) <= m.at[2]).pop() : null;
+    chosenMark = mark ? mark.id : null;
+    if (mark) { selected = chosenVolcano = chosenQuake = null; redraw(); return; }
     const hit = weather.slice().sort((a, b) => a.alert.level - b.alert.level).filter(w => w.box && p.x >= w.box[0] && p.x <= w.box[2] && p.y >= w.box[1] && p.y <= w.box[3]).pop();
     const blown = hit || !windOn ? null : weather.filter(w => w.windAt && Math.hypot(p.x - w.windAt[0], p.y - w.windAt[1]) <= 24).pop();
     selected = hit || blown ? (hit || blown).station : null;
@@ -443,6 +478,16 @@
     windOn = !windOn; localStorage.setItem("mapWind", windOn ? "si" : "no");
     windButton.setAttribute("aria-pressed", String(windOn)); redraw();
   };
+  pointsButton.setAttribute("aria-pressed", String(marksOn));
+  pointsButton.onclick = () => {
+    marksOn = !marksOn; localStorage.setItem("mapPoints", marksOn ? "si" : "no");
+    pointsButton.setAttribute("aria-pressed", String(marksOn)); redraw();
+  };
+  const layersOpen = document.getElementById("layers-open"), layersBox = document.getElementById("layers");
+  const showLayers = open => { layersBox.hidden = !open; layersOpen.setAttribute("aria-expanded", String(open)); };
+  layersOpen.onclick = () => showLayers(layersBox.hidden);
+  document.addEventListener("pointerdown", e => { if (!layersBox.contains(e.target) && e.target !== layersOpen) showLayers(false); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { showLayers(false); pick(null); } });
   quakeButton.setAttribute("aria-pressed", String(quakesOn));
   quakeButton.onclick = () => {
     quakesOn = !quakesOn; localStorage.setItem("mapQuakes", quakesOn ? "si" : "no");
@@ -467,7 +512,8 @@
     .finally(() => { ready = true; if (!moved) fit(); else redraw(); });
 
   window.LoRaMap = {
-    colors: COLORS, quakeLines, quakesHere,
+    colors: COLORS, quakeLines, quakesHere, POINTS, pick,
+    showPoint(m) { chosenMark = m.id; chosenQuake = chosenVolcano = selected = null; marksOn = true; pointsButton.setAttribute("aria-pressed", "true"); view = { lat: m.lat, lon: m.lon, zoom: Math.max(view.zoom, 13) }; moved = true; redraw(); },
     get internet() { return mode === "osm"; },
     // Posizione più recente di un operatore (a parità quella via radio) e quella che si può mostrare su questa mappa.
     operator(s, call) {
@@ -476,15 +522,15 @@
       own.sort((a, b) => order(b) - order(a));
       return { place: own[0], shown: own.find(here) };
     },
-    showQuake(q) { chosenQuake = quakeKey(q); chosenVolcano = selected = null; quakesOn = true; quakeButton.setAttribute("aria-pressed", "true"); view = { lat: q.lat, lon: q.lon, zoom: Math.max(Math.min(view.zoom, 11), 9) }; moved = true; redraw(); },
+    showQuake(q) { chosenQuake = quakeKey(q); chosenVolcano = selected = chosenMark = null; quakesOn = true; quakeButton.setAttribute("aria-pressed", "true"); view = { lat: q.lat, lon: q.lon, zoom: Math.max(Math.min(view.zoom, 11), 9) }; moved = true; redraw(); },
     volcanoLines, volcanoesHere,
-    showVolcano(v) { chosenVolcano = volcanoKey(v); chosenQuake = selected = null; volcanoesOn = true; volcanoButton.setAttribute("aria-pressed", "true"); view = { lat: v.lat, lon: v.lon, zoom: 9 }; moved = true; redraw(); },
+    showVolcano(v) { chosenVolcano = volcanoKey(v); chosenQuake = selected = chosenMark = null; volcanoesOn = true; volcanoButton.setAttribute("aria-pressed", "true"); view = { lat: v.lat, lon: v.lon, zoom: 9 }; moved = true; redraw(); },
     age, longText, alertText, origin, here,
     // onlyEvent: nella scheda Evento si vedono solo gli operatori e la nostra stazione.
     update(state, onlyEvent) {
       colors = Object.fromEntries(state.boards.map((b, i) => [b.id, COLORS[i % COLORS.length]]));
       const hadNone = !points.length;
-      now = state.now; weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes;
+      now = state.now; weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes; marks = state.event ? state.event.points : [];
       silentAfter = state.settings.silence_warn * 60;
       points = state.nodes.filter(here).filter(n => !n.double && n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own))
         .sort((a, b) => (b.internet ? 1 : 0) - (a.internet ? 1 : 0) || (a.operator ? 1 : 0) - (b.operator ? 1 : 0) || GRAVITY.indexOf(a.level) - GRAVITY.indexOf(b.level) || a.last_seen - b.last_seen);  // i più importanti sopra, poi i più recenti
