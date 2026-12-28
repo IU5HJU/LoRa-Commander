@@ -53,7 +53,9 @@ class AprsDriver(Driver):
             self.firmware, self.network = "APRS-IS, con Dire Wolf", "APRS-IS (Internet)"
         self.tx = options.get("tx") is True
         if options.get("audio"):  # Dire Wolf avviato con "radio": vedi direwolf.py
-            self.info = "sola ricezione, scheda audio " + str(options["audio"])
+            if self.tx:
+                raise ValueError(f"scheda {board_id}: con \"audio\" la trasmissione si accende dalla pagina Motore")
+            self.use(False)
         if self.tx and self.internet:
             raise ValueError(f"scheda {board_id}: l'invio verso APRS-IS non c'è ancora")
         if self.tx:
@@ -68,6 +70,13 @@ class AprsDriver(Driver):
         self._sock: Optional[socket.socket] = None
         self._lock = threading.Lock()
         self._seen: dict = {}  # messaggi recenti: i digipeater li ripetono
+
+    def use(self, tx: bool) -> None:
+        """Accende o spegne la trasmissione di una radio con scheda audio (pagina Motore)."""
+        if tx:
+            aprs.build_frame(self.callsign, DESTINATION, self.path, b"")
+        self.tx, self.max_text_bytes = tx, 67 if tx else 0
+        self.info = "riceve e trasmette" if tx else "sola ricezione"
 
     def run(self, sink: Sink, stop: threading.Event) -> None:
         with socket.create_connection((self.host, self.port), 5) as sock:

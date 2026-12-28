@@ -3,7 +3,7 @@
 (() => {
   const box = $("tuning"), SCALE = 150;
   const judge = n => n < 5 ? ["bad", "troppo basso"] : n < 30 ? ["warn", "un po' basso"] : n <= 90 ? ["good", "giusto"] : n <= 110 ? ["warn", "un po' alto"] : ["bad", "troppo alto"];
-  const ROLE = { cat: "porta CAT (Enhanced)", ptt: "porta PTT (Standard), non si usa" };
+  const ROLE = { cat: "porta CAT (Enhanced)", ptt: "porta Standard, di solito per il PTT" };
   let radio = null, filled = false, busy = false, timer = 0;
 
   function meter(level, big) {
@@ -26,11 +26,17 @@
   }
   function cat() {
     const c = radio.cat;
-    if (c.status === "off") return ["", "CAT spento."];
+    if (c.status === "off") return ["", "Nessun CAT: la frequenza si sceglie sulla radio."];
+    if (c.status === "lent") return ["", "Il CAT è in uso per il PTT: la frequenza non si legge."];
     if (c.status === "online") return c.frequency === 144800000 ? ["good", "Radio collegata: " + megahertz(c.frequency) + ", " + c.mode] : ["warn", "Radio collegata: " + megahertz(c.frequency) + ", " + c.mode + ". L'APRS è a 144.800 MHz."];
     return c.status === "offline" ? ["bad", c.error] : ["", "Collegamento in corso…"];
   }
 
+  const PTT = { none: "senza PTT", RTS: "PTT su RTS", DTR: "PTT su DTR", "RTS DTR": "PTT su RTS e DTR", CAT: "PTT via CAT", CM108: "PTT CM108", VOX: "VOX" };
+  function set() {
+    const r = radio.radio, port = radio.ports.find(p => p.path === r.port);
+    return [r.tx ? "warn" : "", (r.tx ? "Riceve e TRASMETTE" : "Solo ricezione, non trasmette") + ": " + PTT[r.ptt] + (r.port ? port ? ", " + port.device : ", porta non collegata" : "") + "."];
+  }
   function show() {
     const [, heard] = audio(), [, rig] = cat(), row = (title, text, ...more) => el("div", "", el("div", "body", el("div", "title", title), el("div", "label muted", text)), ...more);
     if (!$("radio").firstChild) {
@@ -40,19 +46,30 @@
     }
     $("radio-audio").textContent = heard; $("radio-cat").textContent = rig;
     if (!box.open) return;
-    say("level-verdict", ...audio()); say("cat-state", ...cat());
+    say("level-verdict", ...audio()); say("cat-state", ...cat()); say("radio-state", ...set());
     const a = radio.audio, fresh = a && radio.now - a.ts <= 6;
     put("level-live", fresh ? [meter(a.live, true)] : []);
     put("level-packets", fresh ? a.packets.slice().reverse().map(p => el("div", "packet", el("div", "label", p.call), meter(p.level), el("div", "label", p.level + " " + judge(p.level)[1]))) : []);
     put("ports", [...radio.cards.map(c => row("Audio: scheda " + c.card, c.board + (fresh ? " · " + a.rate.toFixed(1) + " kHz, " + a.errors + " errori" : " · ferma"))),
-      ...radio.ports.map(p => row(p.device, [p.product, ROLE[p.role], p.radio && "stessa interfaccia dell'audio", radio.cat.config && radio.cat.config.port === p.path && "in uso per il CAT"].filter(Boolean).join(" · "))),
+      ...radio.ports.map(p => row(p.device, [p.product, ROLE[p.role], p.radio && "stessa interfaccia dell'audio", radio.cat.config && radio.cat.config.port === p.path && "in uso per il CAT", radio.radio.port === p.path && "scelta per il PTT"].filter(Boolean).join(" · "))),
       ...(radio.ports.length ? [] : [el("div", "empty", "Nessuna porta seriale USB.")])]);
     const log = $("radio-log"), text = a ? a.log.join("\n") : "", low = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
     if (log.textContent !== text) { log.textContent = text; if (low) log.scrollTop = log.scrollHeight; }
   }
 
   function option(value, text) { const o = el("option", "", text); o.value = value; return o; }
+  function serial() { $("radio-port-label").hidden = !$("radio-ptt").value.match(/RTS|DTR/); }
+  function fillRadio() {
+    const r = radio.radio, now = radio.cards[0], best = radio.ports.find(p => p.path === r.port) || radio.ports.find(p => p.role === "ptt") || radio.ports.find(p => p.radio);
+    $("radio-card").replaceChildren(...[...new Set([...(now ? [now.card] : []), ...radio.inputs])].map(c => option(c, c + (radio.inputs.includes(c) ? "" : " (non collegata)"))));
+    if (now) $("radio-card").value = now.card;
+    $("radio-port").replaceChildren(...radio.ports.map(p => option(p.path, p.device + (p.role === "ptt" ? " (Standard)" : p.role === "cat" ? " (Enhanced)" : ""))));
+    if (best) $("radio-port").value = best.path;
+    $("radio-ptt").value = r.ptt; $("radio-tx").checked = r.tx; serial();
+    $("radio-tx-text").textContent = "Permetti la trasmissione: chi apre la pagina potrà inviare messaggi APRS" + (now ? " come " + now.callsign : "");
+  }
   async function fill() {
+    fillRadio();
     const r = await (await fetch("api/radio/models")).json(), brands = {}, c = radio.cat.config;
     for (const m of r.models) (brands[m.brand] = brands[m.brand] || []).push(m);
     $("cat-model").replaceChildren(option("", r.models.length ? "Scegli…" : "Hamlib non è installato"), ...Object.keys(brands).sort().map(b => { const g = el("optgroup", "", ...brands[b].map(m => option(m.id, b + " " + m.name))); g.label = b; return g; }));
@@ -65,17 +82,29 @@
     if (c) $("cat-model").value = c.model;
     filled = true;
   }
-  async function post(data, waiting) {
-    busy = true; buttons(); $("cat-message").textContent = waiting;
+  async function post(data, waiting, note = "cat-message") {
+    busy = true; buttons(); $(note).textContent = waiting;
     try {
       const r = await fetch("api/radio", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) }), reply = await r.json();
-      $("cat-message").textContent = r.ok ? "" : reply.error;
+      $(note).textContent = r.ok ? "" : reply.error;
       return r.ok ? reply : null;
-    } catch (e) { $("cat-message").textContent = "Il programma non risponde."; return null; }
+    } catch (e) { $(note).textContent = "Il programma non risponde."; return null; }
     finally { busy = false; buttons(); load(); }
   }
-  const buttons = () => { for (const id of ["cat-search", "cat-save", "cat-off"]) $(id).disabled = busy; };
+  const buttons = () => { for (const id of ["cat-search", "cat-save", "cat-off", "radio-save", "radio-test"]) $(id).disabled = busy; };
+  $("radio-ptt").onchange = serial;
+  $("radio-save").onclick = async () => {
+    const tx = $("radio-tx").checked;
+    if (tx && !radio.radio.tx && !confirm("Accendo la trasmissione: chi apre la pagina potrà far trasmettere la radio. Continuare?")) return;
+    if (await post({ action: "radio", audio: $("radio-card").value || null, ptt: $("radio-ptt").value, port: $("radio-ptt").value.match(/RTS|DTR/) ? $("radio-port").value : null, tx }, "", "radio-message"))
+      $("radio-message").textContent = "Salvata. L'ascolto riparte entro un minuto.";
+  };
+  $("radio-test").onclick = async () => {
+    if (!confirm("La radio andrà IN TRASMISSIONE per circa 1 secondo, sulla frequenza su cui è adesso. Antenna collegata e frequenza libera? Continuare?")) return;
+    if (await post({ action: "ptt_test" }, "Radio in trasmissione…", "radio-message")) $("radio-message").textContent = "Prova finita: la radio è tornata in ricezione? Se non è andata in trasmissione, prova l'altra linea o l'altra porta.";
+  };
   $("cat-search").onclick = async () => {
+    if (!confirm("La ricerca apre la porta seriale e per un attimo alza RTS e DTR: se il PTT è collegato lì, la radio può andare in trasmissione. Continuare?")) return;
     const reply = await post({ action: "search", port: $("cat-port").value }, "Cerco la radio, fino a 10 secondi…");
     if (!reply) return;
     const f = reply.found; $("cat-speed").value = f.speed;
@@ -83,7 +112,7 @@
     $("cat-message").textContent = f.id === "FT-817" ? "Trovata una radio tipo FT-817, 818, 857 o 897 a " + f.speed + " baud: controlla il modello e premi Salva." :
       f.model ? "Trovata: " + $("cat-model").selectedOptions[0].textContent + " a " + f.speed + " baud. Premi Salva e collega." : "La radio risponde a " + f.speed + " baud con il codice " + f.id + ", che non conosco: scegli il modello.";
   };
-  $("cat-save").onclick = () => post({ action: "save", port: $("cat-port").value, model: Number($("cat-model").value), speed: Number($("cat-speed").value) }, "");
+  $("cat-save").onclick = () => confirm("Il CAT apre la porta seriale e la tiene aperta: se il PTT è su RTS o DTR di questa porta, la radio resta in trasmissione. È davvero la porta del CAT?") && post({ action: "save", port: $("cat-port").value, model: Number($("cat-model").value), speed: Number($("cat-speed").value) }, "");
   $("cat-off").onclick = () => post({ action: "off" }, "");
   $("tuning-close").onclick = () => box.close();
 

@@ -132,8 +132,10 @@ class Cat:
     """Tiene acceso rigctl con la configurazione scelta e ne legge lo stato."""
 
     def __init__(self, config: Optional[dict] = None, save: Callable[[Optional[dict]], None] = lambda c: None,
-                 ports: Callable[[], List[dict]] = ports, program: str = "rigctl"):
+                 ports: Callable[[], List[dict]] = ports, program: str = "rigctl",
+                 ptt: Callable[[], Optional[str]] = lambda: None):
         self.config, self._save, self.ports, self.program = config, save, ports, program
+        self.ptt, self.lent = ptt, False  # la porta del PTT su RTS/DTR non si apre mai per il CAT; lent: la usa Dire Wolf per il PTT via CAT
         self.thread: Optional[threading.Thread] = None
         self._stop, self._changed, self._idle = threading.Event(), threading.Event(), threading.Event()
         self._paused, self._lock, self._models = False, threading.Lock(), None
@@ -142,6 +144,10 @@ class Cat:
     def start(self) -> None:
         self.thread = threading.Thread(target=self._run, name="cat", daemon=True)
         self.thread.start()
+
+    def lend(self, lent: bool) -> None:
+        self.lent = lent
+        self._changed.set()
 
     def stop(self) -> None:
         self._stop.set()
@@ -161,6 +167,8 @@ class Cat:
             raise ValueError("questa porta seriale non è collegata")
         if port["role"] == "ptt":
             raise ValueError("questa è la porta del PTT: per il CAT scegli l'altra (Enhanced)")
+        if path == self.ptt():
+            raise ValueError("su questa porta c'è il PTT: aprirla per il CAT manderebbe la radio in trasmissione")
         return port
 
     def configure(self, config: Optional[dict]) -> None:
@@ -180,6 +188,8 @@ class Cat:
     def search(self, path) -> dict:
         """Cerca la radio sulla porta scelta; intanto rigctl la lascia libera."""
         port = self._port(path)
+        if self.lent:
+            raise ValueError("la porta è in uso per il PTT via CAT: prima spegni la trasmissione")
         with self._released():
             try:
                 found = identify(port["device"])
@@ -214,7 +224,9 @@ class Cat:
         while not self._stop.is_set():
             self._changed.clear()
             config = self.config
-            if self._paused or not config:
+            if self._paused or self.lent or not config:
+                if config and self.lent and self._state["status"] != "lent":
+                    self._set("lent")
                 if not config and self._state["status"] != "off":
                     self._set("off")
                 self._idle.set()

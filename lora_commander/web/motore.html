@@ -35,7 +35,19 @@
   <div id="level-packets"></div>
   <h3>Collegamenti</h3>
   <div class="panel rows" id="ports"></div>
-  <h3>CAT con Hamlib</h3>
+  <h3>Radio</h3>
+  <div id="radio-state" class="verdict" role="status"></div>
+  <div class="cat">
+    <label class="label">Scheda audio<select id="radio-card"></select></label>
+    <label class="label">PTT<select id="radio-ptt">
+      <option value="none">Nessuno: solo ricezione</option><option value="RTS">Seriale, RTS</option><option value="DTR">Seriale, DTR</option><option value="RTS DTR">Seriale, RTS e DTR insieme</option>
+      <option value="CAT">Via CAT (Hamlib)</option><option value="CM108">Scheda USB CM108 (GPIO)</option><option value="VOX">VOX della radio</option></select></label>
+    <label class="label" id="radio-port-label">Porta seriale del PTT<select id="radio-port"></select></label>
+  </div>
+  <label class="alarm-option"><input type="checkbox" id="radio-tx"> <span id="radio-tx-text"></span></label>
+  <div id="radio-message" class="label" role="alert"></div>
+  <div class="tools"><button type="button" id="radio-save">Salva la radio</button><button type="button" id="radio-test" class="quiet">Prova il PTT, 1 secondo</button></div>
+  <h3>CAT con Hamlib, se la radio ce l'ha</h3>
   <div id="cat-state" class="verdict" role="status"></div>
   <div class="cat">
     <label class="label">Porta seriale<select id="cat-port"></select></label>
@@ -44,7 +56,7 @@
   </div>
   <div id="cat-message" class="label" role="alert"></div>
   <div class="tools"><button type="button" id="cat-search" class="quiet">Cerca la radio</button><button type="button" id="cat-save">Salva e collega</button><button type="button" id="cat-off" class="quiet">Spegni il CAT</button></div>
-  <div class="label muted">Il CAT legge frequenza e modo. Il comando di trasmissione è disattivato.</div>
+  <div class="label muted">Serve solo a leggere frequenza e modo. Senza CAT la frequenza si sceglie sulla radio.</div>
   <h3>Righe di Dire Wolf</h3>
   <pre id="radio-log" tabindex="0" aria-label="Ultime righe di Dire Wolf"></pre>
 </dialog>

@@ -15,11 +15,13 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections import deque
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
+from . import radio
 from .aprs import INTERNET_CHANNEL, passcode
 
 SERVER = "euro.aprs2.net"
@@ -64,17 +66,19 @@ def radio_board(config: dict) -> dict:
     return found[0]
 
 
-def radio_configuration(options: dict) -> str:
-    call, card = str(options.get("callsign", "")).upper(), str(options["audio"])
+def radio_configuration(options: dict, chosen: dict = radio.DEFAULT) -> str:
+    """chosen: la radio scelta nella pagina Motore (radio.json)."""
+    call, card, tx = str(options.get("callsign", "")).upper(), str(chosen.get("audio") or options["audio"]), chosen.get("tx") is True
     if not CALL.fullmatch(call) or call.startswith("N0CALL"):
         raise ValueError("nominativo APRS mancante o non valido")
     if not re.fullmatch(r"[A-Za-z0-9_]+", card):
         raise ValueError("nome della scheda audio non valido: è la parola dopo «card N:» in arecord -l")
     if options.get("tx"):
-        raise ValueError('questo avvio serve solo per ricevere: per trasmettere vedi docs/aprs.md')
+        raise ValueError('con "audio" la trasmissione si accende dalla pagina Motore, non con "tx"')
     return "\n".join((
-        f"ADEVICE plughw:CARD={card},DEV=0 null",  # l'uscita è muta e il PTT non c'è: la radio non può trasmettere
-        "ARATE 44100", "ACHANNELS 1", "CHANNEL 0", f"MYCALL {call}", "MODEM 1200",
+        # solo ricezione: l'uscita è muta e il PTT non c'è, la radio non può trasmettere
+        f"ADEVICE plughw:CARD={card},DEV=0 " + (f"plughw:CARD={card},DEV=0" if tx else "null"),
+        "ARATE 44100", "ACHANNELS 1", "CHANNEL 0", f"MYCALL {call}", "MODEM 1200", *(radio.ptt_line(chosen) if tx else ()),
         "KISSPORT 0",  # toglie la 8001 di base, che è di quello di Internet: le porte altrimenti si sommano
         f"KISSPORT {int(options.get('port', 8011))}", "AGWPORT 0", "DNSSD 0", ""))
 
@@ -115,12 +119,35 @@ def levels(path: Path = LEVELS) -> Optional[dict]:
 
 
 def main(path: str, program: str = "direwolf", kind: str = "internet") -> int:
-    try:
-        config = json.loads(Path(path).read_text(encoding="utf-8"))
-        text = radio_configuration(radio_board(config)) if kind == "radio" else configuration(board(config))
-    except (OSError, ValueError, KeyError, AttributeError) as error:
-        print(f"Dire Wolf non avviato: {error}", file=sys.stderr)
-        return 2
+    chosen_file = Path(path).with_name("radio.json")  # la scrive il programma quando si cambia radio nella pagina Motore
+
+    def chosen() -> str:
+        try:
+            return chosen_file.read_text(encoding="utf-8") if kind == "radio" else ""
+        except OSError:
+            return ""
+    current: dict = {"child": None, "stop": False}
+
+    def terminate(*_):
+        current["stop"] = True
+        if current["child"]:
+            current["child"].terminate()
+    signal.signal(signal.SIGTERM, terminate)
+    while True:
+        now = chosen()
+        try:
+            config = json.loads(Path(path).read_text(encoding="utf-8"))
+            text = radio_configuration(radio_board(config), {**radio.DEFAULT, **json.loads(now or "{}")}) if kind == "radio" else configuration(board(config))
+        except (OSError, ValueError, KeyError, AttributeError, TypeError) as error:
+            print(f"Dire Wolf non avviato: {error}", file=sys.stderr)
+            return 2
+        code = _run(text, program, kind, current, lambda: chosen() != now)
+        if current["stop"] or chosen() == now:
+            return 0 if code in (0, -signal.SIGTERM) else 1
+        print("radio cambiata nella pagina Motore: riavvio", flush=True)
+
+
+def _run(text: str, program: str, kind: str, current: dict, changed: Callable[[], bool]) -> int:
     with tempfile.TemporaryDirectory(prefix="direwolf-") as folder:  # nasce già con permessi 700
         file = Path(folder) / "direwolf.conf"
         file.write_text(text, encoding="utf-8")
@@ -128,10 +155,20 @@ def main(path: str, program: str = "direwolf", kind: str = "internet") -> int:
         command, monitor = [program, "-c", str(file), "-t", "0"], None
         if kind == "radio":  # -a 1: livello audio ogni secondo; stdbuf: ogni riga arriva subito, non a blocchi
             command, monitor = ["stdbuf", "-oL", *command, "-a", "1"], Monitor(LEVELS)
-        child = subprocess.Popen(command, stdin=silence, stdout=subprocess.PIPE,
-                                 stderr=subprocess.STDOUT, text=True, errors="replace", cwd=folder)
+        child = current["child"] = subprocess.Popen(command, stdin=silence, stdout=subprocess.PIPE,
+                                                    stderr=subprocess.STDOUT, text=True, errors="replace", cwd=folder)
         os.close(silence)
-        signal.signal(signal.SIGTERM, lambda *_: child.terminate())
+        if current["stop"]:  # fermato proprio mentre partiva
+            child.terminate()
+        done = threading.Event()
+
+        def watch():
+            while not done.wait(1):
+                if changed():
+                    child.terminate()
+                    return
+        if kind == "radio":
+            threading.Thread(target=watch, daemon=True).start()
         try:
             started = False
             for line in child.stdout:
@@ -141,10 +178,12 @@ def main(path: str, program: str = "direwolf", kind: str = "internet") -> int:
                     print(SECRET.sub("pass ***", line.rstrip()), flush=True)
                 started = started or line.startswith(READY)
         except KeyboardInterrupt:
+            current["stop"] = True
             child.terminate()
         code = child.wait()
+        done.set()
         os.close(keep_open)
-    return 0 if code in (0, -signal.SIGTERM) else 1
+    return code
 
 
 if __name__ == "__main__":

@@ -118,8 +118,22 @@ le barre colorate, senza fermare l'ascolto. Si regola sulla radio o sull'interfa
 La stessa finestra mostra la scheda audio, le porte seriali e le ultime righe di Dire Wolf. I livelli stanno in memoria
 (`/run/lora-commander-radio`), non sulla SD.
 
+**Qualsiasi radio.** Nella stessa finestra, sotto «Radio», si scelgono la scheda audio e il PTT: nessuno, seriale su RTS, su DTR o su
+entrambi, via CAT, scheda USB CM108 o VOX. Il CAT è facoltativo: senza, la frequenza si sceglie sulla radio.
+
+- La **trasmissione è spenta** finché non si mette la spunta. Da spenta, l'uscita audio è muta e la porta del PTT non viene aperta.
+- Accesa, chi apre la pagina può inviare messaggi APRS con il nominativo della scheda. Il programma trasmette solo i messaggi scritti da un
+  operatore: niente posizione propria, niente ripetizione di pacchetti altrui.
+- **Prova il PTT** manda la radio in trasmissione per circa un secondo: serve a capire se la linea è RTS o DTR.
+- **Attenzione:** Linux, aprendo una porta seriale, alza per un attimo RTS e DTR. Con il PTT su quelle linee la radio dà un colpo di
+  portante quando si prova il PTT, si accende la trasmissione, parte Dire Wolf o si cerca il CAT sulla porta sbagliata. Per questo la porta
+  scelta per il PTT non si può usare per il CAT.
+- La scelta sta nell'archivio e in `radio.json`, da cui Dire Wolf la rilegge: si riavvia da solo.
+
+**Stato:** la configurazione è provata senza radio; PTT e trasmissione **non sono ancora provati con una radio vera**.
+
 **CAT con Hamlib.** Serve `sudo apt install libhamlib-utils`. Nella stessa finestra si scelgono porta, radio e velocità; **Cerca la radio**
-prova a riconoscerla da sola (Yaesu). Con una CP2105 il CAT è la porta «Enhanced»; la «Standard» è quella del PTT e non si può scegliere.
+prova a riconoscerla da sola (Yaesu). Con una CP2105 il CAT è la porta «Enhanced»; la «Standard» di solito è quella del PTT e per il CAT non si può scegliere.
 La scelta resta nell'archivio. Il programma legge solo frequenza e modo e avvisa se non è su 144.800 MHz.
 
 Si usa `rigctl` tenuto dentro il programma, non `rigctld`: provato con Hamlib 4.5.4, `rigctld -P NONE` con il modello FT-817 manda lo stesso

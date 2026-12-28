@@ -1,11 +1,13 @@
 """Nucleo: tiene le schede, le riconnette se cadono, raccoglie nodi e messaggi."""
 from __future__ import annotations
 
+import json
 import logging
 import secrets
 import threading
 import time
 from dataclasses import asdict, fields, replace
+from pathlib import Path
 from typing import Dict, Iterable, Optional, Tuple
 from zoneinfo import ZoneInfo
 
@@ -18,7 +20,7 @@ from .events import Event, base, read_devices
 from .report import event_report
 from .filters import Filter
 from .multisend import MultiSend, recipients
-from . import backup, direwolf, points, quakes, rivers, settings, volcanoes
+from . import backup, direwolf, points, quakes, radio, rivers, settings, volcanoes
 from .places import locator
 from .weather import alert, from_text
 
@@ -153,9 +155,9 @@ class Board:
 
 class Hub:
     def __init__(self, boards: Iterable[dict], store: Store, first_delay: float = 1.0, max_delay: float = 60.0,
-                 positions: Optional[dict] = None, zone: str = "Europe/Rome"):
+                 positions: Optional[dict] = None, zone: str = "Europe/Rome", radio_file: Optional[Path] = None):
         self.store = store
-        self.lock = threading.Lock()
+        self.lock, self.ptt_test = threading.Lock(), threading.Lock()
         self.nodes: Dict[Tuple[str, str, bool], Node] = {}
         self.boards: Dict[str, Board] = {}
         self.saved: Dict[Tuple[str, str, bool], tuple] = {}
@@ -171,7 +173,9 @@ class Hub:
         self.events = store.events()
         self.multi = MultiSend(self)
         self.settings = {**settings.DEFAULTS, **{k: v for k, v in store.settings().items() if k in settings.DEFAULTS}}
-        self.cat = Cat(store.settings().get("cat"), lambda c: store.save_settings({"cat": c}))
+        self.radio = {**radio.DEFAULT, **(store.settings().get("radio") or {})}
+        self.radio_file, self.cards = radio_file, radio.cards
+        self.cat = Cat(store.settings().get("cat"), self.save_cat, ptt=lambda: self.radio["port"])
         self.clock = Clock()
         self.quakes = store.quakes_since(time.time() - quakes.SHOWN)
         self.feed = quakes.Feed()
@@ -195,6 +199,11 @@ class Hub:
             if cfg.get("network"):  # per esempio "LoRa APRS" per una scheda collegata con lo stesso driver
                 driver.network = str(cfg["network"])
             self.boards[board_id] = Board(self, board_id, str(cfg.get("name", board_id)), driver)
+        try:
+            self.apply_radio()
+        except (ValueError, OSError) as exc:  # una radio sbagliata non deve fermare tutto il resto
+            log.warning("radio: %s; resta in sola ricezione", exc)
+            self.radio = {**self.radio, "tx": False}
         store.mark_internet([b.id for b in self.boards.values() if b.driver.internet])
         now = time.time()
         for node in sorted(store.stations_since(now - POSITION_KEEP), key=lambda n: n.last_seen):
@@ -206,10 +215,53 @@ class Hub:
             if w.board_id in self.boards:
                 self.weather[w.board_id, w.station, w.source, w.place, False] = w
 
-    def radio(self) -> dict:
+    def apply_radio(self) -> None:
+        """La radio scelta vale per la scheda con l'audio; Dire Wolf la legge da radio.json e si riavvia da solo."""
+        tx = False
+        for board in self.boards.values():
+            if board.driver.options.get("audio"):
+                board.driver.use(self.radio["tx"])
+                tx = self.radio["tx"]
+        self.cat.lend(tx and self.radio["ptt"] == "CAT")
+        if self.radio_file:
+            text = json.dumps({**self.radio, "cat": self.cat.config})
+            if not self.radio_file.exists() or self.radio_file.read_text(encoding="utf-8") != text:
+                new = self.radio_file.with_suffix(".new")
+                new.write_text(text, encoding="utf-8")
+                new.replace(self.radio_file)
+
+    def save_cat(self, config: Optional[dict]) -> None:
+        if self.radio["ptt"] == "CAT":
+            raise ValueError("il PTT passa dal CAT: prima scegli un altro PTT")
+        self.store.save_settings({"cat": config})
+
+    def change_radio(self, data: dict) -> None:
+        with self.lock:
+            new = radio.checked(data, self.cards(), self.cat.ports(), self.cat.config)
+            old, self.radio = self.radio, new
+            try:
+                self.apply_radio()
+            except (ValueError, OSError) as exc:
+                self.radio = old
+                self.apply_radio()
+                raise ValueError(f"radio non cambiata: {exc}")
+            self.store.save_settings({"radio": new})
+
+    def test_ptt(self) -> None:
+        """Manda in trasmissione per un secondo: solo su richiesta esplicita dalla pagina."""
+        with self.ptt_test:
+            if self.radio["ptt"] not in radio.SERIAL:
+                raise ValueError("la prova c'è solo per il PTT su RTS o DTR: prima salva la radio")
+            try:
+                radio.key(self.radio["port"], self.radio["ptt"])
+            except OSError as exc:
+                raise ValueError(f"prova non riuscita: {exc.strerror}")
+
+    def radio_state(self) -> dict:
         """Per la taratura nella pagina Motore: livelli audio, porte seriali e CAT."""
-        cards = [{"board": b.name, "card": b.driver.options["audio"], "status": b.status} for b in self.boards.values() if b.driver.options.get("audio")]
-        return {"now": time.time(), "cards": cards, "audio": direwolf.levels() if cards else None, "ports": self.cat.ports(), "cat": self.cat.state()}
+        cards = [{"board": b.name, "callsign": b.driver.callsign, "card": self.radio["audio"] or b.driver.options["audio"], "status": b.status} for b in self.boards.values() if b.driver.options.get("audio")]
+        return {"now": time.time(), "cards": cards, "audio": direwolf.levels() if cards else None, "ports": self.cat.ports(), "cat": self.cat.state(),
+                "radio": self.radio, "inputs": [c["id"] for c in self.cards()]}
 
     def start(self) -> None:
         self.cat.start()

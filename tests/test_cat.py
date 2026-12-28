@@ -3,7 +3,11 @@ import json
 import os
 import pty
 import shutil
+import struct
+import subprocess
+import sys
 import tempfile
+import termios
 import threading
 import time
 import tty
@@ -13,7 +17,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from lora_commander import cat, direwolf
+from lora_commander import cat, direwolf, radio
 from lora_commander.hub import Hub
 from lora_commander.server import Server
 from lora_commander.storage import Store
@@ -163,6 +167,109 @@ class CatTest(unittest.TestCase):
 
 
 FakePort = {"device": "/cat", "path": "/cat", "product": "x", "role": "cat", "radio": True}
+
+
+class RadioTest(unittest.TestCase):
+    """Qualsiasi radio: con o senza CAT, con ogni tipo di PTT. Nessuna porta vera viene aperta."""
+    BOARD = {"id": "vhf", "name": "VHF", "driver": "aprs", "options": {"callsign": "N0ME-8", "audio": "CODEC", "port": 1}}
+    PTT = {**FakePort, "path": "/dev/finta1", "device": "/dev/finta1", "role": "ptt"}
+    CAT = {**FakePort, "path": "/dev/finta0", "device": "/dev/finta0"}
+
+    def hub(self, folder, store=None):
+        hub = Hub([self.BOARD], store or Store(), radio_file=Path(folder) / "radio.json")
+        hub.cards = lambda: [{"id": "CODEC", "output": True}, {"id": "Mic", "output": False}]
+        hub.cat.ports, hub.cat._models = lambda: [self.CAT, self.PTT], [{"id": 1035, "brand": "Yaesu", "name": "FT-991"}]
+        return hub
+
+    def test_receives_only_until_allowed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = Store()
+            hub = self.hub(folder, store)
+            conf = lambda: direwolf.radio_configuration(self.BOARD["options"], json.loads((Path(folder) / "radio.json").read_text()))
+            hub.change_radio({"audio": "CODEC", "ptt": "RTS", "port": "/dev/finta1", "tx": False})
+            self.assertNotIn("PTT", conf())  # scelta la porta, ma con la trasmissione spenta non si apre
+            self.assertIn("DEV=0 null", conf())
+            with self.assertRaises(ValueError):
+                hub.send("vhf", "ciao")
+            hub.change_radio({"audio": "CODEC", "ptt": "RTS DTR", "port": "/dev/finta1", "tx": True})
+            self.assertIn("PTT /dev/finta1 RTS DTR\n", conf())
+            self.assertEqual(hub.boards["vhf"].driver.max_text_bytes, 67)
+            self.assertTrue(self.hub(folder, store).boards["vhf"].driver.tx)  # resta dopo un riavvio
+            for method, line in (("CM108", "PTT CM108\n"), ("VOX", "MODEM 1200\nKISSPORT")):
+                hub.change_radio({"ptt": method, "tx": True, "port": "/dev/finta1"})
+                self.assertIn(line, conf())
+                self.assertIsNone(hub.radio["port"])
+
+    def test_wrong_radio(self):
+        with tempfile.TemporaryDirectory() as folder:
+            hub = self.hub(folder)
+            for bad in ({"ptt": "RTS"}, {"ptt": "RTS", "port": "/etc/passwd"}, {"ptt": "GPIO"}, {"ptt": "CAT"}, {"tx": True}, {"tx": 1}, {"audio": "x"},
+                        {"audio": "Mic", "ptt": "VOX", "tx": True}):
+                with self.assertRaises(ValueError, msg=bad):
+                    hub.change_radio(bad)
+            self.assertEqual(hub.radio, radio.DEFAULT)
+            for chosen in ({"tx": True, "ptt": "none"}, {"tx": True, "ptt": "RTS", "port": "/dev/x\nIGTXVIA 0"}):
+                with self.assertRaises(ValueError):
+                    direwolf.radio_configuration(self.BOARD["options"], chosen)
+
+    def test_cat_and_ptt_never_share_a_port(self):
+        with tempfile.TemporaryDirectory() as folder:
+            hub, choice = self.hub(folder), {"model": 1035, "port": "/dev/finta0", "speed": 38400}
+            hub.change_radio({"ptt": "DTR", "port": "/dev/finta0"})
+            with mock.patch.object(cat.os, "open", side_effect=AssertionError("porta aperta")):
+                for wrong in (lambda: hub.cat.search("/dev/finta0"), lambda: hub.cat.configure(choice)):
+                    with self.assertRaisesRegex(ValueError, "PTT"):
+                        wrong()
+            hub.change_radio({"ptt": "none"})
+            hub.cat.configure(choice)
+            with self.assertRaises(ValueError):
+                hub.change_radio({"ptt": "RTS", "port": "/dev/finta0"})
+            hub.change_radio({"ptt": "CAT", "tx": True})
+            self.assertTrue(hub.cat.lent)  # la porta passa a Dire Wolf
+            self.assertIn("PTT RIG 1035 /dev/finta0 38400\n", direwolf.radio_configuration(self.BOARD["options"], json.loads((Path(folder) / "radio.json").read_text())))
+            with self.assertRaises(ValueError):
+                hub.cat.configure(None)
+
+    def test_ptt_key_always_releases(self):
+        calls = []
+        def ioctl(fd, what, mask):
+            calls.append((what, struct.unpack("I", mask)[0]))
+            if fail and what == termios.TIOCMBIS:
+                raise OSError("guasto")
+        both = termios.TIOCM_RTS | termios.TIOCM_DTR
+        for fail in (False, True):
+            calls.clear()
+            with mock.patch.object(radio.fcntl, "ioctl", ioctl), mock.patch.object(radio.time, "sleep"):
+                if fail:
+                    with self.assertRaises(OSError):
+                        radio.key("/dev/null", "RTS")
+                else:
+                    radio.key("/dev/null", "RTS")
+            self.assertEqual(calls, [(termios.TIOCMBIC, both), (termios.TIOCMBIS, termios.TIOCM_RTS), (termios.TIOCMBIC, both)])
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(radio, "key") as key:
+            hub = self.hub(folder)
+            with self.assertRaises(ValueError):
+                hub.test_ptt()
+            key.assert_not_called()
+
+    def test_direwolf_restarts_with_the_new_radio(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config, program, seen = Path(folder) / "config.json", Path(folder) / "finto", Path(folder) / "visti"
+            config.write_text(json.dumps({"boards": [self.BOARD]}))
+            program.write_text(f'#!/bin/sh\ngrep -E "ADEVICE|PTT" "$2" >> {seen}\necho fine >> {seen}\nexec sleep 30\n')
+            program.chmod(0o755)
+            child = subprocess.Popen([sys.executable, "-m", "lora_commander.direwolf", str(config), str(program), "radio"], stdout=subprocess.DEVNULL)
+            try:
+                wait_for(lambda: seen.exists() and seen.read_text().count("fine") == 1)
+                (Path(folder) / "radio.json").write_text(json.dumps({"audio": "Altra", "ptt": "DTR", "port": "/dev/finta1", "tx": True}))
+                wait_for(lambda: seen.read_text().count("fine") == 2)
+                child.terminate()
+                self.assertEqual(child.wait(5), 0)
+            finally:
+                child.kill()
+                child.wait()
+            self.assertEqual(seen.read_text().splitlines(), ["ADEVICE plughw:CARD=CODEC,DEV=0 null", "fine",
+                                                             "ADEVICE plughw:CARD=Altra,DEV=0 plughw:CARD=Altra,DEV=0", "PTT /dev/finta1 DTR", "fine"])
 
 
 class PageTest(unittest.TestCase):

@@ -59,7 +59,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path in ("/texts.js", "/motore.js", "/map.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js", "/points.js", "/rivers.js", "/multisend.js", "/radio.js"):
             self._reply(200, "text/javascript; charset=utf-8", (WEB / self.path[1:]).read_bytes())
         elif self.path == "/api/radio":
-            self._json(200, self.server.hub.radio())
+            self._json(200, self.server.hub.radio_state())
         elif self.path == "/api/radio/models":
             self._json(200, {"models": self.server.hub.cat.models(), "speeds": SPEEDS})
         elif self.path == "/api/map":
@@ -114,6 +114,10 @@ class Handler(BaseHTTPRequestHandler):
                     cat.configure({k: data[k] for k in ("model", "port", "speed")})
                 elif action == "off":
                     cat.configure(None)
+                elif action == "radio":
+                    self.server.hub.change_radio(data)
+                elif action == "ptt_test":
+                    self.server.hub.test_ptt()
                 elif action == "search":
                     found = cat.search(data["port"])
                 else:
