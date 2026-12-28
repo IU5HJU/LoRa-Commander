@@ -50,7 +50,7 @@
   }
   // Vento: la freccia punta dove va, come sulle carte; il testo dice da dove viene. Le soglie forte e molto forte sono quelle
   // gialla e rossa di weather.py; 20 km/h separa la brezza (fino a forza 3 Beaufort) dal vento moderato.
-  const WIND = [[62, "molto forte", "#c4001a", 5.5], [40, "forte", "#e87500", 5], [20, "moderato", "#0b62c4", 4], [1, "debole", "#1a7f37", 3], [0, "calma", "#1a7f37", 3]];
+  const WIND = [[62, "molto forte", "#c4001a", 5.5], [40, "forte", "#e87500", 5], [20, "moderato", "#1b3a9c", 4.5], [1, "debole", "#009fe3", 4], [0, "calma", "#009fe3", 3.5]];
   const windButton = document.getElementById("wind"), windLegend = document.getElementById("wind-legend");
   let windOn = localStorage.getItem("mapWind") !== "no";
   const windLevel = w => WIND.find(([from]) => w.wind >= from);
@@ -435,7 +435,7 @@
     weatherOn = !weatherOn; localStorage.setItem("mapWeather", weatherOn ? "si" : "no");
     weatherButton.setAttribute("aria-pressed", String(weatherOn)); redraw();
   };
-  windLegend.replaceChildren(...[["#1a7f37", "debole"], ["#0b62c4", "moderato 20"], ["#e87500", "forte 40"], ["#c4001a", "molto forte 62 km/h"]].map(([color, text]) => {
+  windLegend.replaceChildren(...[["#009fe3", "debole"], ["#1b3a9c", "moderato 20"], ["#e87500", "forte 40"], ["#c4001a", "molto forte 62 km/h"]].map(([color, text]) => {
     const swatch = document.createElement("i"), item = document.createElement("span"); swatch.style.background = color; item.append(swatch, text); return item;
   }), "→ dove va il vento");
   windButton.setAttribute("aria-pressed", String(windOn));

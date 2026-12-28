@@ -187,8 +187,8 @@ freccia **punta dove va il vento**; toccandola si legge da dove viene. Un cerchi
 
 | Freccia | Vento |
 |---|---|
-| Verde | debole, sotto 20 km/h |
-| Blu | moderato, da 20 km/h |
+| Azzurra | debole, sotto 20 km/h |
+| Blu scuro | moderato, da 20 km/h |
 | Arancione | forte, da 40 km/h |
 | Rossa | molto forte, da 62 km/h |
 | Grigia | dato più vecchio di un'ora |
