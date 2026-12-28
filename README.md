@@ -260,6 +260,25 @@ marcate. **Non è un allarme anticipato:** arriva quando qualcuno ha già trasme
 
 I comuni vengono da [GeoNames](https://www.geonames.org) (CC BY 4.0); `tools/comuni.py` rifà l'elenco.
 
+## I fiumi
+
+Sulla mappa **Internet**, lo strato **Fiumi** mostra gli idrometri della Toscana (Centro Funzionale della Regione), aggiornati ogni
+cinque minuti mentre la si guarda; le misure sono ogni 15 minuti circa.
+
+| Colore | Livello |
+|---|---|
+| Verde scuro | sotto le soglie |
+| Arancione | oltre la soglia 1 |
+| Rosso | oltre la soglia 2 |
+| Blu grigio | idrometro senza soglie |
+| Grigio chiaro | misura più vecchia di due ore |
+
+La freccia dice se il livello è salito o sceso di almeno 3 cm nell'ultima ora. L'elenco **Fiumi** riporta solo quelli oltre soglia o in
+salita. Il livello è misurato dallo zero di ogni idrometro, quindi può essere negativo e non si confronta fra un posto e l'altro.
+
+Sono dati **non validati** e **non sostituiscono le allerte ufficiali**. Si leggono da una pagina web: se la Regione ne cambia le
+colonne, lo strato si ferma e lo dice, senza mostrare numeri sbagliati. Posizioni degli idrometri: Regione Toscana, licenza CC BY-SA.
+
 ## I vulcani
 
 Il pulsante **Vulcani** mostra un triangolo per vulcano, del colore dell'ultimo avviso: verde, giallo, arancione o rosso.

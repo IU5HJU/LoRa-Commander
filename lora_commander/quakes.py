@@ -10,6 +10,7 @@ import re
 import threading
 import time
 import urllib.request
+from http.client import HTTPException
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import List, Optional
@@ -221,13 +222,15 @@ class Feed:
         self.items: list = []
         self.time: Optional[float] = None
         self.failed = False
+        self.thread: Optional[threading.Thread] = None
 
     def get(self) -> list:
         """Risponde subito con quello che ha; l'aggiornamento avviene a parte."""
         with self._lock:
             if not self._busy and time.monotonic() >= self._next:
                 self._busy = True
-                threading.Thread(target=self._update, name="ingv", daemon=True).start()
+                self.thread = threading.Thread(target=self._update, name="feed", daemon=True)
+                self.thread.start()
             return self.items
 
     def state(self) -> dict:
@@ -236,9 +239,9 @@ class Feed:
     def _update(self) -> None:
         try:
             items, failed = self._read(), False
-        except (OSError, ValueError):
+        except (OSError, ValueError, HTTPException):
             items, failed = None, True
         with self._lock:
             if items is not None:
                 self.items, self.time = items, time.time()
-            self.failed, self._busy, self._next = failed, False, time.monotonic() + self.every
+            self.failed, self._busy, self._next = failed, False, time.monotonic() + (min(self.every, 60) if failed else self.every)

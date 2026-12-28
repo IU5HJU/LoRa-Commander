@@ -61,7 +61,7 @@
   #layers-open { position:absolute; top:72px; left:12px; min-height:40px; padding:0 16px; background:var(--container-high); color:var(--on-surface); box-shadow:0 1px 4px #0005; }
   #layers-open::before { content:"☰ "; }
   #layers-open[aria-expanded="true"] { background:var(--primary-container); color:var(--on-primary-container); }
-  .weather { top:116px; left:12px; z-index:1; flex-direction:column; border-radius:16px; max-height:calc(100% - 128px); overflow:auto; }
+  .weather { top:116px; left:12px; z-index:1; flex-direction:column; border-radius:16px; max-height:calc(100% - 128px); overflow:hidden auto; }
   .weather button { flex:none; text-align:left; border-radius:12px; }
   .weather button::before { content:"☐ "; } .weather button[aria-pressed="true"]::before { content:"☑ "; }
   #map-pick { background:var(--primary); color:var(--on-primary); border-radius:12px; padding:8px 8px 8px 14px; font-weight:500; display:flex; align-items:center; gap:12px; pointer-events:auto; }
@@ -70,7 +70,7 @@
   .weather select { flex:none; min-height:40px; border:0; border-radius:12px; max-width:200px; }
   [hidden] { display:none !important; }
   .map-bottom { position:absolute; left:12px; bottom:24px; max-width:calc(100% - 96px); display:grid; gap:8px; justify-items:start; pointer-events:none; }
-  #map-legend, #wind-legend, #map-info, #map-online, #silence-alarm-note { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
+  #map-legend, #map-info, #map-online, #silence-alarm-note { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
   #map-legend > div:last-child { display:flex; flex-wrap:wrap; gap:2px 10px; margin-top:4px; }
   #alarm { position:fixed; top:64px; left:50%; transform:translateX(-50%); z-index:4; width:min(560px, calc(100% - 24px)); max-height:60vh; overflow:auto; background:#b3261e; color:#fff; border:2px solid #fff; border-radius:12px; padding:12px 16px; box-shadow:0 4px 16px #0008; display:grid; gap:8px; }
   #alarm .row { display:grid; justify-items:start; text-align:left; width:100%; height:auto; min-height:44px; padding:6px 10px; border-radius:8px; background:#0003; color:#fff; font:inherit; }
@@ -124,8 +124,8 @@
   .alert1, .alert2 { border-radius:4px; padding:2px 8px; width:fit-content; font-weight:600; }
   .alert1 { background:#ffd23f; color:#191c20; }
   .alert2 { background:#b3261e; color:#fff; }
-  #wind-legend { display:flex; flex-wrap:wrap; gap:2px 10px; }
-  #map-legend i, #wind-legend i { display:inline-block; width:12px; height:12px; margin-right:4px; vertical-align:-2px; border:1px solid #0003; }
+  .legend { display:flex; flex-wrap:wrap; gap:2px 10px; width:230px; padding:2px 12px 8px; flex:none; }
+  #map-legend i, .legend i { display:inline-block; width:12px; height:12px; margin-right:4px; vertical-align:-2px; border:1px solid #0003; }
   .late { color:var(--error); font-weight:500; }
   #map-note { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
   #map-note:empty { display:none; }
@@ -227,6 +227,9 @@
       <button type="button" class="label" id="points-on">Punti dell'evento</button>
       <button type="button" class="label" id="weather">Meteo</button>
       <button type="button" class="label" id="wind">Vento</button>
+      <div id="wind-legend" class="label legend" hidden></div>
+      <button type="button" class="label" id="rivers">Fiumi</button>
+      <div id="river-legend" class="label legend" hidden></div>
       <button type="button" class="label" id="quakes">Terremoti</button>
       <button type="button" class="label" id="volcanoes">Vulcani</button>
       <select id="layer" class="label" aria-label="Strato meteo da Internet" hidden></select>
@@ -237,7 +240,6 @@
       <div id="map-online" class="label" hidden></div>
       <div id="silence-alarm-note" class="label" hidden>Suono degli operatori bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div id="map-info" hidden></div>
-      <div id="wind-legend" class="label" hidden></div>
       <div id="map-legend" class="label" hidden></div>
       <div id="map-note" class="label"></div>
     </div>
@@ -309,6 +311,10 @@
       <label class="alarm-option"><input type="checkbox" id="alarm-on"> Avvisa con suono e riquadro quando una stazione ricevuta via radio diventa rossa</label>
       <div id="alarm-note" class="label late" hidden>Suono bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div class="panel rows" id="weather-list"></div></section>
+    <section><h2>Fiumi</h2>
+      <div class="label muted" id="river-note"></div>
+      <div class="panel rows" id="river-list"></div>
+    </section>
     <section><h2>Terremoti</h2>
       <label class="alarm-option"><input type="checkbox" id="quake-alarm-on"> Avvisa con suono e riquadro per quelli via radio, da M 4 ed entro 150 km da qui</label>
       <div id="quake-alarm-note" class="label late" hidden>Suono bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
@@ -481,7 +487,7 @@ function show(s) {
   if (waiting.length) readings.push(el("div", "label muted", el("div", "body", "In attesa di posizione: " + waiting.join(", "))));
   $("weather-list").replaceChildren(...readings);
   // Terremoti e vulcani: stato dello scaricamento dall'INGV e righe da toccare per vederli in mappa.
-  const feedNote = feed => !LoRaMap.internet || !feed ? "" : feed.failed ? ": INGV non raggiungibile" + (feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : "")
+  const feedNote = (feed, who = "INGV") => !LoRaMap.internet || !feed ? "" : feed.failed ? ": " + who + " non raggiungibile" + (feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : "")
     : feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : ": scarico…";
   const natural = (items, lines, show, none) => items.length ? items.slice(0, 20).map(q => {
     const [title, ...rest] = lines(q);
@@ -492,6 +498,12 @@ function show(s) {
   const onlyRadio = "solo quelli ricevuti via radio. Sulla mappa Internet ci sono anche quelli dell'INGV";
   $("quake-note").textContent = "Ultimi 3 giorni, " + (LoRaMap.internet ? "via radio e dall'INGV (Italia e dintorni, da M 2)" + feedNote(s.quake_feed) : onlyRadio) + ".";
   $("quake-list").replaceChildren(...natural(LoRaMap.quakesHere(), LoRaMap.quakeLines, LoRaMap.showQuake, "Nessun terremoto."));
+  // Fiumi: in elenco solo quelli che contano, oltre soglia o in salita. Sulla mappa ci sono tutti.
+  const rivers = LoRaMap.riversHere(), over = rivers.filter(r => r.state === "first" || r.state === "second").length;
+  $("river-note").textContent = !LoRaMap.internet ? "Livelli da Internet: scegli la mappa Internet per vederli." :
+    "Toscana, idrometri della Regione" + feedNote(s.river_feed, "Centro Funzionale") + "." + (rivers.length ? " Oltre soglia: " + over + ". Qui sotto quelli oltre soglia o in salita." : "");
+  $("river-list").hidden = !rivers.length;
+  $("river-list").replaceChildren(...natural(LoRaMap.riversToWatch(), LoRaMap.riverLines, LoRaMap.showRiver, "Nessun fiume oltre soglia o in salita."));
   $("volcano-note").textContent = "Ultimo avviso per ogni vulcano, " + (LoRaMap.internet ? "via radio e dall'INGV" + feedNote(s.volcano_feed) : onlyRadio) + ".";
   $("volcano-list").replaceChildren(...natural(LoRaMap.volcanoesHere(), LoRaMap.volcanoLines, LoRaMap.showVolcano, "Nessun avviso."));
   $("nodes").replaceChildren(...(nodes.length ? nodes : [el("div", "empty", "Ancora nessuna stazione.")]));

@@ -17,7 +17,7 @@ from .events import Event, base, read_devices
 from .report import event_report
 from .filters import Filter
 from .multisend import MultiSend, recipients
-from . import backup, points, quakes, settings, volcanoes
+from . import backup, points, quakes, rivers, settings, volcanoes
 from .places import locator
 from .weather import alert, from_text
 
@@ -174,6 +174,7 @@ class Hub:
         self.feed = quakes.Feed()
         self.volcanoes = store.volcanoes_since(time.time() - volcanoes.KEEP)
         self.vona = quakes.Feed(volcanoes.download, volcanoes.EVERY)
+        self.rivers = quakes.Feed(rivers.download, rivers.EVERY)
         self.zone = ZoneInfo(zone)  # per gli orari del registro: quella del Raspberry può essere un'altra
         self._delays = (first_delay, max_delay)
         self._stop = threading.Event()
@@ -210,7 +211,7 @@ class Hub:
 
     def stop(self) -> None:
         self._stop.set()
-        for thread in [*self._threads, *([self.multi.thread] if self.multi.thread else [])]:
+        for thread in [*self._threads, *(x.thread for x in (self.multi, self.feed, self.vona, self.rivers) if x.thread)]:  # chiudere a metà di uno scaricamento fa cadere Python
             thread.join(timeout=5)
 
     def send(self, board_id: str, text: str, to: Optional[str] = None, sending: Optional[int] = None) -> Message:
@@ -410,6 +411,8 @@ class Hub:
                 "quake_feed": self.feed.state() if internet else None,
                 "volcanoes": [{**asdict(n), "radio": n.radio} for n in volcanoes.current(notices, self.vona.get() if internet else [])],
                 "volcano_feed": self.vona.state() if internet else None,
+                "rivers": [{**asdict(r), "state": r.state, "trend": r.trend} for r in self.rivers.get()] if internet else [],
+                "river_feed": self.rivers.state() if internet else None,
                 "now": now, "clock": self.clock.state(), "backup": backup.state(), "boards": boards, "nodes": nodes + far, "weather": weather,
                 "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}
