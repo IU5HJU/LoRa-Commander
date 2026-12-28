@@ -1,11 +1,15 @@
-// Avviso per il meteo: suono e riquadro quando una stazione con posizione supera una soglia rossa.
-// Spento finché non si mette la spunta; la scelta e gli avvisi già visti restano in questo browser.
+// Avvisi con suono e riquadro: meteo rosso e terremoti forti e vicini. Ognuno ha la sua spunta, spenta finché non la si mette;
+// le scelte e gli avvisi già visti restano in questo browser.
+// kinds: { storage, title, check, note, items(state) → [{ keys, name, text, age, fresh, show }] }
 "use strict";
-window.WeatherAlarm = function (box, check, note, el) {
-  let on = localStorage.getItem("weatherAlarm") === "si", seen = new Set(), state = null, audio = null, pending = false, drawn = "";
-  try { seen = new Set(JSON.parse(localStorage.getItem("weatherAlarmSeen") || "[]")); } catch (e) { /* si riparte da zero */ }
-  const sounded = new Set();
-  const save = () => localStorage.setItem("weatherAlarmSeen", JSON.stringify([...seen]));
+window.RadioAlarm = function (box, el, kinds) {
+  let state = null, audio = null, pending = false, drawn = "";
+  for (const kind of kinds) {
+    kind.on = localStorage.getItem(kind.storage) === "si"; kind.seen = new Set(); kind.sounded = new Set();
+    try { kind.seen = new Set(JSON.parse(localStorage.getItem(kind.storage + "Seen") || "[]")); } catch (e) { /* si riparte da zero */ }
+    kind.save = () => localStorage.setItem(kind.storage + "Seen", JSON.stringify([...kind.seen]));
+  }
+  const anyOn = () => kinds.some(kind => kind.on);
 
   function beep() {  // due note ripetute tre volte
     pending = false;
@@ -29,55 +33,62 @@ window.WeatherAlarm = function (box, check, note, el) {
   }
   // I browser permettono il suono solo dopo un tocco sulla pagina: dopo un ricaricamento bisogna dirlo.
   function hint() {
-    note.hidden = !on || Boolean(audio && audio.state === "running");
+    for (const kind of kinds) kind.note.hidden = !kind.on || Boolean(audio && audio.state === "running");
   }
   function touched() {
-    if (!on || (audio && audio.state === "running")) return;
+    if (!anyOn() || (audio && audio.state === "running")) return;
     if (openAudio()) audio.resume().then(hint).catch(() => {});
   }
 
   function update(s) {
     state = s;
-    const red = s.weather.filter(w => w.lat !== null && w.alert.red.length);
-    const keys = w => w.alert.red.map(field => w.station + ":" + field);
-    const active = new Set(red.flatMap(keys));
-    // Finita la situazione si dimentica: se torna, avvisa di nuovo.
-    let changed = false;
-    for (const key of [...seen]) if (!active.has(key)) { seen.delete(key); changed = true; }
-    for (const key of [...sounded]) if (!active.has(key)) sounded.delete(key);
-    if (changed) save();
-    const open = on ? red.filter(w => keys(w).some(key => !seen.has(key))) : [];
-    const fresh = open.filter(w => s.now - w.ts <= 3600).flatMap(keys).filter(key => !seen.has(key) && !sounded.has(key));
-    if (fresh.length) { fresh.forEach(key => sounded.add(key)); sound(); }
+    let ring = false;
+    const groups = [];
+    for (const kind of kinds) {
+      const items = kind.items(s), active = new Set(items.flatMap(item => item.keys));
+      // Finita la situazione si dimentica: se torna, avvisa di nuovo.
+      let changed = false;
+      for (const key of [...kind.seen]) if (!active.has(key)) { kind.seen.delete(key); changed = true; }
+      for (const key of [...kind.sounded]) if (!active.has(key)) kind.sounded.delete(key);
+      if (changed) kind.save();
+      const open = kind.on ? items.filter(item => item.keys.some(key => !kind.seen.has(key))) : [];
+      const fresh = open.filter(item => item.fresh).flatMap(item => item.keys).filter(key => !kind.seen.has(key) && !kind.sounded.has(key));
+      if (fresh.length) { fresh.forEach(key => kind.sounded.add(key)); ring = true; }
+      if (open.length) groups.push({ kind, open });
+    }
+    if (ring) sound();  // un suono solo, anche se gli avvisi nuovi sono più d'uno
     hint();
 
-    const text = JSON.stringify(open.map(w => [w.station, w.ts, w.alert.reasons]));
-    const ages = open.map(w => LoRaMap.origin(w) + (s.now - w.ts > 3600 ? ", dato vecchio" : ""));
+    const text = JSON.stringify(groups.map(({ kind, open }) => [kind.storage, open.map(item => [item.keys, item.name, item.text])]));
+    const ages = groups.flatMap(({ open }) => open.map(item => item.age));
     if (text === drawn) { box.querySelectorAll(".age").forEach((e, i) => { if (e.textContent !== ages[i]) e.textContent = ages[i]; }); return; }
     drawn = text;
-    box.hidden = !open.length;
-    if (!open.length) { box.replaceChildren(); return; }
-    const done = el("button", "label", "Ho visto");
-    done.type = "button";
-    done.onclick = () => { open.flatMap(keys).forEach(key => seen.add(key)); save(); update(state); };
-    box.replaceChildren(el("div", "title", "⚠ Meteo: situazione grave"), ...open.map((w, i) => {
-      const row = el("button", "row", el("strong", "", w.station + (w.place ? " · " + w.place : "")),
-        el("span", "", w.alert.reasons.join(", ")), el("span", "age label", ages[i]));
-      row.type = "button"; row.title = "Mostra in mappa";
-      row.onclick = () => LoRaMap.show(w);
-      return row;
-    }), done);
+    box.hidden = !groups.length;
+    box.replaceChildren(...groups.flatMap(({ kind, open }) => {
+      const done = el("button", "label", "Ho visto");
+      done.type = "button";
+      done.onclick = () => { open.flatMap(item => item.keys).forEach(key => kind.seen.add(key)); kind.save(); update(state); };
+      return [el("div", "title", kind.title), ...open.map(item => {
+        const row = el("button", "row", el("strong", "", item.name), el("span", "", item.text), el("span", "age label", item.age));
+        row.type = "button"; row.title = "Mostra in mappa";
+        row.onclick = item.show;
+        return row;
+      }), done];
+    }));
   }
 
-  check.checked = on;
-  check.onchange = () => {
-    on = check.checked;
-    localStorage.setItem("weatherAlarm", on ? "si" : "no");
-    if (!on) { pending = false; sounded.clear(); }
-    if (state) update(state);
-    if (on && !sounded.size) sound();  // suono di prova, se non è già partito quello di un avviso
-    hint();
-  };
+  for (const kind of kinds) {
+    kind.check.checked = kind.on;
+    kind.check.onchange = () => {
+      kind.on = kind.check.checked;
+      localStorage.setItem(kind.storage, kind.on ? "si" : "no");
+      if (!kind.on) kind.sounded.clear();
+      if (!anyOn()) pending = false;
+      if (state) update(state);
+      if (kind.on && !kind.sounded.size) sound();  // suono di prova, se non è già partito quello di un avviso
+      hint();
+    };
+  }
   for (const type of ["pointerup", "keydown"]) document.addEventListener(type, touched);
   hint();
   return { update };

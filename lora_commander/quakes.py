@@ -10,7 +10,7 @@ import re
 import threading
 import time
 import urllib.request
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import List, Optional
 
@@ -18,6 +18,7 @@ from .places import find_town
 
 SHOWN = 3 * 86400  # si mostrano gli ultimi tre giorni
 KEEP = 30 * 86400
+ALARM_MAG, ALARM_KM, ALARM_AGE = 4.0, 150, 86400  # si avvisa per quelli via radio, forti, vicini e dell'ultimo giorno
 INTERNET = "INGV (Internet)"
 URL = ("https://webservices.ingv.it/fdsnws/event/1/query?starttime={}&minlat=35&maxlat=48&minlon=6&maxlon=19&minmag=2"
        "&format=text&limit=500")
@@ -125,6 +126,19 @@ def distance(a: Quake, b: Quake) -> float:
     """Chilometri, con l'approssimazione che basta qui."""
     x = (a.lon - b.lon) * math.cos(math.radians((a.lat + b.lat) / 2))
     return 111.2 * math.hypot(x, a.lat - b.lat)
+
+
+def alarms(radio: List[Quake], stations: List[tuple], now: float) -> List[dict]:
+    """Terremoti per cui avvisare, con i chilometri dalla nostra stazione più vicina. Anche le esercitazioni, marcate:
+    se una parola come "prova" finisce in un messaggio vero, tacere sarebbe peggio."""
+    out = []
+    for quake in radio:
+        if quake.lat is None or quake.mag < ALARM_MAG or now - quake.ts > ALARM_AGE:
+            continue
+        near = min((distance(quake, Quake(0, 0, lat=lat, lon=lon)) for lat, lon in stations), default=None)
+        if near is not None and near <= ALARM_KM:
+            out.append({**asdict(quake), "radio": True, "km": round(near), "received": min(o["ts"] for o in quake.origins)})
+    return sorted(out, key=lambda q: -q["ts"])
 
 
 def same(a: Quake, b: Quake) -> bool:

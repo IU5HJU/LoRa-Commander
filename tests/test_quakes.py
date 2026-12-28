@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from lora_commander.hub import Hub
 from lora_commander.model import Message
 from lora_commander.places import find_town, locator
-from lora_commander.quakes import INTERNET, Feed, from_text, read_ingv, same
+from lora_commander.quakes import INTERNET, Feed, Quake, alarms, from_text, read_ingv, same
 from lora_commander.storage import Store
 
 from .test_hub import wait_for
@@ -58,6 +58,37 @@ class TextTest(unittest.TestCase):
         for text in ("Tirreno Meridionale [Mare]", "Adriatico Centrale [Mare]", "Isole Eolie (Messina)", "INGV Roma", "Nessuno"):
             self.assertIsNone(find_town(text), text)  # meglio nessun punto che uno sbagliato
         self.assertEqual(tuple(round(v, 2) for v in locator("FIRENZE JN53os")[:2]), (43.77, 11.21))
+
+
+class AlarmTest(unittest.TestCase):
+    HOME = [(43.8, 10.88)]
+
+    def quake(self, **values):
+        origins = [{"network": "MeshCom", "station": "N0CALL-1", "ts": NOW - 60}]
+        return Quake(**{"ts": NOW - 600, "mag": 4.0, "lat": 44.4, "lon": 11.0, "origins": origins, **values})
+
+    def test_thresholds(self):
+        [found] = alarms([self.quake()], self.HOME, NOW)
+        self.assertEqual((found["km"], found["received"]), (67, NOW - 60))
+        self.assertEqual(len(alarms([self.quake(lat=45.14, lon=10.88), self.quake(drill=True)], self.HOME, NOW)), 2)  # 149 km
+        for quake in (self.quake(mag=3.9), self.quake(lat=45.16, lon=10.88), self.quake(lat=None, lon=None), self.quake(ts=NOW - 90000)):
+            self.assertEqual(alarms([quake], self.HOME, NOW), [], quake)
+        self.assertEqual(alarms([self.quake()], [], NOW), [])  # senza la nostra posizione non si può dire
+        self.assertEqual(alarms([self.quake()], [(38, 15), *self.HOME], NOW)[0]["km"], 67)  # vale la scheda più vicina
+
+    def test_hub_only_radio(self):
+        now = time.time()
+        hub = Hub([{**BOARDS[0], "callsign": "SIM-A"}], Store(), positions={"SIM-A": [43.8, 10.88]})
+        hub.vona = Feed(lambda: [])
+        hub.feed = Feed(lambda: read_ingv(f"1|{datetime.fromtimestamp(now - 60, timezone.utc):%Y-%m-%dT%H:%M:%S}|44.1|11|9|S||||ML|5|--|X|earthquake"))
+        hub.boards["a"].driver.callsign = "SIM-A"
+        hub.snapshot(internet=True)
+        wait_for(lambda: hub.feed.time)
+        found = hub.snapshot(internet=True)
+        self.assertEqual((len(found["quakes"]), found["quake_alarms"], found["own_position"]), (1, [], True))  # solo INGV: niente avviso
+        hub.boards["a"].message(Message("a", "rx", "N0CALL-1", "TERREMOTO M 4.5 a Firenze", ts=now))
+        for internet in (True, False):
+            self.assertEqual([q["mag"] for q in hub.snapshot(internet=internet)["quake_alarms"]], [4.5])
 
 
 class HubQuakeTest(unittest.TestCase):

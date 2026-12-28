@@ -298,8 +298,13 @@ class Hub:
                     "silent_after": SILENT}
             for n in nodes:
                 n["operator"], n["silent"] = base(n["node_id"]) in contacts, base(n["node_id"]) in silent
+        # l'avviso guarda solo i dati via radio, qualunque mappa sia aperta
+        own = [(n["lat"], n["lon"]) for n in nodes if n["lat"] is not None and (n["own"] or n["node_id"].upper() in {c.upper() for c in calls})]
+        own += [self.positions[c.upper()] for c in calls if c.upper() in self.positions]
+        strong = quakes.alarms(shaken, own, now)
         shaken = quakes.merged(shaken, [q for q in self.feed.get() if q.ts > now - quakes.SHOWN] if internet else [])
         return {"quakes": [{**asdict(q), "radio": q.radio} for q in shaken],
+                "quake_alarms": strong, "own_position": bool(own),
                 "quake_feed": self.feed.state() if internet else None,
                 "volcanoes": [{**asdict(n), "radio": n.radio} for n in volcanoes.current(notices, self.vona.get() if internet else [])],
                 "volcano_feed": self.vona.state() if internet else None,

@@ -186,6 +186,12 @@ ora, arancione nel primo giorno, poi ocra. Toccandolo si vedono luogo, orario, p
 - I testi con «esercitazione», «test» o «prova» sono grigi e marcati ESERCITAZIONE.
 - Un messaggio radio non è un dato ufficiale: chiunque può trasmetterlo.
 
+Con la spunta **«Avvisa con suono e riquadro»**, sopra l'elenco dei terremoti, la pagina avvisa per quelli **ricevuti via
+radio, da magnitudo 4 ed entro 150 km** dalla propria stazione, avvenuti nelle ultime 24 ore; suona se il messaggio è arrivato
+nell'ultima ora. Funziona con qualunque mappa aperta. È spenta di base e vale per il solo browser in cui la si mette. Non avvisa per
+i terremoti senza posizione, né finché la scheda non ha una posizione (trasmessa o in `positions`). Le esercitazioni avvisano, ma
+marcate. **Non è un allarme anticipato:** arriva quando qualcuno ha già trasmesso il messaggio.
+
 I comuni vengono da [GeoNames](https://www.geonames.org) (CC BY 4.0); `tools/comuni.py` rifà l'elenco.
 
 ## I vulcani

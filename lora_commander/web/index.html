@@ -225,6 +225,9 @@
       <div id="alarm-note" class="label late" hidden>Suono bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div class="panel rows" id="weather-list"></div></section>
     <section><h2>Terremoti</h2>
+      <label class="alarm-option"><input type="checkbox" id="quake-alarm-on"> Avvisa con suono e riquadro per quelli via radio, da M 4 ed entro 150 km da qui</label>
+      <div id="quake-alarm-note" class="label late" hidden>Suono bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
+      <div id="quake-alarm-place" class="label late" hidden>L'avviso non può funzionare: la scheda non ha ancora una posizione.</div>
       <div class="label muted" id="quake-note"></div>
       <div class="panel rows" id="quake-list"></div>
     </section>
@@ -349,6 +352,7 @@ function show(s) {
   showClock(s);
   filters.update(s);
   alarm.update(s);
+  $("quake-alarm-place").hidden = s.own_position || !$("quake-alarm-on").checked;
   // Senza una posizione il dato non serve sulla mappa: resta in archivio e compare appena la posizione arriva.
   const waiting = [...new Set(s.weather.filter(w => w.lat === null).map(w => w.station + (w.place ? " (" + w.place + ")" : "")))];
   const isOld = w => s.now - w.ts > 3600, urgency = w => isOld(w) ? 0 : w.alert.level;
@@ -382,7 +386,18 @@ function show(s) {
   $("nodes").replaceChildren(...(nodes.length ? nodes : [el("div", "empty", "Ancora nessuna stazione.")]));
 }
 
-const alarm = WeatherAlarm($("alarm"), $("alarm-on"), $("alarm-note"), el);
+const alarm = RadioAlarm($("alarm"), el, [
+  { storage: "quakeAlarm", title: "⚠ Terremoto forte vicino, ricevuto via radio", check: $("quake-alarm-on"), note: $("quake-alarm-note"),
+    items: s => s.quake_alarms.map(q => {
+      const [name, when, ...rest] = LoRaMap.quakeLines(q);
+      return { keys: ["q" + q.id], name, text: "a circa " + q.km + " km dalla tua stazione", age: [when, ...rest.filter(t => !t.startsWith("«"))].join(" · "),
+        fresh: s.now - q.received <= 3600, show: () => LoRaMap.showQuake(q) };
+    }) },
+  { storage: "weatherAlarm", title: "⚠ Meteo: situazione grave", check: $("alarm-on"), note: $("alarm-note"),
+    items: s => s.weather.filter(w => w.lat !== null && w.alert.red.length).map(w => ({
+      keys: w.alert.red.map(field => w.station + ":" + field), name: w.station + (w.place ? " · " + w.place : ""), text: w.alert.reasons.join(", "),
+      age: LoRaMap.origin(w) + (s.now - w.ts > 3600 ? ", dato vecchio" : ""), fresh: s.now - w.ts <= 3600, show: () => LoRaMap.show(w) })) },
+]);
 const filters = MessageFilters($, el, () => refresh());
 const events = EventPanel($, el, () => refresh());
 let lost = false, asked = 0;
