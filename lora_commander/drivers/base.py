@@ -20,6 +20,9 @@ class Sink(Protocol):
     def weather(self, reading: Weather) -> None:
         """Misura di un sensore. I testi METEO li riconosce già il nucleo, da message()."""
 
+    def network_time(self, ts: float) -> None:
+        """Ora trasmessa dalla rete radio (secondi Unix), da consegnare appena arriva: serve a controllare l'orologio."""
+
     def delivery(self, radio_id: str, status: str, by: Optional[str] = None, new_id: Optional[str] = None) -> None:
         """Stato (model.DELIVERY) del messaggio inviato con quel codice; new_id è il codice dato dalla scheda.
 

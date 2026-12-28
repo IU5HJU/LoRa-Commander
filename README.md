@@ -93,6 +93,26 @@ Regole:
   quanti messaggi sono fuori dall'evento.
 - Il nominativo che arriva via radio non è verificato: chiunque può trasmettere con un nominativo altrui.
 
+## L'orologio
+
+Il Raspberry non ha una pila: senza Internet, dopo uno spegnimento, riparte con un'ora vecchia, e con lei tutti gli orari di
+messaggi ed eventi. Se l'ora non è sincronizzata compare un avviso in alto:
+
+- **giallo**: non è sincronizzata, ma coincide con quella del dispositivo che si sta usando e, se si conosce, della rete;
+- **rosso**: è sbagliata di oltre 3 minuti rispetto al dispositivo o all'ora trasmessa dalla rete MeshCom (servono almeno
+  due orari concordi: uno solo potrebbe essere falso o in ritardo).
+
+Il programma avvisa ma non cambia l'ora. Per correggerla a mano, con l'ora UTC (in Italia una in meno, due d'estate):
+
+```
+sudo timedatectl set-ntp false
+sudo date -u -s "2026-12-28 05:30:00"
+```
+
+Quando torna Internet: `sudo timedatectl set-ntp true`. Se all'apertura o alla chiusura di un evento l'ora non è
+sincronizzata, lo dice anche il registro. Gli orari del registro sono quelli italiani; per un altro fuso si aggiunge
+`"timezone": "Europe/Vienna"` in `config.json`.
+
 ## APRS a 144.800 con una radio
 
 Con Dire Wolf, Hamlib e una scheda audio (SCU-17 o simile) le posizioni APRS ricevute compaiono sulla mappa:

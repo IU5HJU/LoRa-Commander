@@ -8,8 +8,10 @@ import unittest
 import urllib.error
 import urllib.request
 import zipfile
+from datetime import datetime, timedelta
 from pathlib import Path
 from xml.etree import ElementTree
+from zoneinfo import ZoneInfo
 
 from lora_commander.events import read_calls
 from lora_commander.filters import Filter
@@ -28,6 +30,7 @@ class EventTest(unittest.TestCase):
     def setUp(self):
         self.store = Store()
         self.hub = Hub(BOARD, self.store)
+        self.hub.clock.state = lambda: {"ok": True}
 
     def rx(self, sender, to, text, ts=None):
         self.store.add(Message("a", "rx", sender, text, recipient=to, ts=ts or time.time()))
@@ -115,7 +118,12 @@ class EventTest(unittest.TestCase):
         self.assertEqual([r[4] for r in log[1:]], ["=1+1 <b>&", "disturbo"])
         self.assertEqual([r[1:4] for r in track[1:]], [["N1OP-7", "43.7", "10.9"], ["N1OP-7", "43.8", "10.8"]])
         self.assertEqual([r[1:] for r in steps[1:]], [["Evento aperto", "N1OP, N2OP"], ["Bloccati", "N7EX"], ["Tolti", "N2OP"], ["Evento chiuso"]])
+        written = datetime(1899, 12, 30) + timedelta(days=float(steps[1][0]))  # ora italiana, qualunque sia quella del computer
+        self.assertLess(abs(written - datetime.now(ZoneInfo("Europe/Rome")).replace(tzinfo=None)), timedelta(seconds=30))
         self.assertIsNone(self.hub.report(number + 1))
+        self.hub.clock.state = lambda: {"ok": False}
+        self.hub.change_event("reopen", number)
+        self.assertEqual([s["action"] for s in self.store.event_steps(number)][-2:], ["reopen", "clock"])
 
     def test_errors(self):
         self.assertEqual(read_calls(" iz5iof-11,IW5EIV;iu5kzg\nIZ5IOF "), ["IZ5IOF", "IW5EIV", "IU5KZG"])

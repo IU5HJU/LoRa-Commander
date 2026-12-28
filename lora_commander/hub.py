@@ -7,10 +7,12 @@ import threading
 import time
 from dataclasses import asdict, fields, replace
 from typing import Dict, Iterable, Optional, Tuple
+from zoneinfo import ZoneInfo
 
 from .drivers import DRIVERS, Driver
 from .model import Message, Node, Weather
 from .storage import Store
+from .clock import Clock
 from .events import SILENT, Event, base, read_calls
 from .report import event_report
 from .filters import Filter
@@ -67,6 +69,9 @@ class Board:
             if reading:
                 self.weather(reading)
 
+    def network_time(self, ts: float) -> None:
+        self.hub.clock.network_time(ts)
+
     def weather(self, reading: Weather) -> None:
         key = (reading.board_id, reading.station, reading.source, reading.place)
         with self.hub.lock:
@@ -103,7 +108,7 @@ class Board:
 
 class Hub:
     def __init__(self, boards: Iterable[dict], store: Store, first_delay: float = 1.0, max_delay: float = 60.0,
-                 positions: Optional[dict] = None):
+                 positions: Optional[dict] = None, zone: str = "Europe/Rome"):
         self.store = store
         self.lock = threading.Lock()
         self.nodes: Dict[Tuple[str, str], Node] = {}
@@ -119,6 +124,8 @@ class Hub:
                 raise ValueError(f"posizione di {call} non valida")
             self.positions[call.upper()] = (lat, lon)
         self.events = store.events()
+        self.clock = Clock()
+        self.zone = ZoneInfo(zone)  # per gli orari del registro: quella del Raspberry può essere un'altra
         self._delays = (first_delay, max_delay)
         self._stop = threading.Event()
         self._threads = []
@@ -203,6 +210,8 @@ class Hub:
                 self.events.insert(0, event)
             touched = read_calls(calls) if action in ("open", "add", "block", "remove") else []
             self.store.event_step(event.id, action, touched)
+            if action in ("open", "reopen", "close") and not self.clock.state()["ok"]:
+                self.store.event_step(event.id, "clock", [])
             for node in self.nodes.values():  # da dove parte ogni operatore
                 if node.lat is not None and base(node.node_id) in (event.members if action == "reopen" else touched if
                                                                    action in ("open", "add") else ()):
@@ -217,7 +226,7 @@ class Hub:
         if event is None:
             return None
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
-        return event_report(self.store, event, calls, {b.id: b.name for b in self.boards.values()})
+        return event_report(self.store, event, calls, {b.id: b.name for b in self.boards.values()}, self.zone)
 
     def snapshot(self, chosen: Filter = Filter()) -> dict:
         now = time.time()
@@ -251,6 +260,6 @@ class Hub:
                     "silent_after": SILENT}
             for n in nodes:
                 n["operator"], n["silent"] = base(n["node_id"]) in contacts, base(n["node_id"]) in silent
-        return {"now": now, "boards": boards, "nodes": nodes, "weather": weather,
+        return {"now": now, "clock": self.clock.state(), "boards": boards, "nodes": nodes, "weather": weather,
                 "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

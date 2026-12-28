@@ -6,7 +6,7 @@ import re
 import time
 import unicodedata
 import zipfile
-from datetime import datetime
+from datetime import datetime, tzinfo
 from typing import Dict, Iterable, List, Tuple
 from xml.sax.saxutils import escape, quoteattr
 
@@ -14,7 +14,8 @@ from .events import BEFORE, base
 
 BAD = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # caratteri vietati in XML
 ACTIONS = {"open": "Evento aperto", "reopen": "Evento riaperto", "close": "Evento chiuso", "add": "Aggiunti",
-           "block": "Bloccati", "remove": "Tolti"}
+           "block": "Bloccati", "remove": "Tolti",
+           "clock": "ATTENZIONE: orologio non sincronizzato, orari da verificare"}
 STATUS = {"accepted": "preso in carico", "heard": "ripetuto", "gateway": "arrivato a un gateway", "held": "in custodia",
           "failed": "nessuna conferma", "delivered": "consegnato"}
 MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -31,15 +32,11 @@ STYLES = (f'{HEAD}<styleSheet xmlns="{MAIN}"><numFmts count="1"><numFmt numFmtId
           '</cellStyles></styleSheet>')
 
 
-class When(float):
-    """Un orario (secondi Unix) da scrivere come data, nell'ora locale del Raspberry."""
-
-
 def _cell(name: str, value, style: int) -> str:
     if value is None or value == "":
         return ""
-    if isinstance(value, When):
-        days = (datetime.fromtimestamp(value) - datetime(1899, 12, 30)).total_seconds() / 86400
+    if isinstance(value, datetime):  # già nell'ora locale
+        days = (value.replace(tzinfo=None) - datetime(1899, 12, 30)).total_seconds() / 86400
         return f'<c r="{name}" s="2"><v>{days:.8f}</v></c>'
     if isinstance(value, (int, float)):
         return f'<c r="{name}" s="{style}"><v>{value}</v></c>'
@@ -86,8 +83,11 @@ def workbook(sheets: List[Tuple[str, List[int], List[list]]]) -> bytes:
     return out.getvalue()
 
 
-def event_report(store, event, own: Iterable[str], boards: Dict[str, str]) -> Tuple[str, bytes]:
+def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone: tzinfo) -> Tuple[str, bytes]:
     """Nome del file e contenuto. Comprende anche chi è stato tolto o bloccato durante l'evento."""
+    def local(ts: float) -> datetime:
+        return datetime.fromtimestamp(ts, zone)
+
     now = time.time()
     own = sorted({base(c) for c in own if c})
     steps = store.event_steps(event.id)
@@ -104,31 +104,31 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str]) -> Tu
     def note(ts: float) -> str:
         return "prima dell'apertura" if ts < event.opened else ""
 
-    summary = [["Voce", "Valore"], ["Evento", event.name], ["Aperto", When(event.opened)],
-               ["Chiuso", When(event.closed) if event.closed else "ancora aperto"], ["Registro creato", When(now)],
+    summary = [["Voce", "Valore"], ["Evento", event.name], ["Aperto", local(event.opened)],
+               ["Chiuso", local(event.closed) if event.closed else "ancora aperto"], ["Registro creato", local(now)],
                ["Operatori", ", ".join(event.members)], ["Bloccati", ", ".join(event.blocked)],
                ["Messaggi", len(messages)], ["Posizioni", len(positions)],
-               ["Nota", "Orari del Raspberry. I nominativi ricevuti via radio non sono verificati. Ci sono i messaggi delle"
+               ["Nota", f"Orari: {zone}. Li dà l'orologio del Raspberry. I nominativi ricevuti via radio non sono verificati. Ci sono i messaggi delle"
                         " 24 ore prima dell'apertura. Non ci sono i messaggi fra estranei all'evento."]]
     people = [["Nominativo", "Ruolo", "Messaggi", "Ultimo messaggio", "Ultima posizione", "Apparato", "Latitudine", "Longitudine"]]
     for call in [*ever, *(c for c in event.blocked if c not in ever)]:
         sent = [m["ts"] for m in messages if base(m["sender"]) == call]
         last = max((p for p in positions if base(p["station"]) == call), key=lambda p: p["ts"], default=None)
-        people.append([call, role(call), len(sent), When(max(sent)) if sent else "mai",
-                       *([When(last["ts"]), last["station"], last["lat"], last["lon"]] if last else ["sconosciuta"])])
+        people.append([call, role(call), len(sent), local(max(sent)) if sent else "mai",
+                       *([local(last["ts"]), last["station"], last["lat"], last["lon"]] if last else ["sconosciuta"])])
     log = [["Orario", "Verso", "Da", "A", "Testo", "Ruolo di chi scrive", "Esito", "Scheda", "RSSI dBm", "SNR dB", "Nota"]]
     for m in messages:
         result = STATUS.get(m["status"] or "", "") + (f" ({m['status_by']})" if m["status_by"] else "")
-        log.append([When(m["ts"]), "inviato" if m["direction"] == "tx" else "ricevuto", m["sender"], m["recipient"] or "tutti",
+        log.append([local(m["ts"]), "inviato" if m["direction"] == "tx" else "ricevuto", m["sender"], m["recipient"] or "tutti",
                     m["text"], role(base(m["sender"])), result, boards.get(m["board_id"], m["board_id"]), m["rssi"], m["snr"],
                     note(m["ts"])])
     track = [["Orario", "Stazione", "Latitudine", "Longitudine", "Nota"]]
-    track += [[When(p["ts"]), p["station"], p["lat"], p["lon"], note(p["ts"])] for p in positions]
+    track += [[local(p["ts"]), p["station"], p["lat"], p["lon"], note(p["ts"])] for p in positions]
     history = [["Orario", "Operazione", "Nominativi"]]
-    history += [[When(s["ts"]), ACTIONS.get(s["action"], s["action"]), s["calls"].replace(" ", ", ")] for s in steps]
+    history += [[local(s["ts"]), ACTIONS.get(s["action"], s["action"]), s["calls"].replace(" ", ", ")] for s in steps]
     plain = unicodedata.normalize("NFKD", event.name).encode("ascii", "ignore").decode().lower()
     slug = re.sub(r"[^a-z0-9]+", "-", plain).strip("-") or "evento"
-    name = f"registro-{slug}-{datetime.fromtimestamp(event.opened):%Y-%m-%d}.xlsx"
+    name = f"registro-{slug}-{local(event.opened):%Y-%m-%d}.xlsx"
     return name, workbook([("Evento", [18, 80], summary), ("Operatori", [14, 18, 10, 20, 20, 14, 12, 12], people),
                            ("Messaggi", [20, 10, 13, 13, 70, 20, 28, 18, 10, 9, 20], log),
                            ("Posizioni", [20, 14, 12, 12, 20], track), ("Operazioni", [20, 18, 60], history)])

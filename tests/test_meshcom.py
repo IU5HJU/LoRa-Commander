@@ -2,6 +2,7 @@
 import json
 import socket
 import unittest
+from unittest import mock
 
 from lora_commander.hub import Hub
 from lora_commander.storage import Store
@@ -107,6 +108,12 @@ class MeshComTest(unittest.TestCase):
         self.from_node(src_type="lora", type="msg", src="N0CALL-1", dst="*", msg="vero")
         wait_for(self.texts)
         self.assertEqual([t[3] for t in self.texts()], ["vero"])
+        with mock.patch.object(self.hub.clock, "network_time") as heard:
+            self.from_node(src_type="lora", type="msg", src="N0CALL-3", dst="*", msg="{CET}2026-12-27 21:20:34")
+            self.from_node(src_type="lora", type="msg", src="N0CALL-3", dst="*", msg="{CET}<")
+            self.from_node(src_type="lora", type="msg", src="N0CALL-1", dst="*", msg="dopo")
+            wait_for(lambda: len(self.texts()) == 2)
+        heard.assert_called_once_with(1798406434.0)  # ora UTC
         self.assertEqual(len(self.hub.snapshot()["nodes"]), 2)  # la stazione però è stata sentita
 
     def test_telemetry(self):

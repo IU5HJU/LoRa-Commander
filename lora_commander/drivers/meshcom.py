@@ -18,6 +18,7 @@ import re
 import socket
 import threading
 import time
+from datetime import datetime, timezone
 from typing import Optional
 
 from ..model import Message, Node
@@ -141,6 +142,11 @@ class MeshComBase(Driver):
             return
         if not own and sender != self.callsign:
             sink.node(Node(self.board_id, sender, name=sender, last_seen=seen, rssi=rssi, snr=snr))
+        if text.startswith("{CET}") and not item.get("heard_at"):  # si chiama CET ma è l'ora UTC
+            try:
+                sink.network_time(datetime.strptime(text[5:24], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp())
+            except ValueError:
+                pass
         if text.startswith(SERVICE_TEXT):
             return
         radio_id = str(item["msg_id"]).upper() if own and item.get("msg_id") else None
