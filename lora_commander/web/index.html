@@ -58,6 +58,7 @@
   .modes button { display:grid; align-content:center; justify-items:center; line-height:16px; }
   .modes small { font-size:11px; line-height:13px; font-weight:400; }
   .zoom { right:12px; bottom:24px; flex-direction:column; }
+  #river-alarm-option { flex:none; width:230px; padding:0 12px; }
   #layers-open { position:absolute; top:72px; left:12px; min-height:40px; padding:0 16px; background:var(--container-high); color:var(--on-surface); box-shadow:0 1px 4px #0005; }
   #layers-open::before { content:"☰ "; }
   #layers-open[aria-expanded="true"] { background:var(--primary-container); color:var(--on-primary-container); }
@@ -70,7 +71,7 @@
   .weather select { flex:none; min-height:40px; border:0; border-radius:12px; max-width:200px; }
   [hidden] { display:none !important; }
   .map-bottom { position:absolute; left:12px; bottom:24px; max-width:calc(100% - 96px); display:grid; gap:8px; justify-items:start; pointer-events:none; }
-  #map-legend, #map-info, #map-online, #silence-alarm-note, #river-alarm-state { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
+  #map-legend, #map-info, #map-online, #silence-alarm-note, #river-alarm-note, #river-alarm-state { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
   #map-legend > div:last-child { display:flex; flex-wrap:wrap; gap:2px 10px; margin-top:4px; }
   #alarm { position:fixed; top:64px; left:50%; transform:translateX(-50%); z-index:4; width:min(560px, calc(100% - 24px)); max-height:60vh; overflow:auto; background:#b3261e; color:#fff; border:2px solid #fff; border-radius:12px; padding:12px 16px; box-shadow:0 4px 16px #0008; display:grid; gap:8px; }
   #alarm .row { display:grid; justify-items:start; text-align:left; width:100%; height:auto; min-height:44px; padding:6px 10px; border-radius:8px; background:#0003; color:#fff; font:inherit; }
@@ -229,6 +230,7 @@
       <button type="button" class="label" id="wind">Vento</button>
       <div id="wind-legend" class="label legend" hidden></div>
       <button type="button" class="label" id="rivers">Fiumi</button>
+      <label class="alarm-option label" id="river-alarm-option"><input type="checkbox" id="river-alarm-on"> Suona se l'Arno supera una soglia</label>
       <div id="river-legend" class="label legend" hidden></div>
       <button type="button" class="label" id="quakes">Terremoti</button>
       <button type="button" class="label" id="volcanoes">Vulcani</button>
@@ -238,6 +240,7 @@
       <div id="map-pick" role="status" hidden></div>
       <div id="map-silent" role="alert" hidden></div>
       <div id="map-online" class="label" hidden></div>
+      <div id="river-alarm-note" class="label late" hidden>Suono dell'avviso Arno bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div id="river-alarm-state" class="label late" role="alert" hidden></div>
       <div id="silence-alarm-note" class="label" hidden>Suono degli operatori bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div id="map-info" hidden></div>
@@ -313,8 +316,7 @@
       <div id="alarm-note" class="label late" hidden>Suono bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div class="panel rows" id="weather-list"></div></section>
     <section><h2>Fiumi</h2>
-      <label class="alarm-option"><input type="checkbox" id="river-alarm-on"> Avvisa con suono e riquadro quando l'Arno supera una soglia (dati da Internet, vale con ogni mappa)</label>
-      <div id="river-alarm-note" class="label late" hidden>Suono bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
+      <div class="label muted">L'avviso con suono per le soglie dell'Arno si accende sulla mappa, in ☰ Strati.</div>
       <div class="label muted" id="river-note"></div>
       <div class="panel rows" id="river-list"></div>
     </section>

@@ -276,7 +276,7 @@ cinque minuti mentre la si guarda; le misure sono ogni 15 minuti circa.
 La freccia dice se il livello è salito o sceso di almeno 3 cm nell'ultima ora. L'elenco **Fiumi** riporta solo quelli oltre soglia o in
 salita. Il livello è misurato dallo zero di ogni idrometro, quindi può essere negativo e non si confronta fra un posto e l'altro.
 
-Con la spunta **«Avvisa con suono e riquadro quando l'Arno supera una soglia»**, sopra l'elenco, la pagina avvisa a ogni soglia superata
+Con la spunta **«Suona se l'Arno supera una soglia»**, in **☰ Strati** sotto Fiumi, la pagina avvisa con suono e riquadro a ogni soglia superata
 lungo l'Arno, con **qualunque mappa** aperta. È spenta di base e vale per il solo browser in cui si mette. Suona una volta per la soglia 1 e
 una per la 2; i sensori dello stesso luogo valgono come uno. L'avviso finisce quando il livello scende 5 cm sotto la soglia. Serve
 Internet: se i dati si fermano, una scritta sulla mappa lo dice.
