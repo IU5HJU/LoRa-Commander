@@ -1,4 +1,4 @@
-// Avvisi con suono e riquadro: meteo rosso e terremoti forti e vicini. Ognuno ha la sua spunta, spenta finché non la si mette;
+// Avvisi con suono e riquadro: meteo rosso, terremoti forti e vicini, operatori in allarme. Ognuno ha la sua spunta, spenta finché non la si mette;
 // le scelte e gli avvisi già visti restano in questo browser.
 // kinds: { storage, title, check, note, items(state) → [{ keys, name, text, age, fresh, show }] }
 "use strict";

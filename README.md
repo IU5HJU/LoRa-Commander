@@ -79,6 +79,10 @@ valgono per tutte le postazioni e restano dopo un riavvio; se un evento è apert
 mai sentito risulta «in attesa del primo contatto»: il suo tempo parte da quando lo si aggiunge, si cambia il suo apparato o si
 riapre l'evento.
 
+In Impostazioni c'è anche la spunta **«Avvisa con suono e riquadro»**, spenta di base, per l'allarme rosso. Vale solo per il browser in
+cui la si mette. Suona una volta per ogni operatore che va in allarme; il riquadro resta fino a «Ho visto» o finché l'operatore non
+torna a sentirsi, e se poi tace di nuovo avvisa ancora. La pagina deve restare aperta, con il volume alzato.
+
 **Quale apparato seguire.** Un nominativo vale per tutti i suoi apparati, ma un nodo fisso a casa trasmette sempre e nasconderebbe il
 silenzio di chi è in campo. Con il menu sotto l'operatore, o scrivendo per esempio `N0CALL-9`, mappa, avviso di silenzio e
 posizioni nel registro seguono **solo quell'apparato** (anche più d'uno: `N0CALL-9 N0CALL-7`). I messaggi si vedono comunque da

@@ -59,7 +59,7 @@
   .weather select { min-height:40px; border:0; border-radius:20px; max-width:180px; }
   [hidden] { display:none !important; }
   .map-bottom { position:absolute; left:12px; bottom:24px; max-width:calc(100% - 96px); display:grid; gap:8px; justify-items:start; pointer-events:none; }
-  #map-legend, #map-info { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
+  #map-legend, #map-info, #silence-alarm-note { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
   #map-legend > div:last-child { display:flex; flex-wrap:wrap; gap:2px 10px; margin-top:4px; }
   #alarm { position:fixed; top:64px; left:50%; transform:translateX(-50%); z-index:4; width:min(560px, calc(100% - 24px)); max-height:60vh; overflow:auto; background:#b3261e; color:#fff; border:2px solid #fff; border-radius:12px; padding:12px 16px; box-shadow:0 4px 16px #0008; display:grid; gap:8px; }
   #alarm .row { display:grid; justify-items:start; text-align:left; width:100%; height:auto; min-height:44px; padding:6px 10px; border-radius:8px; background:#0003; color:#fff; font:inherit; }
@@ -164,6 +164,8 @@
     <div class="label muted">Dopo quanti minuti senza notizie avvisare, durante un evento. Vale per tutte le postazioni.</div>
     <label class="setting"><span class="dot" style="background:#f2c200"></span>Preallarme<input type="number" inputmode="numeric" min="1" max="1440" step="1" data-setting="silence_warn"><span class="label">minuti</span></label>
     <label class="setting"><span class="dot" style="background:#b3261e"></span>Allarme<input type="number" inputmode="numeric" min="1" max="1440" step="1" data-setting="silence_alarm"><span class="label">minuti</span></label>
+    <label class="alarm-option"><input type="checkbox" id="silence-alarm-on"> Avvisa con suono e riquadro quando un operatore va in allarme rosso</label>
+    <div class="label muted">Il suono vale solo per questo dispositivo e la spunta ha effetto subito, senza «Salva».</div>
     <div id="settings-error" role="alert"></div>
     <div class="actions"><button type="button" class="label" id="settings-cancel">Annulla</button><button type="submit" class="label">Salva</button></div>
   </form>
@@ -191,6 +193,7 @@
     </div>
     <div class="map-bottom">
       <div id="map-silent" role="alert" hidden></div>
+      <div id="silence-alarm-note" class="label" hidden>Suono degli operatori bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div id="map-info" hidden></div>
       <div id="map-legend" class="label" hidden></div>
       <div id="map-note" class="label"></div>
@@ -436,6 +439,13 @@ const alarm = RadioAlarm($("alarm"), el, [
       const [name, when, ...rest] = LoRaMap.quakeLines(q);
       return { keys: ["q" + q.id], name, text: "a circa " + q.km + " km dalla tua stazione", age: [when, ...rest.filter(t => !t.startsWith("«"))].join(" · "),
         fresh: s.now - q.received <= 3600, show: () => LoRaMap.showQuake(q) };
+    }) },
+  { storage: "silenceAlarm", title: "⚠ Allarme: operatori che non si sentono", check: $("silence-alarm-on"), note: $("silence-alarm-note"),
+    items: s => !s.event ? [] : s.event.members.filter(c => s.event.levels[c] === "alarm").map(c => {
+      const last = Math.max(s.event.contacts[c] || 0, s.event.online[c] || 0);
+      const place = s.nodes.filter(n => n.operator && !n.double && n.lat !== null && n.node_id.toUpperCase().split("-")[0] === c).sort((a, b) => b.last_seen - a.last_seen)[0];
+      return { keys: [s.event.id + ":" + c], name: c, text: last ? "ultimo contatto " + LoRaMap.age(s.now - last) : "mai sentito",
+        age: place ? "ultima posizione: " + place.node_id : "posizione sconosciuta", fresh: true, show: () => { if (place) LoRaMap.show(place); } };
     }) },
   { storage: "weatherAlarm", title: "⚠ Meteo: situazione grave", check: $("alarm-on"), note: $("alarm-note"),
     items: s => s.weather.filter(w => !w.internet && w.lat !== null && w.alert.red.length).map(w => ({
