@@ -20,6 +20,7 @@ class Node:
     comment: Optional[str] = None
     located: Optional[float] = None  # quando è arrivata la posizione: può essere più vecchia di last_seen
     own: bool = False  # è la scheda collegata stessa, non una stazione ascoltata
+    internet: bool = False  # non arriva via radio
 
 
 @dataclass
@@ -36,6 +37,7 @@ class Message:
     radio_id: Optional[str] = None  # codice del messaggio sulla scheda (prima il nostro ref), per abbinare le conferme
     status: Optional[str] = None  # uno di DELIVERY; None = la scheda non ha detto nulla
     status_by: Optional[str] = None  # nominativo di chi ha confermato, ripetuto o conservato
+    internet: Optional[bool] = None  # non arriva via radio; None negli archivi più vecchi
 
 
 @dataclass
@@ -54,6 +56,7 @@ class Weather:
     gust: Optional[float] = None  # km/h
     pressure: Optional[float] = None  # hPa, al livello del mare
     pressure_local: Optional[float] = None  # hPa, alla quota della stazione
+    internet: bool = False  # non arriva via radio: resta solo in memoria
 
 
 # Stati di un messaggio inviato, in ordine: uno stato non torna mai indietro.

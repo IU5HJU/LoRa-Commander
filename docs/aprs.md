@@ -42,9 +42,9 @@ e `"server"` fra le opzioni.
 **Dove si vede.**
 
 - Stazioni, meteo e terremoti da Internet compaiono **solo con la mappa Internet**: punti viola, con il nome da vicino.
-- **Gli operatori dell'evento aperto fanno eccezione:** la loro posizione APRS si vede su ogni mappa, con scritto «Internet», ed entra
-  nel registro con la provenienza. Il pannello Evento tiene distinto «sentito via radio» da «da Internet»; l'avviso di silenzio
-  scatta quando non arriva più nulla da nessuna delle due. Se lo stesso apparato arriva da entrambe si vede un punto solo.
+- **Gli operatori dell'evento aperto:** anche la loro posizione APRS si vede **solo sulla mappa Internet**. Entra però nel registro,
+  e nel pannello Evento il contatto vale contro l'avviso di silenzio, con scritto «Internet». Sulle mappe Zona e Quadrati un
+  avviso elenca chi ha una posizione più recente da Internet.
 - Non fanno suonare gli avvisi.
 - I messaggi APRS stanno con gli altri, con scritto «APRS da Internet».
 - Le altre stazioni si tengono tre ore, solo in memoria, per non consumare la SD. I messaggi vanno in archivio.

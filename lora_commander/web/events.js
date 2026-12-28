@@ -20,13 +20,13 @@ window.EventPanel = function ($, el, changed) {
   // Un operatore per riga: ultimo contatto, posizione in mappa, tasto per toglierlo.
   function member(call, s) {
     const heard = event.contacts[call], online = event.online[call], level = event.levels[call];
-    const place = s.nodes.filter(n => n.operator && !n.double && n.lat !== null && n.node_id.toUpperCase().split("-")[0] === call).sort((a, b) => b.last_seen - a.last_seen)[0];
-    const show = button("", () => { if (place) LoRaMap.show(place); }, "member " + level);
+    const { place, shown } = LoRaMap.operator(s, call);
+    const show = button("", () => { if (shown) LoRaMap.show(shown); }, "member " + level);
     show.append(el("strong", "", (level === "warn" || level === "alarm" ? "⚠ " : "") + call),
       el("span", "label", (level === "wait" ? "in attesa del primo contatto" : heard ? "sentito via radio " + LoRaMap.age(s.now - heard) : "mai sentito via radio") +
         (online ? " · da Internet " + LoRaMap.age(s.now - online) : "") +
         (!place ? " · posizione sconosciuta" : place.located ? " · posizione di " + LoRaMap.age(s.now - place.located) + " (" + place.node_id + (place.internet ? ", Internet" : "") + ")" : "")));
-    if (place) show.title = "Mostra in mappa";
+    if (place) show.title = shown ? "Mostra in mappa" : "Posizione da Internet: si vede solo sulla mappa Internet";
     const drop = button("✕", () => { if (confirm("Togliere " + call + " dall'evento?")) send("remove", { calls: call }); });
     drop.setAttribute("aria-label", "Togli " + call);
     return el("div", "member-row", show, drop, ...devices(call, s));

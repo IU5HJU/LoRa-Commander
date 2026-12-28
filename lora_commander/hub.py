@@ -38,6 +38,9 @@ class Board:
         self.last_contact: Optional[float] = None
         self.sending = threading.Lock()  # la conferma può arrivare prima che il messaggio sia nell'archivio
 
+    def network(self, internet: bool) -> str:
+        return self.driver.network + (" (Internet)" if internet and not self.driver.internet else "")
+
     # Sink usato dal driver
     def online(self) -> None:
         self.status, self.error = "online", ""
@@ -45,7 +48,8 @@ class Board:
 
     def node(self, node: Node) -> None:
         with self.hub.lock:
-            key = (node.board_id, node.node_id)
+            node.internet = node.internet or self.driver.internet
+            key = (node.board_id, node.node_id, node.internet)
             previous = self.hub.nodes.get(key)
             node.located = node.last_seen if node.lat is not None else None
             if previous:  # un messaggio non porta la posizione: si tiene quella già nota
@@ -56,9 +60,9 @@ class Board:
             event = self.hub.event
             operator = event and event.follows(node.node_id)
             # Da Internet contano solo gli operatori dell'evento: le altre stazioni non vanno in archivio.
-            if node.lat is None or (self.driver.internet and not operator):
+            if node.lat is None or (node.internet and not operator):
                 return
-            if not self.driver.internet:
+            if not node.internet:
                 self.hub.located[node.node_id.upper()] = (node.lat, node.lon)
             saved = self.hub.saved.get(key)
             if saved and saved[:2] == (node.lat, node.lon) and node.last_seen - saved[2] < SAVE_SECONDS:
@@ -70,25 +74,28 @@ class Board:
 
     def message(self, message: Message) -> None:
         message.ts = message.ts or time.time()
+        message.internet = bool(message.internet or self.driver.internet)
+        network = self.network(message.internet)
         self.hub.store.add(message)
         if message.direction == "rx":
             reading = from_text(message.board_id, message.sender, message.text, message.ts)
             if reading:
+                reading.internet = message.internet
                 self.weather(reading)
-            quake = quakes.from_text(self.driver.network, message.sender, message.text, message.ts, self.hub.zone)
+            quake = quakes.from_text(network, message.sender, message.text, message.ts, self.hub.zone)
             if quake:
-                self.quake(quake)
-            for notice in volcanoes.from_text(self.driver.network, message.sender, message.text, message.ts, self.hub.zone):
-                self.volcano(notice)
+                self.quake(quake, message.internet)
+            for notice in volcanoes.from_text(network, message.sender, message.text, message.ts, self.hub.zone):
+                self.volcano(notice, message.internet)
 
-    def quake(self, quake: quakes.Quake) -> None:
-        self._natural(quakes, self.hub.quakes, quake, self.hub.store.save_quake)
+    def quake(self, quake: quakes.Quake, internet: bool = False) -> None:
+        self._natural(quakes, self.hub.quakes, quake, self.hub.store.save_quake, internet)
 
-    def volcano(self, notice: volcanoes.Notice) -> None:
-        self._natural(volcanoes, self.hub.volcanoes, notice, self.hub.store.save_volcano)
+    def volcano(self, notice: volcanoes.Notice, internet: bool = False) -> None:
+        self._natural(volcanoes, self.hub.volcanoes, notice, self.hub.store.save_volcano, internet)
 
-    def _natural(self, kind, items: list, item, save) -> None:
-        if self.driver.internet:
+    def _natural(self, kind, items: list, item, save, internet: bool) -> None:
+        if internet or self.driver.internet:
             for origin in item.origins:
                 origin["internet"] = True
         with self.hub.lock:
@@ -104,10 +111,11 @@ class Board:
         self.hub.clock.network_time(ts)
 
     def weather(self, reading: Weather) -> None:
-        key = (reading.board_id, reading.station, reading.source, reading.place)
+        reading.internet = reading.internet or self.driver.internet
+        key = (reading.board_id, reading.station, reading.source, reading.place, reading.internet)
         with self.hub.lock:
             self.hub.weather[key] = reading
-        if self.driver.internet:
+        if reading.internet:
             return
         self.hub.store.add_weather(reading)
         if reading.ts - self.hub.cleaned > 86400:
@@ -144,9 +152,9 @@ class Hub:
                  positions: Optional[dict] = None, zone: str = "Europe/Rome"):
         self.store = store
         self.lock = threading.Lock()
-        self.nodes: Dict[Tuple[str, str], Node] = {}
+        self.nodes: Dict[Tuple[str, str, bool], Node] = {}
         self.boards: Dict[str, Board] = {}
-        self.saved: Dict[Tuple[str, str], tuple] = {}
+        self.saved: Dict[Tuple[str, str, bool], tuple] = {}
         self.weather: Dict[tuple, Weather] = {}
         self.cleaned = 0.0
         self.located: Dict[str, tuple] = {}  # ultima posizione di ogni nominativo, da qualunque scheda
@@ -177,15 +185,16 @@ class Hub:
             if cfg.get("network"):  # per esempio "LoRa APRS" per una scheda collegata con lo stesso driver
                 driver.network = str(cfg["network"])
             self.boards[board_id] = Board(self, board_id, str(cfg.get("name", board_id)), driver)
+        store.mark_internet([b.id for b in self.boards.values() if b.driver.internet])
         now = time.time()
         for node in sorted(store.stations_since(now - POSITION_KEEP), key=lambda n: n.last_seen):
-            if node.board_id not in self.boards or not self.boards[node.board_id].driver.internet:
+            if not node.internet:
                 self.located[node.node_id.upper()] = (node.lat, node.lon)
             if node.board_id in self.boards and now - node.last_seen < STATION_AGE:
-                self.nodes[node.board_id, node.node_id] = node
+                self.nodes[node.board_id, node.node_id, node.internet] = node
         for w in store.weather_since(now - WEATHER_AGE):
             if w.board_id in self.boards:
-                self.weather[w.board_id, w.station, w.source, w.place] = w
+                self.weather[w.board_id, w.station, w.source, w.place, False] = w
 
     def start(self) -> None:
         for board in self.boards.values():
@@ -269,7 +278,7 @@ class Hub:
 
     def keep_position(self, event: Event, node: Node) -> None:
         self.store.event_position(event.id, node.node_id, node.located or node.last_seen, node.lat, node.lon,
-                                  self.boards[node.board_id].driver.network)
+                                  self.boards[node.board_id].network(node.internet))
 
     def report(self, event_id: int) -> Optional[Tuple[str, bytes]]:
         with self.lock:
@@ -285,15 +294,14 @@ class Hub:
         with self.lock:
             event = replace(self.event) if self.event else None  # una copia: un'altra postazione può cambiarlo
             past = [{"id": e.id, "name": e.name, "opened": e.opened} for e in self.events if e.closed is not None][:5]
-            online = {b.id for b in self.boards.values() if b.driver.internet}
-            for key in [k for k, n in self.nodes.items() if k[0] in online and now - n.last_seen > INTERNET_AGE
+            for key in [k for k, n in self.nodes.items() if n.internet and now - n.last_seen > INTERNET_AGE
                         and not (event and event.follows(n.node_id))]:
                 del self.nodes[key]
             everyone = sorted((asdict(n) for n in self.nodes.values()), key=lambda n: -n["last_seen"])
-            nodes = [n for n in everyone if n["board_id"] not in online]
-            # gli operatori si vedono su ogni mappa, anche se la posizione arriva da Internet
-            far = [n for n in everyone if n["board_id"] in online and (internet or event and event.follows(n["node_id"]))]
-            weather = sorted((asdict(w) for w in self.weather.values() if now - w.ts < WEATHER_AGE and (internet or w.board_id not in online)),
+            nodes = [n for n in everyone if not n["internet"]]
+            # gli operatori servono sempre, per i contatti: sulle mappe solo radio la pagina non li disegna
+            far = [n for n in everyone if n["internet"] and (internet or event and event.follows(n["node_id"]))]
+            weather = sorted((asdict(w) for w in self.weather.values() if now - w.ts < WEATHER_AGE and (internet or not w.internet)),
                              key=lambda w: -w["ts"])
             self.quakes = [q for q in self.quakes if q.ts > now - quakes.SHOWN]
             shaken, shaken_online = [q for q in self.quakes if q.radio], [q for q in self.quakes if not q.radio]
@@ -306,11 +314,10 @@ class Hub:
         for w in weather:  # il meteo vale solo con una posizione: quella trasmessa o, se manca, quella del config
             call = w["station"].upper()
             w["alert"] = alert(w)
-            w["internet"] = w["board_id"] in online
             place = spots.get(call) if w["internet"] else self.located.get(call) or self.positions.get(call)
             w["approx"] = not place and bool(locator(w["place"]))  # in mancanza d'altro, il locatore scritto nel testo
             w["lat"], w["lon"] = place or (locator(w["place"]) or (None, None))[:2]
-            w["network"] = self.boards[w["board_id"]].driver.network
+            w["network"] = self.boards[w["board_id"]].network(w["internet"])
         boards = [{"id": b.id, "name": b.name, "firmware": b.driver.firmware, "status": b.status,
                    "error": b.error, "last_contact": b.last_contact, "internet": b.driver.internet, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
@@ -323,14 +330,15 @@ class Hub:
                 if event.follows(call):
                     contacts[base(call)] = max(ts, contacts[base(call)] or 0)
             via_net = {}
-            for n in far:
-                if event.follows(n["node_id"]):
-                    via_net[base(n["node_id"])] = max(n["last_seen"], via_net.get(base(n["node_id"]), 0))
+            for call, ts in [*((n["node_id"], n["last_seen"]) for n in far), *found["contacts_net"].items()]:
+                if event.follows(call):
+                    via_net[base(call)] = max(ts, via_net.get(base(call), 0))
             levels = event.levels({c: max(ts or 0, via_net.get(c, 0)) or None for c, ts in contacts.items()}, calls, now,
                                   self.settings["silence_warn"], self.settings["silence_alarm"])
             devices = {}  # apparati sentiti di ogni operatore, fra cui scegliere
-            for call, ts, net in [*((n["node_id"], n["last_seen"], n["board_id"] in online) for n in everyone),
-                                  *((c, ts, False) for c, ts in found["contacts"].items())]:
+            for call, ts, net in [*((n["node_id"], n["last_seen"], n["internet"]) for n in everyone),
+                                  *((c, ts, False) for c, ts in found["contacts"].items()),
+                                  *((c, ts, True) for c, ts in found["contacts_net"].items())]:
                 if base(call) in contacts and "-" in call:
                     known = devices.setdefault(base(call), {})
                     if call.upper() not in known or ts > known[call.upper()]["ts"]:
@@ -344,8 +352,9 @@ class Hub:
         own += [self.positions[c.upper()] for c in calls if c.upper() in self.positions]
         strong = quakes.alarms(shaken, own, now)
         # Lo stesso apparato sentito via radio e da Internet: un solo punto. Vince la radio, salvo un operatore con dati molto più nuovi.
+        # Sulle mappe solo radio quello da Internet non si disegna: niente da nascondere.
         heard_radio = {n["node_id"].upper(): n for n in nodes if n["lat"] is not None}
-        for n in far:
+        for n in far if internet else ():
             twin = heard_radio.get(n["node_id"].upper())
             if twin and n["lat"] is not None:
                 newer = n.get("operator") and not twin["own"] and n["located"] - (twin["located"] or 0) > NEWER
@@ -356,6 +365,6 @@ class Hub:
                 "quake_feed": self.feed.state() if internet else None,
                 "volcanoes": [{**asdict(n), "radio": n.radio} for n in volcanoes.current(notices, self.vona.get() if internet else [])],
                 "volcano_feed": self.vona.state() if internet else None,
-                "now": now, "clock": self.clock.state(), "backup": backup.state(), "boards": boards, "nodes": [{**n, "internet": n["board_id"] in online} for n in nodes + far], "weather": weather,
+                "now": now, "clock": self.clock.state(), "backup": backup.state(), "boards": boards, "nodes": nodes + far, "weather": weather,
                 "settings": self.settings, "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

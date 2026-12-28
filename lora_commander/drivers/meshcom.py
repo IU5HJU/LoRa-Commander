@@ -115,6 +115,7 @@ class MeshComBase(Driver):
         path = str(item["src"]).split(",")  # mittente, poi chi ha ripetuto
         sender = path[0]
         own = origin == "node"
+        internet = origin == "udp"  # con il gateway acceso il nodo passa anche ciò che riceve dal server MeshCom
         if own:
             self.callsign = sender
         seen = item.get("heard_at") or time.time()  # via Bluetooth il nodo dice quando ha ricevuto
@@ -129,7 +130,7 @@ class MeshComBase(Driver):
                 lat = lon = None
             battery = item.get("batt")
             sink.node(Node(self.board_id, sender, name=sender, last_seen=seen, lat=lat, lon=lon,
-                           rssi=rssi, snr=snr, battery=int(battery) if battery else None, own=own))
+                           rssi=rssi, snr=snr, battery=int(battery) if battery else None, own=own, internet=internet))
             return
 
         text = str(item["msg"])
@@ -142,7 +143,7 @@ class MeshComBase(Driver):
         if own and self._is_echo(recipient, text):
             return
         if not own and sender != self.callsign:
-            sink.node(Node(self.board_id, sender, name=sender, last_seen=seen, rssi=rssi, snr=snr))
+            sink.node(Node(self.board_id, sender, name=sender, last_seen=seen, rssi=rssi, snr=snr, internet=internet))
         if text.startswith("{CET}") and not item.get("heard_at"):  # si chiama CET ma è l'ora UTC
             try:
                 sink.network_time(datetime.strptime(text[5:24], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp())
@@ -152,7 +153,7 @@ class MeshComBase(Driver):
             return
         radio_id = str(item["msg_id"]).upper() if own and item.get("msg_id") else None
         sink.message(Message(self.board_id, "tx" if own else "rx", sender, text, recipient=recipient,
-                             ts=seen, rssi=rssi, snr=snr, radio_id=radio_id))
+                             ts=seen, rssi=rssi, snr=snr, radio_id=radio_id, internet=internet))
 
     def _is_echo(self, recipient: Optional[str], text: str) -> bool:
         with self._lock:

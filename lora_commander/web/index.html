@@ -54,12 +54,14 @@
   .overlay button { min-height:40px; min-width:40px; padding:0 14px; background:transparent; color:var(--on-surface); }
   .overlay button[aria-pressed="true"] { background:var(--primary-container); color:var(--on-primary-container); }
   .modes { top:12px; left:12px; }
+  .modes button { display:grid; align-content:center; justify-items:center; line-height:16px; }
+  .modes small { font-size:11px; line-height:13px; font-weight:400; }
   .zoom { right:12px; bottom:24px; flex-direction:column; }
   .weather { top:68px; left:12px; }
   .weather select { min-height:40px; border:0; border-radius:20px; max-width:180px; }
   [hidden] { display:none !important; }
   .map-bottom { position:absolute; left:12px; bottom:24px; max-width:calc(100% - 96px); display:grid; gap:8px; justify-items:start; pointer-events:none; }
-  #map-legend, #map-info, #silence-alarm-note { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
+  #map-legend, #map-info, #map-online, #silence-alarm-note { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
   #map-legend > div:last-child { display:flex; flex-wrap:wrap; gap:2px 10px; margin-top:4px; }
   #alarm { position:fixed; top:64px; left:50%; transform:translateX(-50%); z-index:4; width:min(560px, calc(100% - 24px)); max-height:60vh; overflow:auto; background:#b3261e; color:#fff; border:2px solid #fff; border-radius:12px; padding:12px 16px; box-shadow:0 4px 16px #0008; display:grid; gap:8px; }
   #alarm .row { display:grid; justify-items:start; text-align:left; width:100%; height:auto; min-height:44px; padding:6px 10px; border-radius:8px; background:#0003; color:#fff; font:inherit; }
@@ -176,9 +178,9 @@
   <div class="map-panel">
     <canvas id="map" aria-label="Mappa delle stazioni"></canvas>
     <div class="overlay modes" role="group" aria-label="Sfondo della mappa">
-      <button type="button" class="label" data-mode="auto">Zona</button>
-      <button type="button" class="label" data-mode="osm">Internet</button>
-      <button type="button" class="label" data-mode="grid">Quadrati</button>
+      <button type="button" class="label" data-mode="auto" title="Solo dati ricevuti via radio">Zona<small>solo radio</small></button>
+      <button type="button" class="label" data-mode="osm" title="Dati via radio e da Internet">Internet<small>radio e rete</small></button>
+      <button type="button" class="label" data-mode="grid" title="Solo dati ricevuti via radio">Quadrati<small>solo radio</small></button>
     </div>
     <div class="overlay zoom">
       <button type="button" id="zoom-in" aria-label="Ingrandisci">+</button>
@@ -193,6 +195,7 @@
     </div>
     <div class="map-bottom">
       <div id="map-silent" role="alert" hidden></div>
+      <div id="map-online" class="label" hidden></div>
       <div id="silence-alarm-note" class="label" hidden>Suono degli operatori bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div id="map-info" hidden></div>
       <div id="map-legend" class="label" hidden></div>
@@ -291,6 +294,7 @@ function el(tag, cls, ...children) {
 }
 const clock = ts => new Date(ts * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
 const ago = s => s < 60 ? "pochi secondi fa" : s < 3600 ? Math.floor(s / 60) + " min fa" : Math.floor(s / 3600) + " h fa";
+const from = (names, x) => { const name = names[x.board_id] || x.board_id; return x.internet && !name.includes("Internet") ? name + " (Internet)" : name; };
 const signal = x => x.rssi === null ? [] : ["RSSI " + x.rssi + " dBm", "SNR " + x.snr + " dB"];
 // Un messaggio diretto aspetta la conferma del destinatario; a un gruppo o a tutti non risponde nessuno.
 function delivery(m) {
@@ -331,7 +335,7 @@ function showMessages(list, names, hidden) {
     const box = el("div", "msg " + m.direction,
       el("div", "who label", m.sender + (m.recipient ? " → " + m.recipient : "")),
       el("div", "text", m.text),
-      el("div", "meta label", [clock(m.ts), names[m.board_id] || m.board_id, ...signal(m)].join(" · ")), ...delivery(m), ...events.ask(m));
+      el("div", "meta label", [clock(m.ts), from(names, m), ...signal(m)].join(" · ")), ...delivery(m), ...events.ask(m));
     if (m.direction === "rx") {
       box.title = "Tocca per rispondere a " + m.sender;
       box.onclick = () => {
@@ -387,7 +391,7 @@ function show(s) {
     const row = el("div", n.lat === null ? "" : "located", avatar,
       el("div", "body",
         el("div", "title", name),
-        el("div", "muted", (names[n.board_id] || n.board_id) + " · " + ago(s.now - n.last_seen)),
+        el("div", "muted", from(names, n) + " · " + ago(s.now - n.last_seen)),
         el("div", "label muted", details.join(" · ")),
         el("div", "muted", n.comment || "")));
     if (n.lat !== null) row.onclick = () => LoRaMap.show(n);
@@ -395,6 +399,10 @@ function show(s) {
   });
   if (online.length > 20) nodes.push(el("div", "label muted", el("div", "body", "Altre " + (online.length - 20) + " stazioni da Internet sono solo sulla mappa.")));
   LoRaMap.update(s, inEvent);
+  // Sulle mappe solo radio nessun operatore sparisce in silenzio: si dice chi ha una posizione più recente da Internet.
+  const away = !s.event || LoRaMap.internet ? [] : s.event.members.filter(c => { const o = LoRaMap.operator(s, c); return o.place && o.place !== o.shown; });
+  $("map-online").hidden = !away.length;
+  $("map-online").textContent = "Posizione più recente solo sulla mappa Internet: " + away.join(", ");
   showClock(s);
   filters.update(s);
   alarm.update(s);
@@ -443,9 +451,9 @@ const alarm = RadioAlarm($("alarm"), el, [
   { storage: "silenceAlarm", title: "⚠ Allarme: operatori che non si sentono", check: $("silence-alarm-on"), note: $("silence-alarm-note"),
     items: s => !s.event ? [] : s.event.members.filter(c => s.event.levels[c] === "alarm").map(c => {
       const last = Math.max(s.event.contacts[c] || 0, s.event.online[c] || 0);
-      const place = s.nodes.filter(n => n.operator && !n.double && n.lat !== null && n.node_id.toUpperCase().split("-")[0] === c).sort((a, b) => b.last_seen - a.last_seen)[0];
+      const { place, shown } = LoRaMap.operator(s, c);
       return { keys: [s.event.id + ":" + c], name: c, text: last ? "ultimo contatto " + LoRaMap.age(s.now - last) : "mai sentito",
-        age: place ? "ultima posizione: " + place.node_id : "posizione sconosciuta", fresh: true, show: () => { if (place) LoRaMap.show(place); } };
+        age: place ? "ultima posizione: " + place.node_id + (place.internet ? " (Internet)" : "") : "posizione sconosciuta", fresh: true, show: () => { if (shown) LoRaMap.show(shown); } };
     }) },
   { storage: "weatherAlarm", title: "⚠ Meteo: situazione grave", check: $("alarm-on"), note: $("alarm-note"),
     items: s => s.weather.filter(w => !w.internet && w.lat !== null && w.alert.red.length).map(w => ({

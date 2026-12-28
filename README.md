@@ -142,8 +142,11 @@ Con Dire Wolf, Hamlib e una scheda audio (SCU-17 o simile) le posizioni APRS ric
 ## La mappa
 
 La mappa resta sempre visibile: di fianco su schermo largo, in alto sul telefono. Lo sfondo **Zona** usa il
-file della mappa che sta sul Pi e non richiede Internet; senza file, o fuori zona, prende le tessere di OpenStreetMap se
-c'è rete, altrimenti disegna i quadrati dei locatori. Come preparare il file: [docs/mappa.md](docs/mappa.md).
+file della mappa che sta sul Pi e non richiede Internet; senza file, o fuori zona, disegna i quadrati dei locatori.
+**Zona e Quadrati mostrano solo ciò che arriva via radio**, ed è scritto sui pulsanti: lo sfondo di OpenStreetMap e i dati della
+rete, anche quelli degli operatori dell'evento, stanno solo sulla mappa **Internet**. Se la posizione più recente di un operatore è
+quella da Internet, un avviso sulla mappa lo dice. Con il gateway del nodo MeshCom acceso, anche ciò che il nodo riceve dal server
+MeshCom è segnato «(Internet)» (con il nodo collegato via Bluetooth non si può distinguere). Come preparare il file: [docs/mappa.md](docs/mappa.md).
 
 ## Il meteo
 

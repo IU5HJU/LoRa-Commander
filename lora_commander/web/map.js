@@ -57,7 +57,7 @@
   const quakeKey = q => q.radio && q.id !== null ? "r" + q.id : q.ts + "/" + q.mag + "/" + q.lat;
   // Da Internet, su ogni mappa, solo gli operatori dell'evento.
   // Conta il pulsante scelto, non lo sfondo: fuori dalla zona caricata anche "Zona" usa uno sfondo da Internet, ma i dati restano quelli via radio.
-  const here = item => !item.internet || item.operator || mode === "osm";
+  const here = item => !item.internet || mode === "osm";  // Zona e Quadrati: solo ciò che arriva via radio, senza eccezioni
   const quakesHere = () => quakes.filter(q => q.radio || mode === "osm");
   const quakeColor = q => q.drill ? "#6b7280" : now - q.ts < 3600 ? "#c4001a" : now - q.ts < 86400 ? "#d95f00" : "#8a6d00";
   const quakeName = q => (q.drill ? "ESERCITAZIONE · " : "") + "M " + num(q.mag, 1);
@@ -187,9 +187,7 @@
     if (pack && view.zoom >= pack.minzoom && (!b || (view.lon >= b[0] && view.lon <= b[2] && view.lat >= b[1] && view.lat <= b[3])))
       return { kind: "zone", note: "" };
     const why = pack ? "Fuori dalla zona caricata" : "Nessuna mappa di zona";
-    const dead = failed >= 3 && !ok;
-    if (navigator.onLine && !dead) return { kind: "osm", note: why + ": sfondo da Internet" };
-    return { kind: "grid", note: why + ": " + (dead ? "senza Internet, quadrati" : "quadrati") };
+    return { kind: "grid", note: why + ": quadrati" };  // mai lo sfondo da Internet: per quello c'è la sua mappa
   }
 
   function tile(kind, z, x, y) {
@@ -424,6 +422,13 @@
   window.LoRaMap = {
     colors: COLORS, quakeLines, quakesHere,
     get internet() { return mode === "osm"; },
+    // Posizione più recente di un operatore (a parità quella via radio) e quella che si può mostrare su questa mappa.
+    operator(s, call) {
+      const own = s.nodes.filter(n => n.operator && !n.double && n.lat !== null && n.node_id.toUpperCase().split("-")[0] === call);
+      const order = n => n.located - (n.internet ? 300 : 0);
+      own.sort((a, b) => order(b) - order(a));
+      return { place: own[0], shown: own.find(here) };
+    },
     showQuake(q) { chosenQuake = quakeKey(q); chosenVolcano = selected = null; quakesOn = true; quakeButton.setAttribute("aria-pressed", "true"); view = { lat: q.lat, lon: q.lon, zoom: Math.max(Math.min(view.zoom, 11), 9) }; moved = true; redraw(); },
     volcanoLines, volcanoesHere,
     showVolcano(v) { chosenVolcano = volcanoKey(v); chosenQuake = selected = null; volcanoesOn = true; volcanoButton.setAttribute("aria-pressed", "true"); view = { lat: v.lat, lon: v.lon, zoom: 9 }; moved = true; redraw(); },

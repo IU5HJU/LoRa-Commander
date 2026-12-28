@@ -99,11 +99,12 @@ class InternetTest(unittest.TestCase):
         self.net("N1OP-9>APRS,TCPIP*:!4346.00N/01056.00E-")
 
         def shown():
-            return [(n["node_id"], n["internet"]) for n in self.hub.snapshot()["nodes"] if not n.get("double")]
+            return [(n["node_id"], n["internet"]) for n in self.hub.snapshot(internet=True)["nodes"] if not n.get("double")]
         self.assertEqual(shown(), [("N1OP-9", False)])  # insieme: vale la radio
-        radio, net = self.hub.nodes["radio", "N1OP-9"], self.hub.nodes["net", "N1OP-9"]
+        radio, net = self.hub.nodes["radio", "N1OP-9", False], self.hub.nodes["net", "N1OP-9", True]
         radio.last_seen = radio.located = time.time() - 3600
         self.assertEqual(shown(), [("N1OP-9", True)])  # la radio tace: vale Internet, e non è in silenzio
+        self.assertFalse([n for n in self.hub.snapshot()["nodes"] if n.get("double")])  # sulle altre mappe resta il punto via radio
         self.assertEqual(self.hub.snapshot()["event"]["levels"], {"N1OP": "ok"})
         net.last_seen = net.located = time.time() - 2400
         self.assertEqual(self.hub.snapshot()["event"]["levels"], {"N1OP": "warn"})

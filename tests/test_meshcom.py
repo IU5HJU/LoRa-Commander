@@ -48,6 +48,32 @@ class MeshComTest(unittest.TestCase):
         self.assertEqual((node["lat"], node["lon"], node["battery"], node["rssi"]), (43.7, 10.9, 80, -90))
         self.assertEqual(self.hub.boards["m"].status, "online")
 
+    def test_gateway_data_is_from_the_internet(self):
+        place = dict(type="pos", msg="", lat=43.7, lat_dir="N", long=10.9, long_dir="E", batt=0, rssi=0, snr=0)
+        self.hub.change_event("open", name="X", calls="N1OP N2OP")
+        self.from_node(src_type="udp", src="N1OP-1", **place)  # dal server MeshCom, con il gateway acceso
+        self.from_node(src_type="udp", src="N9XX-1", **place)
+        self.from_node(src_type="lora", src="N2OP-1", **place)
+        self.from_node(src_type="udp", src="N2OP-1", **place)
+        self.from_node(src_type="udp", type="msg", src="N1OP-1", dst="*", msg="METEO Prova - Temp: 7C Umid: 91%")
+        wait_for(self.texts)
+
+        def nodes(hub, **options):
+            return sorted((n["node_id"], n["internet"]) for n in hub.snapshot(**options)["nodes"])
+        both = [("N1OP-1", True), ("N2OP-1", False), ("N2OP-1", True)]
+        self.assertEqual(nodes(self.hub, internet=True), [*both, ("N9XX-1", True)])
+        s = self.hub.snapshot()
+        self.assertEqual(nodes(self.hub), both)  # gli operatori servono al pannello, gli altri no
+        self.assertEqual((s["weather"], s["event"]["contacts"]["N1OP"], s["event"]["levels"]["N1OP"], s["messages"][0]["internet"]), ([], None, "ok", 1))
+        self.assertTrue(s["event"]["online"]["N1OP"])
+        [w] = self.hub.snapshot(internet=True)["weather"]
+        self.assertEqual((w["internet"], w["network"]), (True, "MeshCom (Internet)"))
+        self.assertEqual({(p["station"], p["network"]) for p in self.hub.store.event_positions(self.hub.event.id)} - {("N2OP-1", "MeshCom (Internet)")},
+                         {("N1OP-1", "MeshCom (Internet)"), ("N2OP-1", "MeshCom")})
+        again = Hub([{"id": "m", "driver": "meshcom", "options": {"host": "127.0.0.1"}}], self.hub.store)
+        self.assertEqual(nodes(again), both)  # la provenienza resta anche dopo un riavvio
+        self.assertEqual(set(again.located), {"N2OP-1"})
+
     def test_own_position_is_marked(self):
         self.from_node(src_type="node", type="pos", src="N0CALL-7", msg="", lat=43.7, lat_dir="N", long=10.9,
                        long_dir="W", batt=0, rssi=0, snr=0)

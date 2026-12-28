@@ -14,11 +14,12 @@ from .model import DELIVERY, Message, Node, Weather
 from .quakes import Quake
 from .volcanoes import Notice
 
-FIELDS = ("board_id", "direction", "sender", "recipient", "text", "ts", "rssi", "snr", "radio_id", "status", "status_by")
-WEATHER_FIELDS = tuple(f.name for f in fields(Weather))
+FIELDS = ("board_id", "direction", "sender", "recipient", "text", "ts", "rssi", "snr", "radio_id", "status", "status_by", "internet")
+WEATHER_FIELDS = tuple(f.name for f in fields(Weather) if f.name != "internet")
 STATION_FIELDS = ("board_id", "node_id", "name", "last_seen", "lat", "lon", "battery", "own")
 STATUS_AGE = 2 * 86400  # i codici delle schede si ripetono: una conferma non riguarda messaggi più vecchi
 
+NET = " (Internet)"  # si aggiunge alla scheda delle stazioni che non arrivano via radio
 SEARCHED = 5000  # i filtri guardano solo i messaggi più recenti, per restare veloci
 
 
@@ -52,6 +53,8 @@ class Store:
             for column in ("radio_id", "status", "status_by"):  # archivi creati prima delle conferme
                 if column not in present:
                     self._db.execute(f"ALTER TABLE messages ADD COLUMN {column} TEXT")
+            if "internet" not in present:
+                self._db.execute("ALTER TABLE messages ADD COLUMN internet INTEGER")
             if "network" not in {row["name"] for row in self._db.execute("PRAGMA table_info(event_positions)")}:
                 self._db.execute("ALTER TABLE event_positions ADD COLUMN network TEXT")  # manca nei registri più vecchi
             if "devices" not in {row["name"] for row in self._db.execute("PRAGMA table_info(events)")}:
@@ -102,14 +105,15 @@ class Store:
                                       (since, *args)).fetchone()[0]
             groups = self._db.execute(f"SELECT recipient FROM {recent} WHERE {TO_GROUP} GROUP BY recipient"
                                       " ORDER BY count(*) DESC LIMIT 30").fetchall()
-            contacts = dict(self._db.execute(f"SELECT upper(sender) AS device, max(ts) FROM {recent} WHERE {SENDER} IN"
+            contacts = dict(self._db.execute(f"SELECT upper(sender) || iif(internet, ' net', '') AS device, max(ts) FROM {recent} WHERE {SENDER} IN"
                                              f" {places(event.members)} GROUP BY device", event.members)) if event else {}
             senders = self._db.execute(f"SELECT DISTINCT sender FROM {recent} WHERE {ask}", ask_args).fetchall()
         messages = [dict(r) for r in reversed(rows)]
         for m in messages:
             m["ask"] = bool(m["ask"])
         return {"messages": messages, "hidden": hidden, "pending": len({base_call(r[0]) for r in senders}),
-                "contacts": contacts,
+                "contacts": {c: ts for c, ts in contacts.items() if " " not in c},
+                "contacts_net": {c.split()[0]: ts for c, ts in contacts.items() if " " in c},
                 "groups": [r[0] for r in groups]}
 
     # Terremoti e avvisi sui vulcani: stesso trattamento, una tabella ciascuno con i dati in JSON.
@@ -216,6 +220,8 @@ class Store:
 
     def save_station(self, node: Node) -> None:
         data = asdict(node)
+        if node.internet:  # la stessa stazione può arrivare dalla stessa scheda anche via radio: sono due righe
+            data["board_id"] += NET
         with self._lock, self._db:
             self._db.execute(f"INSERT OR REPLACE INTO stations ({', '.join(STATION_FIELDS)}) VALUES"
                              f" ({', '.join('?' * len(STATION_FIELDS))})", [data[f] for f in STATION_FIELDS])
@@ -223,7 +229,15 @@ class Store:
     def stations_since(self, ts: float) -> List[Node]:
         with self._lock:
             rows = self._db.execute("SELECT * FROM stations WHERE last_seen >= ?", (ts,)).fetchall()
-        return [Node(**{**dict(r), "own": bool(r["own"]), "located": r["last_seen"]}) for r in rows]
+        return [Node(**{**dict(r), "board_id": r["board_id"].removesuffix(NET), "internet": r["board_id"].endswith(NET),
+                        "own": bool(r["own"]), "located": r["last_seen"]}) for r in rows]
+
+    def mark_internet(self, board_ids: Iterable[str]) -> None:
+        """Dati scritti prima che si annotasse la provenienza: per queste schede vengono tutti da Internet."""
+        with self._lock, self._db:
+            for board_id in board_ids:
+                self._db.execute("UPDATE messages SET internet = 1 WHERE board_id = ? AND internet IS NULL", (board_id,))
+                self._db.execute("UPDATE OR REPLACE stations SET board_id = ? WHERE board_id = ?", (board_id + NET, board_id))
 
     def close(self) -> None:
         with self._lock:
