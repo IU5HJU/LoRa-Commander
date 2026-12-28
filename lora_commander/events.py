@@ -12,7 +12,6 @@ CALL = re.compile(r"(?=[A-Z0-9]*[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{3,10}")
 DEVICE = re.compile(CALL.pattern + r"-[A-Z0-9]{1,2}")
 BEFORE = 86400  # spesso l'evento si apre a cose iniziate: si vedono anche i messaggi del giorno prima
 MAX_CALLS = 200
-SILENT = 1800  # un operatore che non si sente da più tempo va cercato
 SENDER = "substr(upper(sender) || '-', 1, instr(upper(sender) || '-', '-') - 1)"
 RECIPIENT = SENDER.replace("sender", "recipient")
 
@@ -57,6 +56,7 @@ class Event:
     closed: Optional[float] = None
     id: Optional[int] = None
     devices: Dict[str, List[str]] = field(default_factory=dict)  # apparati scelti; chi manca si segue con tutti
+    added: Dict[str, float] = field(default_factory=dict)  # si ricava dalle operazioni registrate
 
     @classmethod
     def create(cls, name: str, calls: str) -> "Event":
@@ -81,6 +81,7 @@ class Event:
         if len(members) + len(blocked) > MAX_CALLS:
             raise ValueError(f"troppi nominativi (massimo {MAX_CALLS})")
         self.members, self.blocked = members, blocked
+        self.start(action, calls, time.time())
         self.devices = {c: d for c, d in {**self.devices, **calls}.items() if d and c in members}
 
     def follows(self, device: Optional[str]) -> bool:
@@ -88,12 +89,28 @@ class Event:
         call = base(device)
         return call in self.members and (call not in self.devices or (device or "").strip().upper() in self.devices[call])
 
-    def silent(self, contacts: dict, own: Iterable[str], now: float) -> List[str]:
-        """Operatori che non si sentono da troppo tempo; chi non si è mai sentito conta dall'apertura."""
+    def start(self, action: str, calls: Dict[str, List[str]], ts: float) -> None:
+        """Da quando si aspetta il primo contatto: chi entra ora, o cambia apparato, non è già in ritardo."""
+        for call in list(self.added) if action == "reopen" else calls:
+            if action in ("remove", "block"):
+                self.added.pop(call, None)
+            elif action in ("device", "reopen") or calls[call]:
+                self.added[call] = ts
+            elif action in ("open", "add"):
+                self.added.setdefault(call, ts)
+
+    def levels(self, contacts: dict, own: Iterable[str], now: float, warn: int, alarm: int) -> Dict[str, str]:
+        """Stato di ogni operatore: "ok", "wait" (mai sentito, ma è presto), "warn" o "alarm" dopo quei minuti di silenzio."""
         own = {c.upper() for c in own if c}
         ours = {base(c) for c in own}  # la nostra stazione non va cercata, un nostro apparato scelto per il campo sì
-        return [c for c in self.members if not (c in ours and set(self.devices.get(c, own)) <= own)
-                and now - (contacts.get(c) or self.opened) > SILENT]
+        out = {}
+        for call in self.members:
+            minutes = (now - (contacts.get(call) or self.added.get(call, self.opened))) / 60
+            if call in ours and set(self.devices.get(call, own)) <= own:
+                out[call] = "ok"
+            else:
+                out[call] = "alarm" if minutes > alarm else "warn" if minutes > warn else "ok" if contacts.get(call) else "wait"
+        return out
 
     def pending(self, own: List[str]) -> Tuple[str, list]:
         """Diretti a noi da chi non è né nell'evento né bloccato: c'è da decidere."""

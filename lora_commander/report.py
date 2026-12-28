@@ -15,7 +15,7 @@ from .quakes import by_radio
 
 BAD = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # caratteri vietati in XML
 ACTIONS = {"open": "Evento aperto", "reopen": "Evento riaperto", "close": "Evento chiuso", "add": "Aggiunti",
-           "block": "Bloccati", "remove": "Tolti", "device": "Apparato seguito",
+           "block": "Bloccati", "remove": "Tolti", "device": "Apparato seguito", "limits": "Minuti di preallarme e allarme",
            "clock": "ATTENZIONE: orologio non sincronizzato, orari da verificare"}
 COLORS = {"green": "verde", "yellow": "giallo", "orange": "arancione", "red": "rosso"}
 KINDS = {"aviation": "codice aviazione (VONA)", "civil": "allerta Protezione Civile", "": "allerta, tipo non indicato"}
@@ -159,4 +159,4 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
     return name, workbook([("Evento", [22, 80], summary), ("Operatori", [14, 18, 20, 10, 20, 20, 14, 12, 12, 24], people),
                            ("Messaggi", [20, 10, 13, 13, 70, 20, 28, 18, 10, 9, 20], log),
                            ("Posizioni", [20, 14, 12, 12, 24, 20], track),
-                           ("Terremoti e vulcani", [20, 11, 20, 30, 11, 14, 34, 12, 12, 26, 44, 70, 26], natural), ("Operazioni", [20, 18, 60], history)])
+                           ("Terremoti e vulcani", [20, 11, 20, 30, 11, 14, 34, 12, 12, 26, 44, 70, 26], natural), ("Operazioni", [20, 32, 60], history)])

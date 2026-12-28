@@ -8,7 +8,7 @@ import time
 from dataclasses import asdict, fields
 from typing import Iterable, List, Optional
 
-from .events import RECIPIENT, SENDER, Event, base as base_call, places
+from .events import RECIPIENT, SENDER, Event, base as base_call, places, read_devices
 from .filters import DIRECT, TO_GROUP, Filter
 from .model import DELIVERY, Message, Node, Weather
 from .quakes import Quake
@@ -45,6 +45,7 @@ class Store:
                              " action TEXT, calls TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS event_positions (event_id INTEGER, station TEXT, ts REAL, lat REAL,"
                              " lon REAL, PRIMARY KEY (event_id, station, ts))")
+            self._db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS quakes (id INTEGER PRIMARY KEY, ts REAL, data TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS volcanoes (id INTEGER PRIMARY KEY, ts REAL, data TEXT)")
             present = {row["name"] for row in self._db.execute("PRAGMA table_info(messages)")}
@@ -180,9 +181,22 @@ class Store:
         """Tutti gli eventi, dal più recente."""
         with self._lock:
             rows = self._db.execute("SELECT * FROM events ORDER BY id DESC").fetchall()
-        return [Event(**{**dict(r), "members": json.loads(r["members"]), "blocked": json.loads(r["blocked"]),
-                         "devices": json.loads(r["devices"] or "{}")})
-                for r in rows]
+            steps = self._db.execute("SELECT * FROM event_steps ORDER BY id").fetchall()
+        events = [Event(**{**dict(r), "members": json.loads(r["members"]), "blocked": json.loads(r["blocked"]),
+                           "devices": json.loads(r["devices"] or "{}")}) for r in rows]
+        by_id = {e.id: e for e in events}
+        for step in steps:
+            if step["event_id"] in by_id and step["action"] in ("open", "add", "remove", "block", "device", "reopen"):
+                by_id[step["event_id"]].start(step["action"], read_devices(step["calls"]), step["ts"])
+        return events
+
+    def settings(self) -> dict:
+        with self._lock:
+            return {r["key"]: json.loads(r["value"]) for r in self._db.execute("SELECT * FROM settings")}
+
+    def save_settings(self, values: dict) -> None:
+        with self._lock, self._db:
+            self._db.executemany("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", [(k, json.dumps(v)) for k, v in values.items()])
 
     def add_weather(self, reading: Weather) -> None:
         data = asdict(reading)

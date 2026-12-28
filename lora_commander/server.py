@@ -51,7 +51,7 @@ class Handler(BaseHTTPRequestHandler):
         tile = TILE.fullmatch(self.path)
         if self.path == "/":
             self._reply(200, "text/html; charset=utf-8", (WEB / "index.html").read_bytes())
-        elif self.path in ("/map.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js"):
+        elif self.path in ("/map.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js"):
             self._reply(200, "text/javascript; charset=utf-8", (WEB / self.path[1:]).read_bytes())
         elif self.path == "/api/map":
             self._json(200, {"pack": self.server.tiles.info if self.server.tiles else None})
@@ -78,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._authorized():
             return
-        if self.path not in ("/api/send", "/api/event"):
+        if self.path not in ("/api/send", "/api/event", "/api/settings"):
             return self._json(404, {"error": "non trovato"})
         # Solo JSON: un modulo di un altro sito non può far trasmettere la scheda.
         if self.headers.get_content_type() != "application/json":
@@ -94,6 +94,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not all(isinstance(v, str) for v in (action, name, calls)) or not isinstance(event_id, (int, type(None))):
                     raise TypeError
                 self.server.hub.change_event(action, event_id, name, calls)
+                return self._json(200, {"ok": True})
+            if self.path == "/api/settings":
+                self.server.hub.change_settings(data)
                 return self._json(200, {"ok": True})
             board, text, to = data["board"], data["text"], data.get("to") or None
             if not isinstance(board, str) or not isinstance(text, str) or not isinstance(to, (str, type(None))):

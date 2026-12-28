@@ -31,7 +31,21 @@
   body { background:var(--surface); color:var(--on-surface); font:400 14px/20px Roboto, system-ui, sans-serif; }
   header { position:sticky; top:0; z-index:3; background:var(--container); padding:0 16px; height:56px; display:flex; align-items:center; }
   .wrap { width:100%; margin:0 auto; }
-  header .wrap { display:flex; align-items:baseline; justify-content:space-between; gap:16px; }
+  header .wrap { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+  header .tools { display:flex; align-items:center; gap:12px; }
+  #settings-open { min-height:40px; min-width:40px; padding:0 12px; background:transparent; color:var(--on-surface); border:1px solid var(--outline-variant); }
+  @media (max-width:560px) { #settings-open span { display:none; } }
+  #settings { margin:auto; width:min(440px, calc(100% - 24px)); border:1px solid var(--outline-variant); border-radius:16px; padding:20px; background:var(--container-low); color:var(--on-surface); }
+  #settings::backdrop { background:#0008; }
+  #settings form { display:grid; grid-template-columns:minmax(0, 1fr); gap:14px; padding:0; border:0; }
+  #settings h2 { margin:0; font-size:20px; }
+  #settings h3 { font-size:16px; font-weight:500; }
+  #settings .setting { display:grid; grid-template-columns:14px minmax(0, 1fr) 100px auto; align-items:center; gap:10px; }
+  #settings .dot { width:14px; height:14px; border-radius:50%; }
+  #settings .setting input { width:100%; min-width:0; }
+  #settings-cancel { background:transparent; color:var(--primary); }
+  #settings .actions { display:flex; justify-content:flex-end; gap:8px; }
+  #settings-error { color:var(--error); }
   h1 { font-size:22px; line-height:28px; font-weight:400; }
   main { display:block; }
   .map-panel { position:sticky; top:56px; z-index:2; height:42vh; min-height:240px; background:var(--container); }
@@ -68,8 +82,13 @@
   .member-row button { min-height:48px; padding:4px 14px; border-radius:8px; background:var(--container-high); color:var(--on-surface); font-weight:400; }
   .member-row .device { grid-column:1 / -1; min-height:40px; min-width:0; }
   .member-row .member { display:grid; justify-items:start; text-align:left; border-left:6px solid #1b7f3b; }
-  .member-row .member.silent { border-left-color:#b3261e; background:var(--error-container); color:var(--on-error-container); }
-  #map-silent { background:#b3261e; color:#fff; border-radius:8px; padding:8px 12px; font-weight:600; box-shadow:0 1px 4px #0005; }
+  .member-row .member.wait { border-left-color:#6b7280; }
+  .member-row .member.warn { border-left-color:#e0a800; background:var(--wait-container); color:var(--on-wait-container); }
+  .member-row .member.alarm { border-left-color:#b3261e; background:var(--error-container); color:var(--on-error-container); }
+  #map-silent { display:grid; gap:6px; justify-items:start; }
+  #map-silent > .alarm { background:#b3261e; color:#fff; }
+  #map-silent > .warn { background:#f2c200; color:#191c20; }
+  #map-silent > div { border-radius:8px; padding:8px 12px; font-weight:600; box-shadow:0 1px 4px #0005; }
   #event-active, #event-open { padding:16px; display:grid; gap:12px; }
   #event-active form, #event-open form { padding:0; border:0; }
   #event-form input { grid-column:1 / -1; }
@@ -137,7 +156,18 @@
 </style>
 </head>
 <body>
-<header><div class="wrap"><h1>LoRa-Commander</h1><span id="summary" class="muted"></span></div></header>
+<header><div class="wrap"><h1>LoRa-Commander</h1><div class="tools"><span id="summary" class="muted"></span><button type="button" id="settings-open" class="label" aria-label="Impostazioni">⚙ <span>Impostazioni</span></button></div></div></header>
+<dialog id="settings" aria-labelledby="settings-title">
+  <form id="settings-form" novalidate>
+    <h2 id="settings-title">Impostazioni</h2>
+    <h3>Silenzio degli operatori</h3>
+    <div class="label muted">Dopo quanti minuti senza notizie avvisare, durante un evento. Vale per tutte le postazioni.</div>
+    <label class="setting"><span class="dot" style="background:#f2c200"></span>Preallarme<input type="number" inputmode="numeric" min="1" max="1440" step="1" data-setting="silence_warn"><span class="label">minuti</span></label>
+    <label class="setting"><span class="dot" style="background:#b3261e"></span>Allarme<input type="number" inputmode="numeric" min="1" max="1440" step="1" data-setting="silence_alarm"><span class="label">minuti</span></label>
+    <div id="settings-error" role="alert"></div>
+    <div class="actions"><button type="button" class="label" id="settings-cancel">Annulla</button><button type="submit" class="label">Salva</button></div>
+  </form>
+</dialog>
 <div id="clock" role="alert" hidden></div>
 <div id="alarm" role="alert" hidden></div>
 <main>
@@ -245,6 +275,7 @@
 <script src="alarm.js"></script>
 <script src="filters.js"></script>
 <script src="events.js"></script>
+<script src="settings.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -332,6 +363,7 @@ function show(s) {
     $("board").dataset.ids = ids;
   }
 
+  settings.update(s);
   events.update(s);
   const messages = s.messages.slice(filters.view === "event" ? -100 : -30);
   const now = JSON.stringify([messages, s.event && [s.event.id, s.event.name], names, s.hidden > 0, filters.view]);
@@ -412,6 +444,7 @@ const alarm = RadioAlarm($("alarm"), el, [
 ]);
 const filters = MessageFilters($, el, () => refresh());
 const events = EventPanel($, el, () => refresh());
+const settings = SettingsMenu($, () => refresh());
 let lost = false, asked = 0;
 async function refresh() {
   const turn = ++asked;

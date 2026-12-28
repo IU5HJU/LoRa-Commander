@@ -8,6 +8,7 @@
   const COLORS = ["#00639b", "#b3261e", "#2e7d32", "#7b4fa8", "#a15c00", "#006a6a"];
   let pack = null, ready = false, mode = localStorage.getItem("mapMode") || "auto";
   let view = { lat: 42.5, lon: 12.5, zoom: 5 }, moved = false;
+  const GRAVITY = ["", "ok", "wait", "warn", "alarm"];
   let restricted = false, silentAfter = 0;
   let points = [], colors = {}, ok = 0, failed = 0, queued = false;
   const cache = new Map();
@@ -253,11 +254,11 @@
   }
 
   // Operatore dell'evento: verde se si sente, rosso se non si sente più, grigio un suo apparato spento mentre un altro si sente.
-  const pointColor = p => !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.silent ? "#b3261e" : now - p.last_seen > silentAfter ? "#6b7280" : "#1b7f3b";
+  const pointColor = p => !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.level === "alarm" ? "#b3261e" : p.level === "warn" ? "#f2c200" : now - p.last_seen > silentAfter ? "#6b7280" : "#1b7f3b";
   function pointName(p) {
     const name = (p.name || p.node_id) + (p.internet ? " (Internet)" : "");
     if (!p.operator || p.own) return name;
-    return (p.silent ? "⚠ " : "") + name + " · " + age(now - p.last_seen) + (p.located && p.last_seen - p.located > 600 ? " · posizione di " + age(now - p.located) : "");
+    return (p.level === "alarm" || p.level === "warn" ? "⚠ " : "") + name + " · " + age(now - p.last_seen) + (p.located && p.last_seen - p.located > 600 ? " · posizione di " + age(now - p.located) : "");
   }
   function drawPoint(p, x, y) {
     if (p.internet && !p.own && !p.operator) {  // da Internet: tante, quindi un punto piccolo e il nome solo da vicino
@@ -274,7 +275,7 @@
     g.font = (strong ? "600" : "500") + " 12px system-ui, sans-serif"; g.textAlign = "left";
     const name = pointName(p), width = g.measureText(name).width;
     g.fillStyle = strong ? color : "rgba(255,255,255,.9)"; g.fillRect(x + 10, y - 9, width + 8, 18);
-    g.fillStyle = strong ? "#fff" : "#191c20"; g.fillText(name, x + 14, y + 4);
+    g.fillStyle = strong && p.level !== "warn" ? "#fff" : "#191c20"; g.fillText(name, x + 14, y + 4);
   }
 
   const vector = VectorMap(() => redraw());
@@ -432,9 +433,9 @@
       colors = Object.fromEntries(state.boards.map((b, i) => [b.id, COLORS[i % COLORS.length]]));
       const hadNone = !points.length;
       now = state.now; weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes;
-      silentAfter = state.event ? state.event.silent_after : 0;
+      silentAfter = state.settings.silence_warn * 60;
       points = state.nodes.filter(here).filter(n => !n.double && n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own))
-        .sort((a, b) => (b.internet ? 1 : 0) - (a.internet ? 1 : 0) || (a.operator ? 1 : 0) - (b.operator ? 1 : 0) || (a.silent ? 1 : 0) - (b.silent ? 1 : 0));  // i più importanti sopra
+        .sort((a, b) => (b.internet ? 1 : 0) - (a.internet ? 1 : 0) || (a.operator ? 1 : 0) - (b.operator ? 1 : 0) || GRAVITY.indexOf(a.level) - GRAVITY.indexOf(b.level));  // i più importanti sopra
       const entered = onlyEvent !== restricted && (onlyEvent || !moved);
       restricted = onlyEvent;
       if (entered && points.length) { fit(); return; }  // entrando nell'evento si inquadrano gli operatori

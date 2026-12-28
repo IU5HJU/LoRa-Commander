@@ -19,11 +19,11 @@ window.EventPanel = function ($, el, changed) {
   }
   // Un operatore per riga: ultimo contatto, posizione in mappa, tasto per toglierlo.
   function member(call, s) {
-    const heard = event.contacts[call], online = event.online[call], silent = event.silent.includes(call);
+    const heard = event.contacts[call], online = event.online[call], level = event.levels[call];
     const place = s.nodes.filter(n => n.operator && !n.double && n.lat !== null && n.node_id.toUpperCase().split("-")[0] === call).sort((a, b) => b.last_seen - a.last_seen)[0];
-    const show = button("", () => { if (place) LoRaMap.show(place); }, "member" + (silent ? " silent" : ""));
-    show.append(el("strong", "", (silent ? "⚠ " : "") + call),
-      el("span", "label", (heard ? "sentito via radio " + LoRaMap.age(s.now - heard) : "mai sentito via radio") +
+    const show = button("", () => { if (place) LoRaMap.show(place); }, "member " + level);
+    show.append(el("strong", "", (level === "warn" || level === "alarm" ? "⚠ " : "") + call),
+      el("span", "label", (level === "wait" ? "in attesa del primo contatto" : heard ? "sentito via radio " + LoRaMap.age(s.now - heard) : "mai sentito via radio") +
         (online ? " · da Internet " + LoRaMap.age(s.now - online) : "") +
         (!place ? " · posizione sconosciuta" : place.located ? " · posizione di " + LoRaMap.age(s.now - place.located) + " (" + place.node_id + (place.internet ? ", Internet" : "") + ")" : "")));
     if (place) show.title = "Mostra in mappa";
@@ -72,12 +72,14 @@ window.EventPanel = function ($, el, changed) {
       event = s.event;
       // Si ridisegna solo se cambia qualcosa di visibile: i tempi sono in minuti.
       const rows = event ? event.members.map(call => member(call, s)) : [];
-      const silent = event ? event.silent.map(c => { const last = Math.max(event.contacts[c] || 0, event.online[c] || 0); return c + " (" + (last ? LoRaMap.age(s.now - last) : "mai sentito") + ")"; }) : [];
-      const now = JSON.stringify([event && [event.id, event.name, event.blocked], silent, rows.map(r => r.textContent), s.past_events]);
+      const quiet = level => (event ? event.members : []).filter(c => event.levels[c] === level).map(c => { const last = Math.max(event.contacts[c] || 0, event.online[c] || 0); return c + " (" + (last ? LoRaMap.age(s.now - last) : "mai sentito") + ")"; });
+      const silent = [["alarm", s.settings.silence_alarm], ["warn", s.settings.silence_warn]].map(([level, after]) => [level, after, quiet(level)]).filter(x => x[2].length);
+      const now = JSON.stringify([event && [event.id, event.name, event.blocked], silent, rows.map(r => r.textContent + r.firstChild.className), s.past_events]);
       if (now === drawn || Date.now() - choosing < 30000) return;  // non si ridisegna un menu aperto
       drawn = now;
       $("map-silent").hidden = !silent.length;
-      $("map-silent").textContent = silent.length ? "⚠ Non si sentono da oltre " + event.silent_after / 60 + " minuti: " + silent.join(", ") : "";
+      $("map-silent").replaceChildren(...silent.map(([level, after, calls]) => el("div", level,
+        (level === "alarm" ? "⚠ Allarme" : "Preallarme") + ", non si sentono da oltre " + after + " minuti: " + calls.join(", "))));
       $("event-open").hidden = Boolean(event);
       $("event-active").hidden = !event;
       const when = ts => new Date(ts * 1000).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });

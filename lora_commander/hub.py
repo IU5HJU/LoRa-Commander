@@ -13,10 +13,10 @@ from .drivers import DRIVERS, Driver
 from .model import Message, Node, Weather
 from .storage import Store
 from .clock import Clock
-from .events import SILENT, Event, base, read_devices
+from .events import Event, base, read_devices
 from .report import event_report
 from .filters import Filter
-from . import backup, quakes, volcanoes
+from . import backup, quakes, settings, volcanoes
 from .places import locator
 from .weather import alert, from_text
 
@@ -157,6 +157,7 @@ class Hub:
                 raise ValueError(f"posizione di {call} non valida")
             self.positions[call.upper()] = (lat, lon)
         self.events = store.events()
+        self.settings = {**settings.DEFAULTS, **{k: v for k, v in store.settings().items() if k in settings.DEFAULTS}}
         self.clock = Clock()
         self.quakes = store.quakes_since(time.time() - quakes.SHOWN)
         self.feed = quakes.Feed()
@@ -235,6 +236,7 @@ class Hub:
                     if event is None:
                         raise ValueError("evento sconosciuto")
                     event.closed = None
+                    event.start(action, {}, time.time())
             elif not active or active.id != event_id:  # chiuso o cambiato da un'altra postazione
                 raise ValueError("questo evento non è più aperto")
             elif action == "close":
@@ -256,6 +258,14 @@ class Hub:
             for node in self.nodes.values():  # da dove parte ogni operatore
                 if node.lat is not None and base(node.node_id) in touched and event.follows(node.node_id):
                     self.keep_position(event, node)
+
+    def change_settings(self, changes: dict) -> None:
+        with self.lock:
+            new = settings.checked(self.settings, changes)
+            if self.event and any(new[k] != self.settings[k] for k in ("silence_warn", "silence_alarm")):
+                self.store.event_step(self.event.id, "limits", [str(new["silence_warn"]), str(new["silence_alarm"])])
+            self.store.save_settings(new)
+            self.settings = new
 
     def keep_position(self, event: Event, node: Node) -> None:
         self.store.event_position(event.id, node.node_id, node.located or node.last_seen, node.lat, node.lon,
@@ -316,7 +326,8 @@ class Hub:
             for n in far:
                 if event.follows(n["node_id"]):
                     via_net[base(n["node_id"])] = max(n["last_seen"], via_net.get(base(n["node_id"]), 0))
-            silent = event.silent({c: max(ts or 0, via_net.get(c, 0)) or None for c, ts in contacts.items()}, calls, now)
+            levels = event.levels({c: max(ts or 0, via_net.get(c, 0)) or None for c, ts in contacts.items()}, calls, now,
+                                  self.settings["silence_warn"], self.settings["silence_alarm"])
             devices = {}  # apparati sentiti di ogni operatore, fra cui scegliere
             for call, ts, net in [*((n["node_id"], n["last_seen"], n["board_id"] in online) for n in everyone),
                                   *((c, ts, False) for c, ts in found["contacts"].items())]:
@@ -324,11 +335,10 @@ class Hub:
                     known = devices.setdefault(base(call), {})
                     if call.upper() not in known or ts > known[call.upper()]["ts"]:
                         known[call.upper()] = {"id": call.upper(), "ts": ts, "internet": net}
-            info = {**asdict(event), "heard": {c: sorted(d.values(), key=lambda x: x["id"]) for c, d in devices.items()}, "pending": found["pending"], "contacts": contacts, "online": via_net, "silent": silent,
-                    "silent_after": SILENT}
+            info = {**asdict(event), "heard": {c: sorted(d.values(), key=lambda x: x["id"]) for c, d in devices.items()}, "pending": found["pending"], "contacts": contacts, "online": via_net, "levels": levels}
             for n in nodes + far:
                 n["operator"] = event.follows(n["node_id"])
-                n["silent"] = n["operator"] and base(n["node_id"]) in silent
+                n["level"] = levels[base(n["node_id"])] if n["operator"] else ""
         # l'avviso guarda solo i dati via radio, qualunque mappa sia aperta
         own = [(n["lat"], n["lon"]) for n in nodes if n["lat"] is not None and (n["own"] or n["node_id"].upper() in {c.upper() for c in calls})]
         own += [self.positions[c.upper()] for c in calls if c.upper() in self.positions]
@@ -347,5 +357,5 @@ class Hub:
                 "volcanoes": [{**asdict(n), "radio": n.radio} for n in volcanoes.current(notices, self.vona.get() if internet else [])],
                 "volcano_feed": self.vona.state() if internet else None,
                 "now": now, "clock": self.clock.state(), "backup": backup.state(), "boards": boards, "nodes": [{**n, "internet": n["board_id"] in online} for n in nodes + far], "weather": weather,
-                "event": info, "past_events": past,
+                "settings": self.settings, "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

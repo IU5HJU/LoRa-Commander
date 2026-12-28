@@ -69,9 +69,15 @@ nelle altre schede ci sono tutti. Le etichette del meteo restano, si tolgono con
 
 | In mappa | Significato |
 |---|---|
-| Verde | operatore sentito negli ultimi 30 minuti |
-| Rosso con ⚠ | non si sente da oltre 30 minuti: c'è anche un avviso sulla mappa, in ogni scheda |
+| Verde | operatore sentito di recente |
+| Giallo con ⚠ | **preallarme**: non si sente da oltre 30 minuti |
+| Rosso con ⚠ | **allarme**: non si sente da oltre un'ora |
 | Grigio | un suo apparato che non si sente, mentre un altro sì |
+
+Preallarme e allarme hanno anche un avviso sulla mappa, in ogni scheda. I minuti si scrivono in **⚙ Impostazioni**, in alto a destra:
+valgono per tutte le postazioni e restano dopo un riavvio; se un evento è aperto, il cambio finisce nel registro. Chi non si è
+mai sentito risulta «in attesa del primo contatto»: il suo tempo parte da quando lo si aggiunge, si cambia il suo apparato o si
+riapre l'evento.
 
 **Quale apparato seguire.** Un nominativo vale per tutti i suoi apparati, ma un nodo fisso a casa trasmette sempre e nasconderebbe il
 silenzio di chi è in campo. Con il menu sotto l'operatore, o scrivendo per esempio `N0CALL-9`, mappa, avviso di silenzio e

@@ -26,6 +26,10 @@ BOARD = [{"id": "a", "driver": "simulator", "options": {"callsign": "N0ME-11"}}]
 EVENT = Filter(view="event")
 
 
+def quiet(s):
+    return [c for c, level in s["event"]["levels"].items() if level in ("warn", "alarm")]
+
+
 class EventTest(unittest.TestCase):
     def setUp(self):
         self.store = Store()
@@ -82,13 +86,13 @@ class EventTest(unittest.TestCase):
         s = self.hub.snapshot(EVENT)
         self.assertEqual({c: ts and round(now - ts) for c, ts in s["event"]["contacts"].items()},
                          {"N1OP": 60, "N2OP": 1700, "N3OP": 1900, "N4OP": None, "N0ME": None})
-        self.assertEqual(s["event"]["silent"], ["N3OP"])  # N4OP: l'evento è appena aperto
+        self.assertEqual(quiet(s), ["N3OP"])  # N4OP: l'evento è appena aperto
         nodes = {n["node_id"]: n for n in s["nodes"]}
         self.assertEqual({c for c, n in nodes.items() if n["operator"]}, {"N1OP-7", "N1OP-9", "N2OP-1", "N3OP"})
-        self.assertEqual([c for c, n in nodes.items() if n["silent"]], ["N3OP"])
+        self.assertEqual([c for c, n in nodes.items() if n["level"] in ("warn", "alarm")], ["N3OP"])
         self.assertEqual(round(now - nodes["N1OP-7"]["located"]), 4000)
-        self.hub.event.opened -= 1900
-        self.assertEqual(self.hub.snapshot()["event"]["silent"], ["N3OP", "N4OP"])  # noi mai
+        self.hub.event.added = {c: now - 1900 for c in self.hub.event.members}
+        self.assertEqual(quiet(self.hub.snapshot()), ["N3OP", "N4OP"])  # noi mai
 
     def test_report(self):
         now, board = time.time(), self.hub.boards["a"]
@@ -167,11 +171,11 @@ class EventTest(unittest.TestCase):
         node("N0ME-9", 3000)
         self.hub.change_event("open", name="X", calls="N1OP N2OP n0me")
         event = self.hub.event
-        event.opened -= 7200
+        event.added = {c: now - 7200 for c in event.members}
 
         def see():
             s = self.hub.snapshot(EVENT)
-            return s["event"]["silent"], sorted(n["node_id"] for n in s["nodes"] if n["operator"]), s
+            return quiet(s), sorted(n["node_id"] for n in s["nodes"] if n["operator"]), s
         self.assertEqual(see()[0], ["N2OP"])  # il nodo fisso copre il silenzio, e la nostra stazione non si cerca
         for calls in ("n1op-9", "N0ME-9"):
             self.hub.change_event("device", event.id, calls=calls)
@@ -201,6 +205,43 @@ class EventTest(unittest.TestCase):
         self.assertEqual((event.members, event.devices), (["N1OP", "N2OP"], {}))
         with self.assertRaises(ValueError):
             self.hub.change_event("device", event.id, calls="N0ME-9")
+
+    def test_levels_and_settings(self):
+        self.hub.change_event("open", name="X", calls="N1OP N2OP N3OP")
+        event, now = self.hub.event, time.time()
+        event.added = {c: now - 7200 for c in event.members}
+        self.store._db.execute("UPDATE event_steps SET ts = ts - 7200")
+
+        def levels():
+            return self.hub.snapshot()["event"]["levels"]
+        for call, minutes in (("N1OP", 29), ("N2OP", 31), ("N3OP", 61)):
+            self.hub.boards["a"].node(Node("a", call, last_seen=now - minutes * 60))
+        self.hub.change_event("add", event.id, calls="N4OP N1OP")  # appena aggiunto: non è già in ritardo
+        self.assertEqual(levels(), {"N1OP": "ok", "N2OP": "warn", "N3OP": "alarm", "N4OP": "wait"})
+        event.added["N4OP"] -= 1860
+        self.assertEqual(levels()["N4OP"], "warn")
+        event.added["N4OP"] -= 1860
+        self.assertEqual(levels()["N4OP"], "alarm")
+        self.hub.change_event("device", event.id, calls="N4OP-9")
+        self.assertEqual(levels()["N4OP"], "wait")
+        again = self.store.events()[0].added  # dopo un riavvio si ritrova dalle operazioni
+        self.assertAlmostEqual(again["N4OP"], now, delta=5)
+        self.assertAlmostEqual(again["N1OP"], now - 7200, delta=5)
+
+        self.hub.change_settings({"silence_warn": 5, "silence_alarm": 30})
+        self.assertEqual([levels()[c] for c in ("N1OP", "N2OP")], ["warn", "alarm"])
+        self.assertEqual(Hub(BOARD, self.store).settings, {"silence_warn": 5, "silence_alarm": 30})
+        self.assertEqual((self.store.event_steps(event.id)[-1]["action"], self.store.event_steps(event.id)[-1]["calls"]), ("limits", "5 30"))
+        for bad in ({"silence_warn": 30}, {"silence_warn": 0}, {"silence_alarm": 1441}, {"silence_warn": 2.5}, {"silence_warn": True},
+                    {"silence_warn": None}, {"altro": 1}, [], "x"):
+            with self.assertRaises(ValueError, msg=bad):
+                self.hub.change_settings(bad)
+        self.assertEqual(self.hub.settings, {"silence_warn": 5, "silence_alarm": 30})
+        self.hub.change_event("close", event.id)
+        self.hub.change_settings({"silence_warn": 6})  # senza evento non c'è registro in cui scriverlo
+        event.added["N4OP"] -= 9000
+        self.hub.change_event("reopen", event.id)
+        self.assertEqual(levels()["N4OP"], "wait")
 
     def test_read_devices(self):
         self.assertEqual(read_devices("n1op-9, N1OP-7 N2OP N3OP-1 N3OP N4OP-"), {"N1OP": ["N1OP-9", "N1OP-7"], "N2OP": [], "N3OP": [], "N4OP": []})

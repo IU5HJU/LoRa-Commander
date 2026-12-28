@@ -102,12 +102,11 @@ class InternetTest(unittest.TestCase):
             return [(n["node_id"], n["internet"]) for n in self.hub.snapshot()["nodes"] if not n.get("double")]
         self.assertEqual(shown(), [("N1OP-9", False)])  # insieme: vale la radio
         radio, net = self.hub.nodes["radio", "N1OP-9"], self.hub.nodes["net", "N1OP-9"]
-        self.hub.event.opened -= 7200
         radio.last_seen = radio.located = time.time() - 3600
         self.assertEqual(shown(), [("N1OP-9", True)])  # la radio tace: vale Internet, e non è in silenzio
-        self.assertEqual(self.hub.snapshot()["event"]["silent"], [])
+        self.assertEqual(self.hub.snapshot()["event"]["levels"], {"N1OP": "ok"})
         net.last_seen = net.located = time.time() - 2400
-        self.assertEqual(self.hub.snapshot()["event"]["silent"], ["N1OP"])
+        self.assertEqual(self.hub.snapshot()["event"]["levels"], {"N1OP": "warn"})
         net.last_seen = net.located = time.time() - 5 * 3600
         self.assertEqual(len(self.hub.snapshot()["nodes"]), 2)  # un operatore non si dimentica
         self.hub.change_event("close", self.hub.event.id)
