@@ -18,10 +18,18 @@ window.MessageFilters = function ($, el, changed) {
     return [["", "Tutto"], ...(state.direct || state.others ? [["direct", "Diretti"]] : []), ...(state.all ? [["all", "A tutti"]] : []),
       ...shown().map(g => [g, g])];
   }
+  // Nella scheda di un gruppo si scrive a quel gruppo. Un destinatario scritto a mano non si tocca.
+  let filled = "", addressed = "";
+  function address() {
+    if (state.view === addressed) return;
+    addressed = state.view;
+    const to = $("to"), group = /^\d+$/.test(state.view) ? state.view : "";
+    if (["", filled].includes(to.value.trim())) to.value = filled = group; else filled = "";
+  }
   function change() {
     if (!tabs().some(([id]) => id === state.view)) state.view = "";
     localStorage.setItem("messageFilters", JSON.stringify(state));
-    draw(); changed();
+    address(); draw(); changed();
   }
   function button(text, pressed, action) {
     const b = el("button", "label", text);
@@ -53,7 +61,7 @@ window.MessageFilters = function ($, el, changed) {
     $("group-new").value = "";
     if (/^[1-9]\d{0,5}$/.test(group) && !state.groups.includes(group)) { state.groups.push(group); change(); }
   });
-  draw();
+  address(); draw();
 
   return {
     get view() { return state.view; },

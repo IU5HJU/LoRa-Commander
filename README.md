@@ -43,6 +43,8 @@ Come nell'app MeshCom, sopra i messaggi c'è una scheda per **Tutto**, **Diretti
 pulsante **Filtri** si sceglie che cosa ricevere: messaggi a tutti, diretti a me, diretti fra altre stazioni, gruppi. Se si
 scelgono dei gruppi si vedono solo quelli; se non se ne sceglie nessuno si vedono tutti, come nel nodo MeshCom.
 
+- Aprendo la scheda di un gruppo il destinatario si compila da solo con quel gruppo; uscendone si svuota, cioè «A tutti».
+  Un destinatario scritto a mano non viene cambiato: conviene sempre guardarlo prima di inviare.
 - All'inizio non si nasconde nulla; la scelta vale per il solo browser in cui si fa.
 - I filtri cambiano solo ciò che si vede: tutto resta in archivio, e meteo e posizioni si usano comunque. Una riga dice
   quanti messaggi sono nascosti. Quelli inviati da qui si vedono sempre.
