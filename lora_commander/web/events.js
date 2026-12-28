@@ -23,7 +23,7 @@ window.EventPanel = function ($, el, changed) {
     const { place, shown } = LoRaMap.operator(s, call);
     const show = button("", () => { if (shown) LoRaMap.show(shown); }, "member " + level);
     show.append(el("strong", "", (level === "warn" || level === "alarm" ? "⚠ " : "") + call),
-      el("span", "label", (level === "wait" ? "in attesa del primo contatto" : heard ? "sentito via radio " + LoRaMap.age(s.now - heard) : "mai sentito via radio") +
+      el("span", "label", (level === "wait" ? "in attesa del primo contatto" + (heard ? " · prima, via radio " + LoRaMap.age(s.now - heard) : "") : heard ? "sentito via radio " + LoRaMap.age(s.now - heard) : "mai sentito via radio") +
         (online ? " · da Internet " + LoRaMap.age(s.now - online) : "") +
         (!place ? " · posizione sconosciuta" : place.located ? " · posizione di " + LoRaMap.age(s.now - place.located) + " (" + place.node_id + (place.internet ? ", Internet" : "") + ")" : "")));
     if (place) show.title = shown ? "Mostra in mappa" : "Posizione da Internet: si vede solo sulla mappa Internet";

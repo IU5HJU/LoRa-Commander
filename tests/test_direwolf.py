@@ -107,6 +107,8 @@ class InternetTest(unittest.TestCase):
         self.assertFalse([n for n in self.hub.snapshot()["nodes"] if n.get("double")])  # sulle altre mappe resta il punto via radio
         self.assertEqual(self.hub.snapshot()["event"]["levels"], {"N1OP": "ok"})
         net.last_seen = net.located = time.time() - 2400
+        self.assertEqual(self.hub.snapshot()["event"]["levels"], {"N1OP": "wait"})  # appena aggiunto
+        self.hub.event.joined["N1OP"] -= 7200
         self.assertEqual(self.hub.snapshot()["event"]["levels"], {"N1OP": "warn"})
         net.last_seen = net.located = time.time() - 5 * 3600
         self.assertEqual(len(self.hub.snapshot()["nodes"]), 2)  # un operatore non si dimentica

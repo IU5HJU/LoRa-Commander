@@ -77,7 +77,8 @@ nelle altre schede ci sono tutti. Le etichette del meteo restano, si tolgono con
 Preallarme e allarme hanno anche un avviso sulla mappa, in ogni scheda. I minuti si scrivono in **⚙ Impostazioni**, in alto a destra:
 valgono per tutte le postazioni e restano dopo un riavvio; se un evento è aperto, il cambio finisce nel registro. Chi non si è
 mai sentito risulta «in attesa del primo contatto»: il suo tempo parte da quando lo si aggiunge, si cambia il suo apparato o si
-riapre l'evento.
+riapre l'evento. Anche per chi si era già sentito, il silenzio di prima che lo si aggiungesse non conta: ha gli stessi minuti di tempo
+per farsi sentire.
 
 In Impostazioni c'è anche la spunta **«Avvisa con suono e riquadro»**, spenta di base, per l'allarme rosso. Vale solo per il browser in
 cui la si mette. Suona una volta per ogni operatore che va in allarme; il riquadro resta fino a «Ho visto» o finché l'operatore non

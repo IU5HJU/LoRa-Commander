@@ -57,6 +57,7 @@ class Event:
     id: Optional[int] = None
     devices: Dict[str, List[str]] = field(default_factory=dict)  # apparati scelti; chi manca si segue con tutti
     added: Dict[str, float] = field(default_factory=dict)  # si ricava dalle operazioni registrate
+    joined: Dict[str, float] = field(default_factory=dict)  # come sopra, ma cambiare apparato non lo sposta
 
     @classmethod
     def create(cls, name: str, calls: str) -> "Event":
@@ -94,22 +95,30 @@ class Event:
         for call in list(self.added) if action == "reopen" else calls:
             if action in ("remove", "block"):
                 self.added.pop(call, None)
-            elif action in ("device", "reopen") or calls[call]:
+                self.joined.pop(call, None)
+                continue
+            if action == "reopen":
+                self.joined[call] = ts
+            elif action in ("open", "add"):
+                self.joined.setdefault(call, ts)
+            if action in ("device", "reopen") or calls[call]:
                 self.added[call] = ts
             elif action in ("open", "add"):
                 self.added.setdefault(call, ts)
 
     def levels(self, contacts: dict, own: Iterable[str], now: float, warn: int, alarm: int) -> Dict[str, str]:
-        """Stato di ogni operatore: "ok", "wait" (mai sentito, ma è presto), "warn" o "alarm" dopo quei minuti di silenzio."""
+        """Stato di ogni operatore: "ok", "wait" (non ancora sentito, ma è presto), "warn" o "alarm" dopo quei minuti di silenzio.
+        Il silenzio di prima che lo si aggiungesse non conta. Cambiare apparato a chi già tace invece non lo scusa."""
         own = {c.upper() for c in own if c}
         ours = {base(c) for c in own}  # la nostra stazione non va cercata, un nostro apparato scelto per il campo sì
         out = {}
         for call in self.members:
-            minutes = (now - (contacts.get(call) or self.added.get(call, self.opened))) / 60
+            heard = contacts.get(call)
+            minutes = (now - (max(heard, self.joined.get(call, self.opened)) if heard else self.added.get(call, self.opened))) / 60
             if call in ours and set(self.devices.get(call, own)) <= own:
                 out[call] = "ok"
             else:
-                out[call] = "alarm" if minutes > alarm else "warn" if minutes > warn else "ok" if contacts.get(call) else "wait"
+                out[call] = "alarm" if minutes > alarm else "warn" if minutes > warn else "ok" if heard and (now - heard) / 60 <= warn else "wait"
         return out
 
     def pending(self, own: List[str]) -> Tuple[str, list]:

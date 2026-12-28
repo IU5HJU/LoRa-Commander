@@ -83,6 +83,8 @@ class EventTest(unittest.TestCase):
         board.node(Node("a", "N2OP-1", last_seen=now - 5000, lat=43.7, lon=10.9))
         board.node(Node("a", "N3OP", last_seen=now - 1900, lat=43.7, lon=10.9))
         board.node(Node("a", "N7EX", last_seen=now, lat=43.7, lon=10.9))
+        self.assertEqual(quiet(self.hub.snapshot()), [])  # il silenzio di prima dell'evento non conta
+        self.hub.event.joined = {c: now - 7200 for c in self.hub.event.members}
         s = self.hub.snapshot(EVENT)
         self.assertEqual({c: ts and round(now - ts) for c, ts in s["event"]["contacts"].items()},
                          {"N1OP": 60, "N2OP": 1700, "N3OP": 1900, "N4OP": None, "N0ME": None})
@@ -172,6 +174,7 @@ class EventTest(unittest.TestCase):
         self.hub.change_event("open", name="X", calls="N1OP N2OP n0me")
         event = self.hub.event
         event.added = {c: now - 7200 for c in event.members}
+        event.joined = dict(event.added)
 
         def see():
             s = self.hub.snapshot(EVENT)
@@ -210,6 +213,7 @@ class EventTest(unittest.TestCase):
         self.hub.change_event("open", name="X", calls="N1OP N2OP N3OP")
         event, now = self.hub.event, time.time()
         event.added = {c: now - 7200 for c in event.members}
+        event.joined = dict(event.added)
         self.store._db.execute("UPDATE event_steps SET ts = ts - 7200")
 
         def levels():
@@ -227,6 +231,16 @@ class EventTest(unittest.TestCase):
         again = self.store.events()[0].added  # dopo un riavvio si ritrova dalle operazioni
         self.assertAlmostEqual(again["N4OP"], now, delta=5)
         self.assertAlmostEqual(again["N1OP"], now - 7200, delta=5)
+
+        # sentito l'ultima volta molto prima di essere aggiunto: il tempo parte dall'aggiunta
+        self.hub.boards["a"].node(Node("a", "N5OP", last_seen=now - 64 * 60))
+        self.hub.boards["a"].node(Node("a", "N6OP", last_seen=now - 5 * 60))
+        self.hub.change_event("add", event.id, calls="N5OP N6OP")
+        self.assertEqual([levels()[c] for c in ("N5OP", "N6OP")], ["wait", "ok"])
+        event.joined["N5OP"] -= 3660
+        self.assertEqual(levels()["N5OP"], "alarm")
+        self.hub.change_event("remove", event.id, calls="N5OP")
+        self.hub.change_event("remove", event.id, calls="N6OP")
 
         self.hub.change_settings({"silence_warn": 5, "silence_alarm": 30})
         self.assertEqual([levels()[c] for c in ("N1OP", "N2OP")], ["warn", "alarm"])
