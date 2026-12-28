@@ -16,7 +16,7 @@ from .clock import Clock
 from .events import SILENT, Event, base, read_calls
 from .report import event_report
 from .filters import Filter
-from . import quakes, volcanoes
+from . import backup, quakes, volcanoes
 from .places import locator
 from .weather import alert, from_text
 
@@ -307,6 +307,6 @@ class Hub:
                 "quake_feed": self.feed.state() if internet else None,
                 "volcanoes": [{**asdict(n), "radio": n.radio} for n in volcanoes.current(notices, self.vona.get() if internet else [])],
                 "volcano_feed": self.vona.state() if internet else None,
-                "now": now, "clock": self.clock.state(), "boards": boards, "nodes": nodes, "weather": weather,
+                "now": now, "clock": self.clock.state(), "backup": backup.state(), "boards": boards, "nodes": nodes, "weather": weather,
                 "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

@@ -74,6 +74,7 @@
   #event-form input { grid-column:1 / -1; }
   #event-close { background:transparent; color:var(--error); border:1px solid var(--outline); justify-self:start; }
   #event-error:not(:empty) { background:var(--error-container); color:var(--on-error-container); border-radius:12px; padding:12px 16px; margin-bottom:12px; }
+  #backup { margin-top:8px; }
   #quake-note, #volcano-note { margin-bottom:12px; }
   #hidden-note { margin-bottom:12px; }
   #group-note { margin-bottom:8px; }
@@ -167,7 +168,7 @@
   </div>
   <div class="side">
     <div id="alert" role="alert"></div>
-    <section><h2>Schede</h2><div id="boards" class="boards"></div></section>
+    <section><h2>Schede</h2><div id="boards" class="boards"></div><div id="backup" class="label muted" hidden></div></section>
     <section>
       <h2>Evento</h2>
       <div id="event-error" role="alert"></div>
@@ -317,6 +318,12 @@ function show(s) {
   $("boards").replaceChildren(...s.boards.map(b => el("div", "card",
     el("div", "head", el("div", "title", b.name), el("span", "chip label " + b.status, STATUS[b.status])),
     el("div", "label muted", [b.firmware, b.info].filter(Boolean).join(" · ") + " · " + (b.error || (b.last_contact ? "ultimo dato " + ago(s.now - b.last_contact) : "nessun dato ricevuto"))))));
+
+  // Copia su chiavetta: se manca si dice soltanto; in evidenza solo un errore o copie ferme da più di due giorni.
+  const copy = s.backup, last = copy && (copy.time ? "ultima copia dell'archivio " + LoRaMap.age(s.now - copy.time) : "ancora nessuna copia dell'archivio");
+  $("backup").hidden = !copy;
+  $("backup").className = copy && (copy.result === "error" || (copy.time && s.now - copy.time > 2 * 86400)) ? "label late" : "label muted";
+  $("backup").textContent = !copy ? "" : "Chiavetta USB: " + last + (copy.result === "ok" ? "" : " · " + copy.message);
 
   const ids = s.boards.map(b => b.id).join("\n");
   if ($("board").dataset.ids !== ids) {

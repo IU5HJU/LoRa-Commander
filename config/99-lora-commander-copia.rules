@@ -1,0 +1,2 @@
+# /etc/udev/rules.d/99-lora-commander-copia.rules: appena si inserisce una chiavetta USB parte la copia
+ACTION=="add", SUBSYSTEM=="block", ENV{ID_BUS}=="usb", ENV{ID_FS_USAGE}=="filesystem", TAG+="systemd", ENV{SYSTEMD_WANTS}+="lora-commander-copia.service"

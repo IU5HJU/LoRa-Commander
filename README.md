@@ -289,6 +289,31 @@ diversi, cambiarli nel file.
 Le schede simulate scrivono di continuo nello storico: se si usano solo quelle, conviene tenerlo in memoria
 con l'opzione `--db` indicata nel file, per non consumare la scheda SD.
 
+## Copia automatica su chiavetta USB
+
+L'archivio sta sulla SD, che si può guastare. Con questi tre file la copia parte **appena si inserisce una chiavetta** e poi
+ogni notte alle 3:15, ora italiana:
+
+```
+sudo cp config/lora-commander-copia.{service,timer} /etc/systemd/system/
+sudo cp config/99-lora-commander-copia.rules /etc/udev/rules.d/
+sudo systemctl daemon-reload
+sudo udevadm control --reload
+sudo systemctl enable --now lora-commander-copia.timer
+```
+
+- **Se la chiavetta manca non si ferma nulla.** Ogni copia contiene tutto l'archivio: appena la si inserisce si recuperano
+  anche i giorni saltati.
+- La pagina, sotto le schede, dice quando è stata fatta l'ultima copia e se c'è un problema. Quando scrive «ultima copia…
+  adesso» la chiavetta si può togliere: fuori dalla copia non è mai in uso.
+- Va bene una chiavetta comune (FAT32, exFAT, NTFS, ext4). **Non viene formattata** e i suoi file non si toccano: le copie
+  stanno nella cartella `LoRa-Commander-copie`, con le istruzioni per il ripristino. Restano gli ultimi 14 giorni.
+- La prima chiavetta inserita diventa quella delle copie. Le altre si ignorano, così i dati non finiscono sulla chiavetta di
+  un ospite; per usarne un'altra basta crearci la cartella `LoRa-Commander-copie`.
+- Le copie **non sono cifrate** e contengono nominativi, testi e posizioni: la chiavetta va custodita. `config.json`, che
+  contiene la password, non viene copiato.
+- Per farla subito: `sudo systemctl start lora-commander-copia`. L'esito è in `journalctl -u lora-commander-copia`.
+
 ## Prove
 
 ```
