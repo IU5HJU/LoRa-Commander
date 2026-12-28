@@ -103,7 +103,6 @@ class Board:
         if reading.ts - self.hub.cleaned > 86400:
             self.hub.cleaned = reading.ts
             self.hub.store.forget_weather(reading.ts - WEATHER_KEEP)
-            self.hub.store.forget_natural(reading.ts - quakes.KEEP)
 
     def delivery(self, radio_id: str, status: str, by: Optional[str] = None, new_id: Optional[str] = None) -> None:
         with self.sending:

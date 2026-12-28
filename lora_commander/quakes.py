@@ -17,7 +17,6 @@ from typing import List, Optional
 from .places import find_town
 
 SHOWN = 3 * 86400  # si mostrano gli ultimi tre giorni
-KEEP = 30 * 86400
 ALARM_MAG, ALARM_KM, ALARM_AGE = 4.0, 150, 86400  # si avvisa per quelli via radio, forti, vicini e dell'ultimo giorno
 INTERNET = "INGV (Internet)"
 URL = ("https://webservices.ingv.it/fdsnws/event/1/query?starttime={}&minlat=35&maxlat=48&minlon=6&maxlon=19&minmag=2"

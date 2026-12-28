@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from lora_commander.events import read_calls
 from lora_commander.filters import Filter
 from lora_commander.hub import Hub
-from lora_commander.model import Message, Node
+from lora_commander.model import Message, Node, Weather
 from lora_commander.server import Server
 from lora_commander.storage import Store
 
@@ -111,8 +111,9 @@ class EventTest(unittest.TestCase):
                 ElementTree.fromstring(z.read(part))
             sheets = [[["".join(c.itertext()) for c in row] for row in ElementTree.fromstring(
                 z.read(f"xl/worksheets/sheet{i}.xml")).iter("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}row")]
-                for i in range(1, 6)]
-        summary, people, log, track, steps = sheets
+                for i in range(1, 7)]
+        summary, people, log, track, natural, steps = sheets
+        self.assertEqual(len(natural), 1)  # solo l'intestazione
         self.assertEqual([(r[0], r[1], r[2]) for r in people[1:]], [("N1OP", "operatore", "0"),
                          ("N2OP", "operatore tolto", "1"), ("N7EX", "bloccato", "1")])
         self.assertEqual([r[4] for r in log[1:]], ["=1+1 <b>&", "disturbo"])
@@ -124,6 +125,36 @@ class EventTest(unittest.TestCase):
         self.hub.clock.state = lambda: {"ok": False}
         self.hub.change_event("reopen", number)
         self.assertEqual([s["action"] for s in self.store.event_steps(number)][-2:], ["reopen", "clock"])
+
+    def test_report_quakes_and_volcanoes(self):
+        now, board = time.time(), self.hub.boards["a"]
+        board.driver.network = "MeshCom"
+        text = "TERREMOTO M 3.1 a Norcia - Prof. 9 km - " + datetime.fromtimestamp(now - 60, ZoneInfo("UTC")).strftime("%d/%m/%Y %H:%M UTC")
+        volcano = "VULCANI: STROMBOLI [ARANCIONE] 21/12/2025 20:22 ora ITA - INGV VONA"
+
+        def heard(station, body, ts):
+            board.message(Message("a", "rx", station, body, ts=ts))
+        heard("N1Q", text.replace("3.1", "5.5"), now - 90000)  # più di 24 ore prima dell'apertura
+        heard("N2Q", "Esercitazione " + text, now - 3600)
+        self.hub.change_event("open", name="X", calls="N1OP")
+        event = self.hub.event
+        heard("N3Q", text, now + 1)
+        heard("N4Q", text, now + 2)
+        heard("N5Q", volcano, now + 3)
+        event.closed = now + 10
+        self.store.save_event(event)
+        heard("N6Q", text, now + 20)  # dopo la chiusura: non è una provenienza di questo registro
+        heard("N6Q", text.replace("3.1", "4.4"), now + 21)
+        board.weather(Weather("a", "N7Q", "sensor", now + 200 * 86400, temp=1))  # la pulizia del meteo non tocca questi dati
+        with zipfile.ZipFile(io.BytesIO(self.hub.report(event.id)[1])) as z:
+            rows = [[c.get("r")[0] + ":" + "".join(c.itertext()) for c in row] for row in ElementTree.fromstring(
+                z.read("xl/worksheets/sheet5.xml")).iter("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}row")][1:]
+        self.assertEqual([[c for c in r if c[0] in "BDEFGM"] for r in rows], [
+            ["B:terremoto", "D:Norcia (PG)", "E:3.1", "F:9.0", "M:ESERCITAZIONE, prima dell'apertura"],
+            ["B:terremoto", "D:Norcia (PG)", "E:3.1", "F:9.0"],
+            ["B:vulcano", "D:Stromboli", "G:arancione, codice aviazione (VONA)"]])
+        sources = next(c for c in rows[1] if c[0] == "K")
+        self.assertRegex(sources, r"^K:MeshCom N3Q \(.*\); MeshCom N4Q \([^;]*\)$")
 
     def test_errors(self):
         self.assertEqual(read_calls(" iz5iof-11,IW5EIV;iu5kzg\nIZ5IOF "), ["IZ5IOF", "IW5EIV", "IU5KZG"])

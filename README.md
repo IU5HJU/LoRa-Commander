@@ -79,7 +79,7 @@ bene. Conviene accorciare quell'intervallo sugli apparati in campo, per esempio 
 
 **Scarica registro** crea un file Excel (`.xlsx`, si apre anche con LibreOffice), a evento aperto o chiuso, con i fogli:
 riassunto, operatori (ultimo messaggio e ultima posizione), messaggi con orario ed esito, posizioni ricevute durante
-l'evento, operazioni (chi è stato aggiunto, bloccato o tolto, e quando). Comprende anche chi è stato tolto e i diretti a noi
+l'evento, terremoti e vulcani ricevuti via radio (con orario, provenienza e testo), operazioni (chi è stato aggiunto, bloccato o tolto, e quando). Comprende anche chi è stato tolto e i diretti a noi
 di chi è stato bloccato. Una stazione ferma è registrata al massimo ogni 10 minuti. Il file contiene nominativi, testi e
 posizioni: va trattato come riservato.
 

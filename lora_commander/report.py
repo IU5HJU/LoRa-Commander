@@ -11,11 +11,14 @@ from typing import Dict, Iterable, List, Tuple
 from xml.sax.saxutils import escape, quoteattr
 
 from .events import BEFORE, base
+from .quakes import INTERNET
 
 BAD = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # caratteri vietati in XML
 ACTIONS = {"open": "Evento aperto", "reopen": "Evento riaperto", "close": "Evento chiuso", "add": "Aggiunti",
            "block": "Bloccati", "remove": "Tolti",
            "clock": "ATTENZIONE: orologio non sincronizzato, orari da verificare"}
+COLORS = {"green": "verde", "yellow": "giallo", "orange": "arancione", "red": "rosso"}
+KINDS = {"aviation": "codice aviazione (VONA)", "civil": "allerta Protezione Civile", "": "allerta, tipo non indicato"}
 STATUS = {"accepted": "preso in carico", "heard": "ripetuto", "gateway": "arrivato a un gateway", "held": "in custodia",
           "failed": "nessuna conferma", "delivered": "consegnato"}
 MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -83,6 +86,24 @@ def workbook(sheets: List[Tuple[str, List[int], List[list]]]) -> bytes:
     return out.getvalue()
 
 
+def _natural(store, since: float, until: float, local, note) -> List[list]:
+    """Terremoti e avvisi sui vulcani ricevuti via radio nel periodo, nell'ordine di arrivo."""
+    rows = []
+    for item in [*store.quakes_since(0), *store.volcanoes_since(0)]:
+        heard = sorted((o for o in item.origins if o["network"] != INTERNET and since <= o["ts"] <= until), key=lambda o: o["ts"])
+        if not heard:
+            continue
+        first, volcano = heard[0]["ts"], hasattr(item, "volcano")
+        where = ("sconosciuta" if item.lat is None else "del vulcano" if volcano else
+                 "ricavata dal nome del luogo" if item.approx else "trasmessa")
+        rows.append([local(first), "vulcano" if volcano else "terremoto", local(item.ts) if item.time_known else "non indicato",
+                     item.volcano if volcano else item.place, None if volcano else item.mag, None if volcano else item.depth,
+                     f"{COLORS[item.color]}, {KINDS[item.kind]}" if volcano else "", item.lat, item.lon, where,
+                     "; ".join(f"{o['network']} {o['station']} ({local(o['ts']):%d/%m %H:%M:%S})" for o in heard), item.text,
+                     ", ".join(filter(None, ["ESERCITAZIONE" if item.drill else "", note(first)]))])
+    return sorted(rows, key=lambda row: row[0])
+
+
 def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone: tzinfo) -> Tuple[str, bytes]:
     """Nome del file e contenuto. Comprende anche chi è stato tolto o bloccato durante l'evento."""
     def local(ts: float) -> datetime:
@@ -104,12 +125,16 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
     def note(ts: float) -> str:
         return "prima dell'apertura" if ts < event.opened else ""
 
+    natural = _natural(store, since, until, local, note)
     summary = [["Voce", "Valore"], ["Evento", event.name], ["Aperto", local(event.opened)],
                ["Chiuso", local(event.closed) if event.closed else "ancora aperto"], ["Registro creato", local(now)],
                ["Operatori", ", ".join(event.members)], ["Bloccati", ", ".join(event.blocked)],
                ["Messaggi", len(messages)], ["Posizioni", len(positions)],
+               ["Terremoti e vulcani", len(natural)],
                ["Nota", f"Orari: {zone}. Li dà l'orologio del Raspberry. I nominativi ricevuti via radio non sono verificati. Ci sono i messaggi delle"
-                        " 24 ore prima dell'apertura. Non ci sono i messaggi fra estranei all'evento."]]
+                        " 24 ore prima dell'apertura. Non ci sono i messaggi fra estranei all'evento."],
+               ["Nota", "Terremoti e vulcani: solo quelli ricevuti via radio, non sono dati ufficiali. Il codice aviazione (VONA) di un"
+                        " vulcano non è l'allerta per la popolazione."]]
     people = [["Nominativo", "Ruolo", "Messaggi", "Ultimo messaggio", "Ultima posizione", "Apparato", "Latitudine", "Longitudine"]]
     for call in [*ever, *(c for c in event.blocked if c not in ever)]:
         sent = [m["ts"] for m in messages if base(m["sender"]) == call]
@@ -124,11 +149,14 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
                     note(m["ts"])])
     track = [["Orario", "Stazione", "Latitudine", "Longitudine", "Nota"]]
     track += [[local(p["ts"]), p["station"], p["lat"], p["lon"], note(p["ts"])] for p in positions]
+    natural.insert(0, ["Ricevuto", "Tipo", "Avvenuto o emesso", "Luogo", "Magnitudo", "Profondità km", "Livello", "Latitudine", "Longitudine",
+                       "Posizione", "Provenienza", "Testo ricevuto", "Nota"])
     history = [["Orario", "Operazione", "Nominativi"]]
     history += [[local(s["ts"]), ACTIONS.get(s["action"], s["action"]), s["calls"].replace(" ", ", ")] for s in steps]
     plain = unicodedata.normalize("NFKD", event.name).encode("ascii", "ignore").decode().lower()
     slug = re.sub(r"[^a-z0-9]+", "-", plain).strip("-") or "evento"
     name = f"registro-{slug}-{local(event.opened):%Y-%m-%d}.xlsx"
-    return name, workbook([("Evento", [18, 80], summary), ("Operatori", [14, 18, 10, 20, 20, 14, 12, 12], people),
+    return name, workbook([("Evento", [22, 80], summary), ("Operatori", [14, 18, 10, 20, 20, 14, 12, 12], people),
                            ("Messaggi", [20, 10, 13, 13, 70, 20, 28, 18, 10, 9, 20], log),
-                           ("Posizioni", [20, 14, 12, 12, 20], track), ("Operazioni", [20, 18, 60], history)])
+                           ("Posizioni", [20, 14, 12, 12, 20], track),
+                           ("Terremoti e vulcani", [20, 11, 20, 30, 11, 14, 34, 12, 12, 26, 44, 70, 26], natural), ("Operazioni", [20, 18, 60], history)])

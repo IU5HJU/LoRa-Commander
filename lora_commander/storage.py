@@ -108,6 +108,7 @@ class Store:
                 "groups": [r[0] for r in groups]}
 
     # Terremoti e avvisi sui vulcani: stesso trattamento, una tabella ciascuno con i dati in JSON.
+    # Non si cancellano: servono al registro degli eventi, anche mesi dopo.
     def save_quake(self, quake: Quake) -> None:
         self._save_item("quakes", quake)
 
@@ -119,11 +120,6 @@ class Store:
 
     def volcanoes_since(self, ts: float) -> List[Notice]:
         return self._items_since("volcanoes", Notice, ts)
-
-    def forget_natural(self, before: float) -> None:
-        with self._lock, self._db:
-            for table in ("quakes", "volcanoes"):
-                self._db.execute(f"DELETE FROM {table} WHERE ts < ?", (before,))
 
     def _save_item(self, table: str, item) -> None:
         data = asdict(item)
