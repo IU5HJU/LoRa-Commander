@@ -334,7 +334,7 @@ class Hub:
 
     def snapshot(self, chosen: Filter = Filter(), internet: bool = False, watch_rivers: bool = False) -> dict:
         """internet: la pagina mostra la mappa Internet, quindi si aggiungono i terremoti presi dalla rete.
-        watch_rivers: ha acceso l'avviso per le soglie dell'Arno, che vale con qualunque mappa."""
+        watch_rivers: segue almeno un idrometro: l'avviso vale con qualunque mappa."""
         now = time.time()
         with self.lock:
             event = replace(self.event) if self.event else None  # una copia: un'altra postazione può cambiarlo
@@ -417,7 +417,7 @@ class Hub:
                 "volcanoes": [{**asdict(n), "radio": n.radio} for n in volcanoes.current(notices, self.vona.get() if internet else [])],
                 "volcano_feed": self.vona.state() if internet else None,
                 "rivers": [{**asdict(r), "state": r.state, "trend": r.trend} for r in levels_now] if internet else [],
-                "river_alarms": river_alarms, "river_measured": max((r.ts for r in levels_now), default=None),
+                "river_alarms": river_alarms, "river_times": {r.code: r.ts for r in levels_now if r.level is not None},
                 "river_feed": self.rivers.state() if internet or watch_rivers else None,
                 "now": now, "clock": self.clock.state(), "backup": backup.state(), "boards": boards, "nodes": nodes + far, "weather": weather,
                 "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,

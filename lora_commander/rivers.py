@@ -38,6 +38,9 @@ class River:
     change6: Optional[float]
     lat: Optional[float] = None
     lon: Optional[float] = None
+    province: str = ""
+    area: str = ""  # bacino o tratto, "-" se la pagina non lo dice
+    zone: str = ""  # zona di allerta, per esempio A3
 
     @property
     def state(self) -> str:
@@ -89,7 +92,7 @@ def read_page(page: str, now: float, where: Dict[str, Tuple[float, float]]) -> L
         level, first, second = _number(cells[8]), _number(cells[7]), _number(cells[6])
         lat, lon = where.get(cells[0], (None, None))
         out.append(River(cells[0], cells[1], re.sub(r"\s*\((?:GPRS|RADIO)\)$", "", cells[2]), ts, level, first, second, _number(cells[9]),
-                         *(_number(c) for c in cells[10:13]), lat, lon))
+                         *(_number(c) for c in cells[10:13]), lat, lon, *cells[3:6]))
     if not out:
         raise ValueError("nessun idrometro nella pagina")
     return out
@@ -100,25 +103,19 @@ def download() -> List[River]:
         return read_page(reply.read(2_000_000).decode("utf-8", "replace"), time.time(), places())
 
 
-WATCHED = "Arno"
 BACK = 0.05  # metri sotto la soglia prima di dirla finita: un livello che oscilla non deve suonare ogni volta
 
 
 def alarms(rivers: List[River], held: Dict[str, int]) -> List[dict]:
-    """Soglie superate lungo l'Arno, le più gravi prima. held ricorda la soglia raggiunta da ogni idrometro fra una chiamata e l'altra."""
-    worst: Dict[str, dict] = {}
+    """Soglie superate, le più gravi prima: quali stazioni seguire lo sceglie ogni pagina.
+    held ricorda la soglia raggiunta da ogni idrometro fra una chiamata e l'altra."""
+    out = []
     for r in rivers:
-        if r.river != WATCHED:
-            continue
         if r.level is not None:  # senza misura vale l'ultima situazione nota
             before = held.get(r.code, 0)
             held[r.code] = next((n for n, limit in ((2, r.second), (1, r.first))
                                  if limit is not None and r.level >= limit - (BACK if before >= n else 0) - 1e-9), 0)
         number = held.get(r.code, 0)
-        if not number:
-            continue
-        place = re.sub(r"\s+\d$", "", r.name)  # "Firenze Uffizi 2" è un altro sensore nello stesso posto
-        item = {**asdict(r), "place": place, "number": number, "limit": r.second if number == 2 else r.first, "trend": r.trend, "state": r.state}
-        if place not in worst or (number, r.ts) > (worst[place]["number"], worst[place]["ts"]):
-            worst[place] = item
-    return sorted(worst.values(), key=lambda a: (-a["number"], a["place"]))
+        if number:
+            out.append({**asdict(r), "number": number, "limit": r.second if number == 2 else r.first, "trend": r.trend, "state": r.state})
+    return sorted(out, key=lambda a: (-a["number"], a["river"], a["name"]))

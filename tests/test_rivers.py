@@ -56,7 +56,7 @@ class RiverTest(unittest.TestCase):
         held = {}
 
         def now(level, **more):
-            return [(a["place"], a["number"], a["limit"]) for a in alarms(read(row(level=level, **more)), held)]
+            return [(a["name"], a["number"], a["limit"]) for a in alarms(read(row(level=level, **more)), held)]
         self.assertEqual(now("2.99"), [])
         self.assertEqual(now("3.00"), [("Ponte", 1, 3.0)])
         self.assertEqual(now("2.95"), [("Ponte", 1, 3.0)])  # oscilla: non è finita
@@ -66,12 +66,12 @@ class RiverTest(unittest.TestCase):
         self.assertEqual(now("5.44"), [("Ponte", 1, 3.0)])
         self.assertEqual(now("2.94"), [])
         self.assertEqual(now("2.96"), [])
-        self.assertEqual(now("9", river="Sieve"), [])
         self.assertEqual(now("9", first="", second=""), [])
 
-    def test_alarms_same_place_and_order(self):
-        rows = read(row("A", name="Signa", level="4"), row("B", name="Uffizi 3 (GPRS)", level="3.1"), row("C", name="Uffizi 2 (RADIO)", level="6"), row("D", name="Uffizi", level="1"))
-        self.assertEqual([(a["place"], a["number"], a["code"]) for a in alarms(rows, {})], [("Uffizi", 2, "C"), ("Signa", 1, "A")])
+    def test_alarms_on_every_river(self):
+        rows = read(row("A", "Arno", "Signa", level="4"), row("B", "Sieve", "Dicomano (GPRS)", level="3.1"), row("C", "Cecina", "Volterra", level="6"), row("D", "Era", "Capannoli", level="1"))
+        self.assertEqual([(a["river"], a["number"], a["code"]) for a in alarms(rows, {})], [("Cecina", 2, "C"), ("Arno", 1, "A"), ("Sieve", 1, "B")])
+        self.assertEqual((rows[0].province, rows[0].area, rows[0].zone), ("FI", "-", "A3"))
 
     def test_only_on_the_internet_map(self):
         hub = Hub([{"id": "a", "driver": "simulator", "options": {}}], Store())
@@ -83,7 +83,7 @@ class RiverTest(unittest.TestCase):
         [r] = hub.snapshot(internet=True)["rivers"]
         self.assertEqual((r["state"], r["trend"], r["level"]), ("first", 0, 4.0))
         watching = hub.snapshot(watch_rivers=True)  # l'avviso vale con ogni mappa, ma i livelli in Zona non si danno
-        self.assertEqual((watching["rivers"], [a["place"] for a in watching["river_alarms"]], watching["river_feed"]["failed"]), ([], ["Ponte"], False))
+        self.assertEqual((watching["rivers"], [a["name"] for a in watching["river_alarms"]], watching["river_feed"]["failed"]), ([], ["Ponte"], False))
         self.assertIsNone(hub.snapshot()["river_alarms"])
         self.assertLessEqual(set(r), set(watching["river_alarms"][0]))  # la pagina li descrive con la stessa funzione
 
@@ -93,7 +93,7 @@ class RiverTest(unittest.TestCase):
         self.assertIsNone(hub.snapshot(watch_rivers=True)["river_alarms"])
         wait_for(lambda: hub.rivers.failed)
         s = hub.snapshot(watch_rivers=True)
-        self.assertEqual((s["river_alarms"], s["river_feed"], s["river_measured"]), (None, {"time": None, "failed": True}, None))
+        self.assertEqual((s["river_alarms"], s["river_feed"], s["river_times"]), (None, {"time": None, "failed": True}, {}))
 
 
 if __name__ == "__main__":

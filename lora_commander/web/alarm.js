@@ -1,11 +1,12 @@
 // Avvisi con suono e riquadro: meteo rosso, terremoti forti e vicini, operatori in allarme. Ognuno ha la sua spunta, spenta finché non la si mette;
 // le scelte e gli avvisi già visti restano in questo browser.
+// Al posto di check può esserci active(): dice lui se è acceso (fiumi, una spunta per stazione).
 // kinds: { storage, title, check, note, items(state) → [{ keys, name, text, age, fresh, show }], oppure null se i dati mancano }
 "use strict";
 window.RadioAlarm = function (box, el, kinds) {
   let state = null, audio = null, pending = false, drawn = "";
   for (const kind of kinds) {
-    kind.on = localStorage.getItem(kind.storage) === "si"; kind.seen = new Set(); kind.sounded = new Set();
+    kind.on = kind.active ? kind.active() : localStorage.getItem(kind.storage) === "si"; kind.seen = new Set(); kind.sounded = new Set();
     try { kind.seen = new Set(JSON.parse(localStorage.getItem(kind.storage + "Seen") || "[]")); } catch (e) { /* si riparte da zero */ }
     kind.save = () => localStorage.setItem(kind.storage + "Seen", JSON.stringify([...kind.seen]));
   }
@@ -45,6 +46,7 @@ window.RadioAlarm = function (box, el, kinds) {
     let ring = false;
     const groups = [];
     for (const kind of kinds) {
+      if (kind.active) kind.on = kind.active();
       const items = kind.last = kind.items(s) || kind.last || [];  // null: non si sa, resta tutto com'era
       const active = new Set(items.flatMap(item => item.keys));
       // Finita la situazione si dimentica: se torna, avvisa di nuovo.
@@ -78,7 +80,7 @@ window.RadioAlarm = function (box, el, kinds) {
     }));
   }
 
-  for (const kind of kinds) {
+  for (const kind of kinds.filter(k => k.check)) {
     kind.check.checked = kind.on;
     kind.check.onchange = () => {
       kind.on = kind.check.checked;
@@ -92,5 +94,5 @@ window.RadioAlarm = function (box, el, kinds) {
   }
   for (const type of ["pointerup", "keydown"]) document.addEventListener(type, touched);
   hint();
-  return { update };
+  return { update, test: sound };
 };

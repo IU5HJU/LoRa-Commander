@@ -153,6 +153,8 @@
       ...(changes.length ? [changes.join(", ")] : []), ...(has(r.flow) ? ["portata " + num(r.flow, 1) + " m³/s"] : []),
       "Da: Centro Funzionale Regione Toscana (Internet) · misura di " + age(now - r.ts) + (riverOld(r) ? ", DATO VECCHIO" : "") + ", non validata" + (r.lat === null ? " · posizione sconosciuta" : "")];
   }
+  const riverShort = r => [r.name + (has(r.level) ? ": " + metres(r.level) + (r.trend > 0 ? " ↑" : r.trend < 0 ? " ↓" : "") : ": nessuna misura"),
+    (r.state === "first" || r.state === "second" ? "⚠ " + RIVER[r.state][0] + " · " : "") + (has(r.first) || has(r.second) ? [has(r.first) && "soglia 1: " + metres(r.first), has(r.second) && "soglia 2: " + metres(r.second)].filter(Boolean).join(" · ") : "senza soglie: non può avvisare") + (riverOld(r) ? " · DATO VECCHIO" : "")];
   function drawRiver(r, x, y, boxes) {
     const high = r.state === "first" || r.state === "second", color = riverOld(r) ? "#8a9097" : RIVER[r.state][1], size = high ? 12 : view.zoom < 9 && !r.trend ? 5 : 9;
     r.at = [x, y, Math.max(size, 10)];
@@ -572,7 +574,7 @@
 
   window.LoRaMap = {
     colors: COLORS, quakeLines, quakesHere, POINTS, pick,
-    riverLines, riversHere, metres,
+    riverLines, riverShort, riversHere, metres,
     riversToWatch: () => riversHere().filter(r => !riverOld(r) && (r.state === "first" || r.state === "second" || r.trend > 0)).sort((a, b) => riverRank(b) - riverRank(a) || b.change1 - a.change1),
     showRiver(r) { chosenRiver = r.code; chosenMark = chosenQuake = chosenVolcano = selected = null; riversOn = true; riverButton.setAttribute("aria-pressed", "true"); view = { lat: r.lat, lon: r.lon, zoom: Math.max(view.zoom, 12) }; moved = true; redraw(); },
     showPoint(m) { chosenMark = m.id; chosenRiver = chosenQuake = chosenVolcano = selected = null; marksOn = true; pointsButton.setAttribute("aria-pressed", "true"); view = { lat: m.lat, lon: m.lon, zoom: Math.max(view.zoom, 13) }; moved = true; redraw(); },

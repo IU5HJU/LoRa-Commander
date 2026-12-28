@@ -273,13 +273,13 @@ cinque minuti mentre la si guarda; le misure sono ogni 15 minuti circa.
 | Blu grigio | idrometro senza soglie |
 | Grigio chiaro | misura più vecchia di due ore |
 
-La freccia dice se il livello è salito o sceso di almeno 3 cm nell'ultima ora. L'elenco **Fiumi** riporta solo quelli oltre soglia o in
-salita. Il livello è misurato dallo zero di ogni idrometro, quindi può essere negativo e non si confronta fra un posto e l'altro.
+La freccia dice se il livello è salito o sceso di almeno 3 cm nell'ultima ora. Il livello è misurato dallo zero di ogni idrometro, quindi può essere negativo e non si confronta fra un posto e l'altro.
 
-Con la spunta **«Suona se l'Arno supera una soglia»**, in **☰ Strati** sotto Fiumi, la pagina avvisa con suono e riquadro a ogni soglia superata
-lungo l'Arno, con **qualunque mappa** aperta. È spenta di base e vale per il solo browser in cui si mette. Suona una volta per la soglia 1 e
-una per la 2; i sensori dello stesso luogo valgono come uno. L'avviso finisce quando il livello scende 5 cm sotto la soglia. Serve
-Internet: se i dati si fermano, una scritta sulla mappa lo dice.
+**Seguire una stazione.** Nell'elenco **Fiumi**, con la mappa Internet, c'è una spunta accanto a ogni stazione, a ogni fiume e a ogni zona di
+allerta. Se ne possono scegliere quante si vuole, anche lontane tra loro; la ricerca trova fiume, stazione, zona o provincia. Quando una
+stazione spuntata supera una soglia la pagina avvisa con suono e riquadro, una volta per la soglia 1 e una per la 2, con **qualunque
+mappa** aperta. L'avviso finisce quando il livello scende 5 cm sotto la soglia. La scelta vale per il solo browser in cui si fa. Le
+stazioni senza soglie non si possono spuntare. Se i dati si fermano, anche per una sola stazione seguita, una scritta sulla mappa lo dice.
 
 Sono dati **non validati** e **non sostituiscono le allerte ufficiali**. Si leggono da una pagina web: se la Regione ne cambia le
 colonne, lo strato si ferma e lo dice, senza mostrare numeri sbagliati. Posizioni degli idrometri: Regione Toscana, licenza CC BY-SA.
