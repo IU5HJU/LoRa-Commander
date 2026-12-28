@@ -39,10 +39,10 @@ messaggi, quindi far trasmettere le schede vere. Adatto alle prove con schede si
 
 ## Le due pagine
 
-- **Pagina principale** (`/`), per l'operatore: mappa, evento, messaggi, fiumi da seguire, terremoti e vulcani. Del resto dice solo i problemi:
-  una scheda non collegata, la copia su chiavetta in errore, le stazioni meteo in giallo o rosso.
-- **Motore** (`/motore`), dal pulsante in alto a destra: schede, chiavetta, orologio, fonti Internet, ultima misura meteo di ogni stazione e
-  stazioni ascoltate, con ricerca e scelta fra radio e Internet. **In mappa** porta al punto sulla pagina principale.
+- **Pagina principale** (`/`), per l'operatore: mappa, evento, messaggi e fiumi da seguire. Terremoti e vulcani sono sulla mappa; in
+  elenco solo quelli ricevuti via radio senza una posizione. Del resto dice solo i problemi: INGV non raggiungibile, una scheda non collegata, la copia su chiavetta in errore, le stazioni meteo in giallo o rosso.
+- **Motore** (`/motore`), dal pulsante in alto a destra: schede, chiavetta, orologio, fonti Internet, ultima misura meteo di ogni stazione,
+  terremoti, vulcani e stazioni ascoltate, con ricerca e scelta fra radio e Internet. **In mappa** porta al punto sulla pagina principale.
 
 Gli avvisi con suono funzionano solo nella pagina principale: durante un evento va lasciata aperta quella.
 
@@ -264,11 +264,11 @@ ora, arancione nel primo giorno, poi ocra. Toccandolo si vedono luogo, orario, p
   dintorni (licenza CC BY 4.0), aggiornati ogni due minuti mentre la si guarda.
 - Lo stesso terremoto segnalato da più reti o stazioni è uno solo, con l'elenco di chi l'ha segnalato.
 - Se il messaggio dà solo il nome del luogo, la posizione si ricava **senza Internet** da un elenco dei comuni italiani e il
-  bordo è tratteggiato. Se il luogo non è certo il terremoto resta nell'elenco, senza punto in mappa.
+  bordo è tratteggiato. Se il luogo non è certo il terremoto non è in mappa: per 24 ore si legge nella pagina principale, poi nel Motore.
 - I testi con «esercitazione», «test» o «prova» sono grigi e marcati ESERCITAZIONE.
 - Un messaggio radio non è un dato ufficiale: chiunque può trasmetterlo.
 
-Con la spunta **«Avvisa con suono e riquadro»**, sopra l'elenco dei terremoti, la pagina avvisa per quelli **ricevuti via
+Con la spunta **«Avvisa con suono e riquadro»**, in **⚙ Impostazioni**, la pagina avvisa per quelli **ricevuti via
 radio, da magnitudo 4 ed entro 150 km** dalla propria stazione, avvenuti nelle ultime 24 ore; suona se il messaggio è arrivato
 nell'ultima ora. Funziona con qualunque mappa aperta. È spenta di base e vale per il solo browser in cui la si mette. Non avvisa per
 i terremoti senza posizione, né finché la scheda non ha una posizione (trasmessa o in `positions`). Le esercitazioni avvisano, ma

@@ -19,6 +19,8 @@
     <label class="alarm-option"><input type="checkbox" id="silence-alarm-on"> Avvisa con suono e riquadro quando un operatore va in allarme rosso</label>
     <h3>Meteo</h3>
     <label class="alarm-option"><input type="checkbox" id="alarm-on"> Avvisa con suono e riquadro quando una stazione ricevuta via radio diventa rossa</label>
+    <h3>Terremoti</h3>
+    <label class="alarm-option"><input type="checkbox" id="quake-alarm-on"> Avvisa con suono e riquadro per quelli via radio, da M 4 ed entro 150 km da qui</label>
     <div class="label muted">Il suono vale solo per questo dispositivo e le spunte hanno effetto subito, senza «Salva».</div>
     <div id="settings-error" role="alert"></div>
     <div class="actions"><button type="button" class="label" id="settings-cancel">Annulla</button><button type="submit" class="label">Salva</button></div>
@@ -72,6 +74,8 @@
       <div id="river-alarm-state" class="label late" role="alert" hidden></div>
       <div id="silence-alarm-note" class="label" hidden>Suono degli operatori bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div id="alarm-note" class="label" hidden>Suono del meteo bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
+      <div id="quake-alarm-note" class="label" hidden>Suono dei terremoti bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
+      <div id="quake-alarm-place" class="label late" hidden>L'avviso dei terremoti non può funzionare: la scheda non ha ancora una posizione.</div>
       <div id="map-info" hidden></div>
       <div id="map-legend" class="label" hidden></div>
       <div id="map-note" class="label"></div>
@@ -81,6 +85,8 @@
   <div class="side">
     <div id="alert" role="alert"></div>
     <div id="engine-note" class="label" role="alert"></div>
+    <section id="weather-section" hidden><h2>Meteo: situazioni da guardare</h2><div class="panel rows" id="weather-list"></div></section>
+    <section id="lost-section" hidden><h2>Terremoti e vulcani senza posizione</h2><div class="panel rows" id="lost-list"></div></section>
     <section>
       <h2>Evento</h2>
       <div id="event-error" role="alert"></div>
@@ -140,7 +146,6 @@
         <div id="messages"></div>
       </div>
     </section>
-    <section id="weather-section" hidden><h2>Meteo: situazioni da guardare</h2><div class="panel rows" id="weather-list"></div></section>
     <section id="river-section"><h2>Fiumi</h2>
       <div class="label muted" id="river-note"></div>
       <div class="label" id="river-follow"></div>
@@ -153,17 +158,6 @@
         <select id="river-by" aria-label="Raggruppa"><option value="river">Per fiume</option><option value="zone">Per zona di allerta</option></select>
       </div>
       <div class="panel" id="river-list" hidden></div>
-    </section>
-    <section><h2>Terremoti</h2>
-      <label class="alarm-option"><input type="checkbox" id="quake-alarm-on"> Avvisa con suono e riquadro per quelli via radio, da M 4 ed entro 150 km da qui</label>
-      <div id="quake-alarm-note" class="label late" hidden>Suono bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
-      <div id="quake-alarm-place" class="label late" hidden>L'avviso non può funzionare: la scheda non ha ancora una posizione.</div>
-      <div class="label muted" id="quake-note"></div>
-      <div class="panel rows" id="quake-list"></div>
-    </section>
-    <section><h2>Vulcani</h2>
-      <div class="label muted" id="volcano-note"></div>
-      <div class="panel rows" id="volcano-list"></div>
     </section>
   </div>
 </main>
@@ -251,6 +245,8 @@ function show(s) {
   // Il dettaglio sta nella pagina Motore: qui si dicono solo i problemi.
   const copy = s.backup, troubles = s.boards.filter(b => b.status !== "online").map(b => "scheda «" + b.name + "» non collegata" + (b.error ? ": " + b.error : "") + (b.last_contact ? ", ultimo dato " + LoRaMap.age(s.now - b.last_contact) : ""));
   if (LoRaText.backupLate(s)) troubles.push("copia su chiavetta: " + (copy.message || "l'ultima è di " + LoRaMap.age(s.now - copy.time)));
+  if (LoRaMap.internet) for (const [feed, what] of [[s.quake_feed, "terremoti"], [s.volcano_feed, "vulcani"]])
+    if (feed && feed.failed) troubles.push(what + ": INGV non raggiungibile" + (feed.time ? ", in mappa i dati di " + LoRaMap.age(s.now - feed.time) : ""));
   const trouble = troubles.length ? "⚠ " + troubles.join(" · ") : "";
   if ($("engine-note").textContent !== trouble) $("engine-note").textContent = trouble;
 
@@ -294,25 +290,17 @@ function show(s) {
     row.onclick = () => LoRaMap.show(w);
     return row;
   }));
-  // Terremoti e vulcani: stato dello scaricamento dall'INGV e righe da toccare per vederli in mappa.
-  const feedNote = (feed, who = "INGV") => !LoRaMap.internet || !feed ? "" : feed.failed ? ": " + who + " non raggiungibile" + (feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : "")
+  // Sulla mappa non ci possono stare: un avviso via radio senza posizione si dice qui.
+  const lost = [...s.quakes.filter(q => q.radio && q.lat === null && s.now - q.ts < 86400).map(LoRaMap.quakeLines), ...s.volcanoes.filter(v => v.radio && v.lat === null).map(LoRaMap.volcanoLines)];
+  $("lost-section").hidden = !lost.length;
+  $("lost-list").replaceChildren(...lost.map(([title, ...rest]) => el("div", "", el("div", "body", el("div", "title", title), ...rest.map(t => el("div", "label muted", t))))));
+  const feedNote = (feed, who) => !feed ? "" : feed.failed ? ": " + who + " non raggiungibile" + (feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : "")
     : feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : ": scarico…";
-  const natural = (items, lines, show, none) => items.length ? items.slice(0, 20).map(q => {
-    const [title, ...rest] = lines(q);
-    const row = el("div", q.lat === null ? "" : "located", el("div", "body", el("div", "title", title), ...rest.map(t => el("div", "label muted", t))));
-    if (q.lat !== null) row.onclick = () => show(q);
-    return row;
-  }) : [el("div", "empty", none)];
-  const onlyRadio = "solo quelli ricevuti via radio. Sulla mappa Internet ci sono anche quelli dell'INGV";
-  $("quake-note").textContent = "Ultimi 3 giorni, " + (LoRaMap.internet ? "via radio e dall'INGV (Italia e dintorni, da M 2)" + feedNote(s.quake_feed) : onlyRadio) + ".";
-  $("quake-list").replaceChildren(...natural(LoRaMap.quakesHere(), LoRaMap.quakeLines, LoRaMap.showQuake, "Nessun terremoto."));
   // Fiumi: tutte le stazioni, con la spunta per seguirle (rivers.js).
   const levels = LoRaMap.riversHere(), over = levels.filter(r => r.state === "first" || r.state === "second").length;
   $("river-note").textContent = !LoRaMap.internet ? "Livelli da Internet: scegli la mappa Internet per vederli e per scegliere le stazioni." :
     "Toscana, idrometri della Regione" + feedNote(s.river_feed, "Centro Funzionale") + "." + (levels.length ? " Oltre soglia: " + over + ". La spunta accanto a una stazione, a un fiume o a una zona avvisa con suono e riquadro quando supera una soglia." : "");
   rivers.update(s);
-  $("volcano-note").textContent = "Ultimo avviso per ogni vulcano, " + (LoRaMap.internet ? "via radio e dall'INGV" + feedNote(s.volcano_feed) : onlyRadio) + ".";
-  $("volcano-list").replaceChildren(...natural(LoRaMap.volcanoesHere(), LoRaMap.volcanoLines, LoRaMap.showVolcano, "Nessun avviso."));
 }
 
 const rivers = RiverPanel($, el, first => { if (first) alarm.test(); refresh(); });
@@ -379,10 +367,11 @@ $("form").addEventListener("submit", async ev => {
     if (r.ok) { $("text").value = ""; await refresh(); }
   } catch (e) { $("alert").textContent = "Messaggio non inviato: il programma non risponde."; }
 });
-// Dalla pagina Motore: #mappa=lat,lon oppure #mappa=lat,lon,internet
-const spot = /^#mappa=(-?[\d.]+),(-?[\d.]+)(,internet)?$/.exec(location.hash);
+// Dalla pagina Motore: #mappa=lat,lon con in coda ,internet e lo strato da accendere (,quakes o ,volcanoes)
+const spot = /^#mappa=(-?[\d.]+),(-?[\d.]+)(,internet)?(?:,(quakes|volcanoes))?$/.exec(location.hash);
 if (spot) history.replaceState(null, "", location.pathname);
 if (spot && spot[3] && !LoRaMap.internet) document.querySelector("[data-mode=osm]").click();
+if (spot && spot[4] && $(spot[4]).getAttribute("aria-pressed") !== "true") $(spot[4]).click();
 if (spot) LoRaMap.open({ lat: Number(spot[1]), lon: Number(spot[2]) });
 loop();
 </script>

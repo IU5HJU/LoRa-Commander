@@ -18,7 +18,26 @@ window.LoRaText = (function () {
   }
   const alertText = w => w.alert.level ? (w.alert.level === 2 ? "Situazione grave: " : "Attenzione: ") + w.alert.reasons.join(", ") : "";
   const origin = (w, now) => w.network + ": " + (w.source === "text" ? "messaggio METEO" : "sensore della stazione") + " · " + age(now - w.ts) + (w.approx ? " · posizione dal locatore" : "");
+  const quakeName = q => (q.drill ? "ESERCITAZIONE · " : "") + "M " + num(q.mag, 1);
+  const sources = (q, now) => ["Da: " + q.origins.map(o => o.network + (o.station ? " " + o.station + ", ricevuto " + age(now - o.ts) : "")).join("; "),
+    ...(q.text ? ["«" + q.text + "»"] : [])];
+  function quakeLines(q, now) {
+    const when = new Date(q.ts * 1000).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    return [quakeName(q) + (q.place ? " · " + q.place : ""),
+      (q.time_known ? when + " · " + age(now - q.ts) : "orario non indicato, ricevuto " + age(now - q.ts)) + (has(q.depth) ? " · profondità " + num(q.depth) + " km" : ""),
+      ...(q.lat === null ? ["posizione sconosciuta"] : q.approx ? ["posizione ricavata dal nome del luogo"] : []),
+      ...sources(q, now)];
+  }
+  const VOLCANO = { green: ["verde", "#1a7f37"], yellow: ["giallo", "#f2c200"], orange: ["arancione", "#e87500"], red: ["rosso", "#c4001a"] };
+  const KINDS = { aviation: "codice aviazione", civil: "allerta Protezione Civile", "": "allerta, tipo non indicato" };
+  const volcanoName = v => (v.drill ? "ESERCITAZIONE · " : "") + v.volcano + " · " + VOLCANO[v.color][0];
+  function volcanoLines(v, now) {
+    const when = new Date(v.ts * 1000).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    return [volcanoName(v), KINDS[v.kind] + (v.kind === "aviation" ? " (VONA): non è l'allerta per la popolazione" : ""),
+      v.time_known ? "avviso del " + when + " · " + age(now - v.ts) : "orario non indicato, ricevuto " + age(now - v.ts),
+      ...(v.lat === null ? ["posizione sconosciuta"] : []), ...sources(v, now)];
+  }
   // Copia su chiavetta: se manca non è un guasto; lo sono un errore o copie ferme da più di due giorni.
   const backupLate = s => { const c = s.backup; return Boolean(c && (c.result === "error" || (c.result === "ok" && c.message) || (c.time && s.now - c.time > 2 * 86400))); };
-  return { backupLate, num, age, has, WIND, windLevel, longText, alertText, origin };
+  return { VOLCANO, volcanoName, quakeName, quakeLines, volcanoLines, backupLate, num, age, has, WIND, windLevel, longText, alertText, origin };
 })();

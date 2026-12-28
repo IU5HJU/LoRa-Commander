@@ -30,6 +30,7 @@
   if (!LAYERS[layer] && layer !== "") layer = "sri";
 
   const { num, age, has, WIND, windLevel, longText, alertText } = LoRaText, origin = w => LoRaText.origin(w, now);
+  const { VOLCANO, volcanoName, quakeName } = LoRaText, quakeLines = q => LoRaText.quakeLines(q, now), volcanoLines = v => LoRaText.volcanoLines(v, now);
   function shortText(w) {
     const parts = [], over = w.alert.fields;
     if (has(w.temp)) parts.push(num(w.temp) + "°");
@@ -71,16 +72,6 @@
   const here = item => !item.internet || mode === "osm";  // Zona e Quadrati: solo ciò che arriva via radio, senza eccezioni
   const quakesHere = () => quakes.filter(q => q.radio || mode === "osm");
   const quakeColor = q => q.drill ? "#6b7280" : now - q.ts < 3600 ? "#c4001a" : now - q.ts < 86400 ? "#d95f00" : "#8a6d00";
-  const quakeName = q => (q.drill ? "ESERCITAZIONE · " : "") + "M " + num(q.mag, 1);
-  const sources = q => ["Da: " + q.origins.map(o => o.network + (o.station ? " " + o.station + ", ricevuto " + age(now - o.ts) : "")).join("; "),
-    ...(q.text ? ["«" + q.text + "»"] : [])];
-  function quakeLines(q) {
-    const when = new Date(q.ts * 1000).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-    return [quakeName(q) + (q.place ? " · " + q.place : ""),
-      (q.time_known ? when + " · " + age(now - q.ts) : "orario non indicato, ricevuto " + age(now - q.ts)) + (has(q.depth) ? " · profondità " + num(q.depth) + " km" : ""),
-      ...(q.lat === null ? ["posizione sconosciuta"] : q.approx ? ["posizione ricavata dal nome del luogo"] : []),
-      ...sources(q)];
-  }
   function drawQuake(q, x, y) {
     const r = 6 + 4 * q.mag, color = quakeColor(q);
     q.at = [x, y, Math.max(r, 12)];
@@ -156,19 +147,10 @@
   }
 
   // Vulcani: un triangolo del colore dell'avviso. Il codice VONA è per l'aviazione, non è l'allerta per la popolazione.
-  const VOLCANO = { green: ["verde", "#1a7f37"], yellow: ["giallo", "#f2c200"], orange: ["arancione", "#e87500"], red: ["rosso", "#c4001a"] };
-  const KINDS = { aviation: "codice aviazione", civil: "allerta Protezione Civile", "": "allerta, tipo non indicato" };
   const volcanoButton = document.getElementById("volcanoes");
   let volcanoes = [], volcanoesOn = localStorage.getItem("mapVolcanoes") !== "no", chosenVolcano = null;
   const volcanoKey = v => [v.volcano, v.kind, v.drill].join("/");
   const volcanoesHere = () => volcanoes.filter(v => v.radio || mode === "osm");
-  const volcanoName = v => (v.drill ? "ESERCITAZIONE · " : "") + v.volcano + " · " + VOLCANO[v.color][0];
-  function volcanoLines(v) {
-    const when = new Date(v.ts * 1000).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-    return [volcanoName(v), KINDS[v.kind] + (v.kind === "aviation" ? " (VONA): non è l'allerta per la popolazione" : ""),
-      v.time_known ? "avviso del " + when + " · " + age(now - v.ts) : "orario non indicato, ricevuto " + age(now - v.ts),
-      ...(v.lat === null ? ["posizione sconosciuta"] : []), ...sources(v)];
-  }
   function drawVolcano(v, x, y, label) {
     const color = v.drill ? "#6b7280" : VOLCANO[v.color][1];
     v.at = [x, y, 18];

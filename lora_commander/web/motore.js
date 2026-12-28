@@ -17,10 +17,10 @@ function put(id, rows) {  // si ridisegna solo ciò che è cambiato: non si perd
   if (drawn[id] === text) return;
   drawn[id] = text; $(id).replaceChildren(...rows);
 }
-function onMap(x) {
+function onMap(x, layer = "") {
   if (x.lat === null) return [];
   const link = el("a", "go label", "In mappa");
-  link.href = "./#mappa=" + x.lat.toFixed(5) + "," + x.lon.toFixed(5) + (x.internet ? ",internet" : "");
+  link.href = "./#mappa=" + x.lat.toFixed(5) + "," + x.lon.toFixed(5) + (x.internet ? ",internet" : "") + (layer && "," + layer);
   return [link];
 }
 function pick(list, words, text) {
@@ -55,6 +55,16 @@ function show() {
       el("div", "", T.longText(w)),
       el("div", old ? "label late" : "label muted", T.origin(w, s.now) + (old ? ", dato vecchio" : "") + (w.lat === null ? " · posizione sconosciuta, non è in mappa" : ""))), ...onMap(w));
   }) : [el("div", "empty", "Nessun dato meteo.")]);
+
+  // Terremoti e vulcani portano "radio", non "internet": quelli dell'INGV sono da Internet.
+  const net = list => list.map(x => ({ ...x, internet: !x.radio }));
+  const natural = (id, list, lines, note, one, more, none) => {
+    const [found, n] = pick(net(list), words, x => lines(x, s.now).join(" "));
+    $(id + "-note").textContent = note + " " + counted(n, n === 1 ? one : more);
+    put(id, found.length ? found.map(x => { const [title, ...rest] = lines(x, s.now); return el("div", "", el("div", "body", el("div", "title", title), ...rest.map(t => el("div", "label muted", t))), ...onMap(x, id)); }) : [el("div", "empty", none)]);
+  };
+  natural("quakes", s.quakes, T.quakeLines, "Ultimi 3 giorni; quelli dell'INGV: Italia e dintorni, da M 2.", "terremoto", "terremoti", "Nessun terremoto.");
+  natural("volcanoes", s.volcanoes, T.volcanoLines, "Ultimo avviso per ogni vulcano.", "avviso", "avvisi", "Nessun avviso.");
 
   const [nodes, all] = pick(s.nodes.slice().sort((a, b) => (a.internet ? 1 : 0) - (b.internet ? 1 : 0) || b.last_seen - a.last_seen), words, n => (n.name || "") + " " + n.node_id + " " + (n.comment || ""));
   $("nodes-note").textContent = counted(all, all === 1 ? "stazione" : "stazioni");
