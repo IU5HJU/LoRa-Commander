@@ -182,6 +182,19 @@ MeshCom è segnato «(Internet)» (con il nodo collegato via Bluetooth non si pu
 Dopo un'ora l'etichetta diventa **grigia**, con l'età del dato; dopo un giorno sparisce. Sono valori scritti da chi li
 trasmette: il programma scarta solo quelli impossibili.
 
+**Vento.** Il pulsante **Vento** mostra una freccia per ogni stazione che lo misura, sia APRS sia dai messaggi `METEO` e `WX`. La
+freccia **punta dove va il vento**; toccandola si legge da dove viene. Un cerchio vuol dire calma, o direzione non trasmessa.
+
+| Freccia | Vento |
+|---|---|
+| Verde | debole, sotto 20 km/h |
+| Blu | moderato, da 20 km/h |
+| Arancione | forte, da 40 km/h |
+| Rossa | molto forte, da 62 km/h |
+| Grigia | dato più vecchio di un'ora |
+
+Conta il vento medio, non la raffica. Come tutto il resto, le stazioni ricevute da Internet si vedono solo sulla mappa Internet.
+
 L'etichetta diventa **gialla** o **rossa**, e la stazione sale in cima all'elenco, quando un valore raggiunge queste soglie:
 
 | | Gialla | Rossa |

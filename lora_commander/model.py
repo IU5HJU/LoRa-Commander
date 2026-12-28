@@ -57,6 +57,7 @@ class Weather:
     rain_day: Optional[float] = None  # mm da mezzanotte
     wind: Optional[float] = None  # km/h
     gust: Optional[float] = None  # km/h
+    wind_dir: Optional[float] = None  # gradi da cui soffia, 0 = nord; None anche con calma di vento
     pressure: Optional[float] = None  # hPa, al livello del mare
     pressure_local: Optional[float] = None  # hPa, alla quota della stazione
     internet: bool = False  # non arriva via radio: resta solo in memoria

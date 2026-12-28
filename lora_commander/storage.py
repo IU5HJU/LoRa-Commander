@@ -35,6 +35,8 @@ class Store:
             texts = ("board_id", "station", "source", "place")
             self._db.execute("CREATE TABLE IF NOT EXISTS weather (id INTEGER PRIMARY KEY, " + ", ".join(
                 f"{f} {'TEXT' if f in texts else 'REAL'}" for f in WEATHER_FIELDS) + ")")
+            if "wind_dir" not in {row["name"] for row in self._db.execute("PRAGMA table_info(weather)")}:
+                self._db.execute("ALTER TABLE weather ADD COLUMN wind_dir REAL")
             self._db.execute("CREATE INDEX IF NOT EXISTS weather_ts ON weather (ts)")
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS stations (board_id TEXT, node_id TEXT, name TEXT, last_seen REAL,"

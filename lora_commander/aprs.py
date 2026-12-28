@@ -168,6 +168,9 @@ def _position(sender: str, text: str) -> Optional[Packet]:
             lat = 90 - _base91(text[1:5]) / 380926
             lon = -180 + _base91(text[5:9]) / 190463
             comment, symbol = text[13:], text[9]
+            # Stazione meteo: il vento sta nei due caratteri di rotta e velocità; si riscrive come nel formato esteso.
+            if symbol == "_" and re.match(r"g[\d. ]{3}t", comment) and "!" <= text[10] <= "z" and (ord(text[12]) - 33) & 0x18 != 0x10:
+                comment = f"{(ord(text[10]) - 33) * 4:03d}/{round((1.08 ** (ord(text[11]) - 33) - 1) * 1.150779):03d}{comment}"
     except ValueError:
         return None
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):

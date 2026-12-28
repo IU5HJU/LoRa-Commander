@@ -57,11 +57,12 @@
   .modes button { display:grid; align-content:center; justify-items:center; line-height:16px; }
   .modes small { font-size:11px; line-height:13px; font-weight:400; }
   .zoom { right:12px; bottom:24px; flex-direction:column; }
-  .weather { top:68px; left:12px; }
+  .weather { top:68px; left:12px; max-width:calc(100% - 24px); flex-wrap:wrap; }
+  @media (max-width:560px) { .weather button { padding:0 10px; } }
   .weather select { min-height:40px; border:0; border-radius:20px; max-width:180px; }
   [hidden] { display:none !important; }
   .map-bottom { position:absolute; left:12px; bottom:24px; max-width:calc(100% - 96px); display:grid; gap:8px; justify-items:start; pointer-events:none; }
-  #map-legend, #map-info, #map-online, #silence-alarm-note { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
+  #map-legend, #wind-legend, #map-info, #map-online, #silence-alarm-note { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
   #map-legend > div:last-child { display:flex; flex-wrap:wrap; gap:2px 10px; margin-top:4px; }
   #alarm { position:fixed; top:64px; left:50%; transform:translateX(-50%); z-index:4; width:min(560px, calc(100% - 24px)); max-height:60vh; overflow:auto; background:#b3261e; color:#fff; border:2px solid #fff; border-radius:12px; padding:12px 16px; box-shadow:0 4px 16px #0008; display:grid; gap:8px; }
   #alarm .row { display:grid; justify-items:start; text-align:left; width:100%; height:auto; min-height:44px; padding:6px 10px; border-radius:8px; background:#0003; color:#fff; font:inherit; }
@@ -115,7 +116,8 @@
   .alert1, .alert2 { border-radius:4px; padding:2px 8px; width:fit-content; font-weight:600; }
   .alert1 { background:#ffd23f; color:#191c20; }
   .alert2 { background:#b3261e; color:#fff; }
-  #map-legend i { display:inline-block; width:12px; height:12px; margin-right:4px; vertical-align:-2px; border:1px solid #0003; }
+  #wind-legend { display:flex; flex-wrap:wrap; gap:2px 10px; }
+  #map-legend i, #wind-legend i { display:inline-block; width:12px; height:12px; margin-right:4px; vertical-align:-2px; border:1px solid #0003; }
   .late { color:var(--error); font-weight:500; }
   #map-note { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
   #map-note:empty { display:none; }
@@ -202,6 +204,7 @@
     </div>
     <div class="overlay weather">
       <button type="button" class="label" id="weather">Meteo</button>
+      <button type="button" class="label" id="wind">Vento</button>
       <button type="button" class="label" id="quakes">Terremoti</button>
       <button type="button" class="label" id="volcanoes">Vulcani</button>
       <select id="layer" class="label" aria-label="Strato meteo da Internet" hidden></select>
@@ -211,6 +214,7 @@
       <div id="map-online" class="label" hidden></div>
       <div id="silence-alarm-note" class="label" hidden>Suono degli operatori bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div id="map-info" hidden></div>
+      <div id="wind-legend" class="label" hidden></div>
       <div id="map-legend" class="label" hidden></div>
       <div id="map-note" class="label"></div>
     </div>

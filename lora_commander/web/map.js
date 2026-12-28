@@ -45,8 +45,36 @@
   }
   function longText(w) {
     return [["temp", "", " °C", 1], ["humidity", "umidità ", "%", 0], ["rain", "pioggia ", " mm", 1], ["rain_day", "da mezzanotte ", " mm", 1],
-      ["wind", "vento ", " km/h", 0], ["gust", "raffica ", " km/h", 0], ["pressure", "pressione ", " hPa", 1], ["pressure_local", "pressione in quota ", " hPa", 1]]
-      .filter(([key]) => has(w[key])).map(([key, before, unit, digits]) => before + num(w[key], digits) + unit).join(" · ");
+      ["wind", "", "", 0], ["gust", "raffica ", " km/h", 0], ["pressure", "pressione ", " hPa", 1], ["pressure_local", "pressione in quota ", " hPa", 1]]
+      .filter(([key]) => has(w[key])).map(([key, before, unit, digits]) => key === "wind" ? windText(w) : before + num(w[key], digits) + unit).join(" · ");
+  }
+  // Vento: la freccia punta dove va, come sulle carte; il testo dice da dove viene. Le soglie forte e molto forte sono quelle
+  // gialla e rossa di weather.py; 20 km/h separa la brezza (fino a forza 3 Beaufort) dal vento moderato.
+  const WIND = [[62, "molto forte", "#c4001a", 5.5], [40, "forte", "#e87500", 5], [20, "moderato", "#0b62c4", 4], [1, "debole", "#1a7f37", 3], [0, "calma", "#1a7f37", 3]];
+  const windButton = document.getElementById("wind"), windLegend = document.getElementById("wind-legend");
+  let windOn = localStorage.getItem("mapWind") !== "no";
+  const windLevel = w => WIND.find(([from]) => w.wind >= from);
+  const COMPASS = ["nord", "nord-est", "est", "sud-est", "sud", "sud-ovest", "ovest", "nord-ovest"];
+  const windText = w => !has(w.wind) ? "" : w.wind < 1 ? "vento calmo" : "vento " + windLevel(w)[1] + " " + num(w.wind) + " km/h" +
+    (has(w.wind_dir) ? " da " + COMPASS[Math.round(w.wind_dir / 45) % 8] + " (" + num(w.wind_dir) + "°)" : ", direzione non indicata");
+  function drawWind(w, x, y) {
+    const old = now - w.ts > STALE, [, , color, thick] = windLevel(w), paint = old ? "#6b7280" : color;
+    w.windAt = [x, y];
+    const path = () => {
+      g.beginPath();
+      if (w.wind < 1 || !has(w.wind_dir)) { g.arc(0, 0, 13, 0, 7); return; }  // calma o direzione sconosciuta: un cerchio
+      g.moveTo(0, 24); g.lineTo(0, -22); g.moveTo(-9, -12); g.lineTo(0, -24); g.lineTo(9, -12);
+    };
+    g.save(); g.translate(x, y); g.rotate(((w.wind_dir || 0) + 180) * Math.PI / 180);
+    g.lineCap = g.lineJoin = "round";
+    path(); g.lineWidth = thick + 4; g.strokeStyle = "#fff"; g.stroke();
+    path(); g.lineWidth = thick; g.strokeStyle = paint; g.stroke();
+    g.restore();
+    const gust = has(w.gust) && w.gust >= 60;  // con il meteo acceso i numeri sono già nell'etichetta
+    if (weatherOn || (view.zoom < 7 && w.wind < 40 && !gust)) return;
+    const text = num(w.wind) + (gust ? " raff. " + num(w.gust) : "") + " km/h" + (old ? " · " + age(now - w.ts) : "");
+    g.font = "700 11px system-ui, sans-serif"; g.textAlign = "center"; g.lineWidth = 4; g.lineJoin = "round"; g.strokeStyle = "#fff";
+    g.strokeText(text, x, y + 39); g.fillStyle = paint; g.fillText(text, x, y + 39);
   }
   const alertText = w => w.alert.level ? (w.alert.level === 2 ? "Situazione grave: " : "Attenzione: ") + w.alert.reasons.join(", ") : "";
   const origin = w => w.network + ": " + (w.source === "text" ? "messaggio METEO" : "sensore della stazione") + " · " + age(now - w.ts) + (w.approx ? " · posizione dal locatore" : "");
@@ -148,17 +176,17 @@
   function drawWeather(w, x, y) {
     const text = shortText(w), old = now - w.ts > STALE, level = w.alert.level;
     g.font = "600 12px system-ui, sans-serif"; g.textAlign = "left";
-    const width = g.measureText(text).width + 10;
-    g.fillStyle = old ? "#6b7280" : ["#0b4f8a", "#ffd23f", "#b3261e"][level]; g.fillRect(x + 10, y + 10, width, 18);
+    const width = g.measureText(text).width + 10, down = w.windAt ? 28 : 10;  // sotto la freccia del vento, se c'è
+    g.fillStyle = old ? "#6b7280" : ["#0b4f8a", "#ffd23f", "#b3261e"][level]; g.fillRect(x + 10, y + down, width, 18);
     if (level) {  // un dato vecchio resta grigio: il colore è solo sul bordo
-      g.lineWidth = 2; g.strokeStyle = !old ? "#191c20" : level === 2 ? "#b3261e" : "#ffd23f"; g.strokeRect(x + 10, y + 10, width, 18);
+      g.lineWidth = 2; g.strokeStyle = !old ? "#191c20" : level === 2 ? "#b3261e" : "#ffd23f"; g.strokeRect(x + 10, y + down, width, 18);
     }
-    g.fillStyle = level === 1 && !old ? "#191c20" : "#fff"; g.fillText(text, x + 15, y + 23);
-    w.box = [x - 9, y - 10, x + 10 + width, y + 28];
+    g.fillStyle = level === 1 && !old ? "#191c20" : "#fff"; g.fillText(text, x + 15, y + down + 13);
+    w.box = [x - 9, y - 10, x + 10 + width, y + down + 18];
   }
 
   function drawInfo() {
-    const list = weatherOn && selected ? weather.filter(w => w.station === selected) : [];
+    const list = (weatherOn || windOn) && selected ? weather.filter(w => w.station === selected) : [];
     const shaken = quakesOn && chosenQuake ? quakesHere().find(q => quakeKey(q) === chosenQuake) : null;
     const volcano = volcanoesOn && chosenVolcano ? volcanoesHere().find(v => volcanoKey(v) === chosenVolcano) : null;
     infoBox.hidden = !list.length && !shaken && !volcano;
@@ -263,7 +291,8 @@
       g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = "#7b4fa3"; g.fill(); g.lineWidth = 1.5; g.strokeStyle = "#fff"; g.stroke();
       if (view.zoom < 10.5) return;
       g.font = "500 11px system-ui, sans-serif"; g.textAlign = "left"; g.lineWidth = 3; g.lineJoin = "round";
-      g.strokeText(p.name || p.node_id, x + 8, y + 4); g.fillStyle = "#5b3480"; g.fillText(p.name || p.node_id, x + 8, y + 4);
+      const at = x + 8 + (p.shift || 0);
+      g.strokeText(p.name || p.node_id, at, y + 4); g.fillStyle = "#5b3480"; g.fillText(p.name || p.node_id, at, y + 4);
       return;
     }
     const color = pointColor(p), strong = p.operator && !p.own;
@@ -271,9 +300,9 @@
     if (p.own) g.rect(x - 7, y - 7, 14, 14); else g.arc(x, y, 7, 0, 7);
     g.fillStyle = color; g.fill(); g.lineWidth = 2; g.strokeStyle = "#fff"; g.stroke();
     g.font = (strong ? "600" : "500") + " 12px system-ui, sans-serif"; g.textAlign = "left";
-    const name = pointName(p), width = g.measureText(name).width;
-    g.fillStyle = strong ? color : "rgba(255,255,255,.9)"; g.fillRect(x + 10, y - 9, width + 8, 18);
-    g.fillStyle = strong && p.level !== "warn" ? "#fff" : "#191c20"; g.fillText(name, x + 14, y + 4);
+    const name = pointName(p), width = g.measureText(name).width, at = x + 10 + (p.shift || 0);  // più in là della freccia del vento
+    g.fillStyle = strong ? color : "rgba(255,255,255,.9)"; g.fillRect(at, y - 9, width + 8, 18);
+    g.fillStyle = strong && p.level !== "warn" ? "#fff" : "#191c20"; g.fillText(name, at + 4, y + 4);
   }
 
   const vector = VectorMap(() => redraw());
@@ -304,9 +333,17 @@
         drawVolcano(v, worldX(v.lon, view.zoom) - left + 36 * n, worldY(v.lat, view.zoom) - top, [26, -20, 42][n] ?? 58);
       }
     }
-    const place = p => drawPoint(p, worldX(p.lon, view.zoom) - left, worldY(p.lat, view.zoom) - top);
+    // Una freccia per stazione, la misura più recente che ha il vento. Le più deboli sotto, le vecchie sotto a tutte.
+    const winds = new Map(), force = w => (now - w.ts > STALE ? 0 : 1000) + w.wind;
+    for (const item of weather) {
+      item.windAt = null;
+      if (windOn && item.lat !== null && has(item.wind) && !(winds.get(item.station)?.ts > item.ts)) winds.set(item.station, item);
+    }
+    const place = p => drawPoint(winds.has(p.node_id) ? { ...p, shift: 16 } : p, worldX(p.lon, view.zoom) - left, worldY(p.lat, view.zoom) - top);
     points.filter(p => !p.operator).forEach(place);
     // Una sola etichetta per stazione: la misura fresca più grave, altrimenti la più recente. Le più gravi si disegnano sopra.
+    for (const item of [...winds.values()].sort((a, b) => force(a) - force(b))) drawWind(item, worldX(item.lon, view.zoom) - left, worldY(item.lat, view.zoom) - top);
+    windLegend.hidden = !winds.size;
     const urgency = w => now - w.ts > STALE ? -1 : w.alert.level, labels = new Map();
     for (const item of weather) {
       item.box = null;
@@ -314,6 +351,7 @@
       const other = labels.get(item.station);
       if (!other || urgency(item) > urgency(other) || (urgency(item) === urgency(other) && item.ts > other.ts)) labels.set(item.station, item);
     }
+    for (const [station, item] of labels) if (winds.has(station)) item.windAt = winds.get(station).windAt;
     for (const item of [...labels.values()].sort((a, b) => urgency(a) - urgency(b)))
       drawWeather(item, worldX(item.lon, view.zoom) - left, worldY(item.lat, view.zoom) - top);
     points.filter(p => p.operator).forEach(place);  // gli operatori dell'evento stanno sopra a tutto, meteo compreso
@@ -355,11 +393,12 @@
     const p = local(e);
     if (!pressed || Math.hypot(p.x - pressed.x, p.y - pressed.y) > 6) return;
     const hit = weather.slice().sort((a, b) => a.alert.level - b.alert.level).filter(w => w.box && p.x >= w.box[0] && p.x <= w.box[2] && p.y >= w.box[1] && p.y <= w.box[3]).pop();
-    selected = hit ? hit.station : null;
+    const blown = hit || !windOn ? null : weather.filter(w => w.windAt && Math.hypot(p.x - w.windAt[0], p.y - w.windAt[1]) <= 24).pop();
+    selected = hit || blown ? (hit || blown).station : null;
     const near = v => v.at && Math.hypot(p.x - v.at[0], p.y - v.at[1]) <= v.at[2];
-    const volcano = hit || !volcanoesOn ? null : volcanoes.filter(near).pop();
+    const volcano = selected || !volcanoesOn ? null : volcanoes.filter(near).pop();
     chosenVolcano = volcano ? volcanoKey(volcano) : null;
-    const shaken = hit || volcano || !quakesOn ? null : quakes.filter(near).sort((a, b) => a.mag - b.mag)[0];
+    const shaken = selected || volcano || !quakesOn ? null : quakes.filter(near).sort((a, b) => a.mag - b.mag)[0];
     chosenQuake = shaken ? quakeKey(shaken) : null; redraw();
   });
   canvas.addEventListener("pointermove", e => {
@@ -395,6 +434,14 @@
   weatherButton.onclick = () => {
     weatherOn = !weatherOn; localStorage.setItem("mapWeather", weatherOn ? "si" : "no");
     weatherButton.setAttribute("aria-pressed", String(weatherOn)); redraw();
+  };
+  windLegend.replaceChildren(...[["#1a7f37", "debole"], ["#0b62c4", "moderato 20"], ["#e87500", "forte 40"], ["#c4001a", "molto forte 62 km/h"]].map(([color, text]) => {
+    const swatch = document.createElement("i"), item = document.createElement("span"); swatch.style.background = color; item.append(swatch, text); return item;
+  }), "→ dove va il vento");
+  windButton.setAttribute("aria-pressed", String(windOn));
+  windButton.onclick = () => {
+    windOn = !windOn; localStorage.setItem("mapWind", windOn ? "si" : "no");
+    windButton.setAttribute("aria-pressed", String(windOn)); redraw();
   };
   quakeButton.setAttribute("aria-pressed", String(quakesOn));
   quakeButton.onclick = () => {

@@ -19,6 +19,8 @@ FIELDS = {
     "gust": re.compile(r"\braffic(?:a|he)" + NUMBER + r"\s*km/h", re.I),
     "pressure": re.compile(r"\b(?:press(?:ione)?|qnh)\.?" + NUMBER, re.I),
 }
+# Direzione: "WDIR: 112°" oppure subito dopo la velocità, "VENTO: 15.6km/h 29deg".
+DIRECTION = re.compile(r"\bwdir\s*[:=]?\s*(\d{1,3})\b|\b(?:vento|wspd)\s*[:=]?\s*[\d.,]+\s*km/h\s+(\d{1,3})\s*(?:deg|°)", re.I)
 # Fuori da questi limiti il valore è un errore e si scarta.
 LIMITS = {"temp": (-50, 60), "humidity": (1, 100), "rain": (0, 500), "rain_day": (0, 2000), "wind": (0, 400),
           "gust": (0, 400), "pressure": (850, 1100), "pressure_local": (300, 1100)}
@@ -64,6 +66,13 @@ def clean(values: dict) -> dict:
     return out
 
 
+def direction(values: dict, degrees: Optional[str]) -> dict:
+    """Aggiunge la direzione, che da sola o con vento zero non dice nulla (molte stazioni ferme mandano 000)."""
+    if values.get("wind") and degrees and degrees.strip(" .") and int(degrees) <= 360:
+        values["wind_dir"] = float(int(degrees) % 360)
+    return values
+
+
 def from_text(board_id: str, station: str, text: str, ts: float) -> Optional[Weather]:
     """Legge un testo METEO; None se non lo è o se contiene meno di due valori."""
     title = TITLE.match(text)
@@ -75,6 +84,8 @@ def from_text(board_id: str, station: str, text: str, ts: float) -> Optional[Wea
         return None
     if values.get("pressure", 1000) < SEA_LEVEL:  # sotto non è una pressione al livello del mare: è quella in quota
         values["pressure_local"] = values.pop("pressure")
+    toward = DIRECTION.search(text)
+    direction(values, toward and (toward[1] or toward[2]))
     return Weather(board_id, station, "text", ts, place=title[1][:40], **values)
 
 
@@ -99,7 +110,7 @@ def from_aprs(board_id: str, station: str, comment: str, ts: float) -> Optional[
                     "gust": number(match["gust"], 1.609344), "rain": number(rest.get("r"), 0.254),
                     "rain_day": number(rest.get("P"), 0.254), "pressure": number(rest.get("b"), 0.1),
                     "humidity": 100 if rest.get("h") == "00" else number(rest.get("h"), 1)})
-    return Weather(board_id, station, "sensor", ts, **values) if len(values) >= 2 else None
+    return Weather(board_id, station, "sensor", ts, **direction(values, match["dir"])) if len(values) >= 2 else None
 
 
 def from_meshcom(board_id: str, station: str, item: dict, ts: float) -> Optional[Weather]:

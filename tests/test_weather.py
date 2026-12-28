@@ -4,6 +4,7 @@ import time
 import unittest
 from pathlib import Path
 
+from lora_commander.aprs import Frame, parse
 from lora_commander.hub import Hub
 from lora_commander.model import Message, Node, Weather
 from lora_commander.radar import HALF, LayerTimes, random_tile
@@ -26,21 +27,40 @@ class ParseTest(unittest.TestCase):
         text = "METEO FIRENZE JN53os  - TEMP: 10°C RH: 68% PCPN : 0.0mm WSPD: 2Km/h WDIR: 112° QNH: 1015.92hPa"
         self.assertEqual(from_text("a", "N0CALL-1", text, 5.0), Weather(
             "a", "N0CALL-1", "text", 5.0, place="FIRENZE JN53os", temp=10, humidity=68, rain=0, wind=2,
-            pressure=1015.92))
+            wind_dir=112, pressure=1015.92))
 
     def test_real_wx_text(self):
         w = from_text("a", "N0CALL-10", "WX N0CALL-10 Montecarelli (FI) JN53pb TEMP: 4.6C HUM: 87% PRESS: 937.6hPa VENTO: 15.6km/h 29deg PIOGGIA: 0.00mm METEO: Nuvoloso", 5.0)
         self.assertEqual(w, Weather("a", "N0CALL-10", "text", 5.0, place="Montecarelli (FI) JN53pb", temp=4.6, humidity=87, rain=0,
-                                    wind=15.6, pressure_local=937.6))
+                                    wind=15.6, wind_dir=29, pressure_local=937.6))
         w = from_text("a", "X", "WX N0CALL-10 Livorno (LI) JN53dn - Temp: 4.0C Umid: 86% Press: 1020.0hPa Vento: 6.0km/h 52deg", 5.0)
-        self.assertEqual((w.place, w.humidity, w.pressure), ("Livorno (LI) JN53dn", 86, 1020))
+        self.assertEqual((w.place, w.humidity, w.pressure, w.wind_dir), ("Livorno (LI) JN53dn", 86, 1020, 52))
 
     def test_aprs_weather(self):
         w = from_aprs("a", "X", "220/010g020t077r010p000P050h50b09900 stazione", 5.0)
-        self.assertEqual(w, Weather("a", "X", "sensor", 5.0, temp=25, humidity=50, rain=2.5, rain_day=12.7, wind=16.1, gust=32.2, pressure=990))
+        self.assertEqual(w, Weather("a", "X", "sensor", 5.0, temp=25, humidity=50, rain=2.5, rain_day=12.7, wind=16.1, gust=32.2, wind_dir=220, pressure=990))
         self.assertEqual(from_aprs("a", "X", ".../...g...t023h00", 5.0).humidity, 100)
         for comment in ("", "casa", "088/036", ".../...g...t..."):
             self.assertIsNone(from_aprs("a", "X", comment, 5.0), comment)
+
+    def test_wind_direction(self):
+        for comment, expected in (("360/010g020t077", 0), ("000/010g020t077", 0), ("000/000g000t077", None), ("180/000g000t077", None),
+                                  (".../010g020t077", None), ("400/010g020t077", None), ("c090s010g020t077", 90)):
+            self.assertEqual(from_aprs("a", "X", comment, 5.0).wind_dir, expected, comment)
+        for wind, expected in (("Vento: 8Km/h", None), ("Vento: 0Km/h 90deg", None), ("Vento: 8 km/h 270°", 270), ("WSPD: 8km/h WDIR: 999°", None)):
+            self.assertEqual(from_text("a", "X", "METEO X - Temp: 7C Umid: 91% " + wind + " Press: 1020hPa", 5.0).wind_dir, expected, wind)
+
+    def test_compressed_aprs_wind(self):  # esempio della specifica APRS 1.0.1: rotta 88 gradi, 36,2 nodi
+        text = b"=/5L!!<*e7_7P[g005t077r000p000P000h50b09900"
+        packet = parse(Frame("X", "APRS", [], text))
+        w = from_aprs("a", "X", packet.comment, 5.0)
+        self.assertEqual((w.wind_dir, w.wind, w.gust, w.temp), (88, 67.6, 8, 25))
+        self.assertEqual(from_aprs("a", "X", parse(Frame("X", "APRS", [], text.replace(b"_7P", b"_  "))).comment, 5.0).wind, None)
+
+    def test_direction_survives_a_restart(self):
+        store = Store()
+        store.add_weather(Weather("a", "X", "text", 5.0, wind=10, wind_dir=90))
+        self.assertEqual(store.weather_since(0)[0].wind_dir, 90)
 
     def test_negative_comma_and_gust(self):
         w = from_text("a", "X", "Meteo Abetone: Temp -3,5°C Vento 40 km/h Raffica: 72 Km/h", 5.0)
