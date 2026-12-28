@@ -19,12 +19,13 @@ window.EventPanel = function ($, el, changed) {
   }
   // Un operatore per riga: ultimo contatto, posizione in mappa, tasto per toglierlo.
   function member(call, s) {
-    const heard = event.contacts[call], silent = event.silent.includes(call);
-    const place = s.nodes.filter(n => !n.internet && n.lat !== null && n.node_id.toUpperCase().split("-")[0] === call).sort((a, b) => b.last_seen - a.last_seen)[0];
+    const heard = event.contacts[call], online = event.online[call], silent = event.silent.includes(call);
+    const place = s.nodes.filter(n => !n.double && n.lat !== null && n.node_id.toUpperCase().split("-")[0] === call).sort((a, b) => b.last_seen - a.last_seen)[0];
     const show = button("", () => { if (place) LoRaMap.show(place); }, "member" + (silent ? " silent" : ""));
     show.append(el("strong", "", (silent ? "⚠ " : "") + call),
-      el("span", "label", (heard ? "sentito " + LoRaMap.age(s.now - heard) : "mai sentito") +
-        (!place ? " · posizione sconosciuta" : place.located ? " · posizione di " + LoRaMap.age(s.now - place.located) : "")));
+      el("span", "label", (heard ? "sentito via radio " + LoRaMap.age(s.now - heard) : "mai sentito via radio") +
+        (online ? " · da Internet " + LoRaMap.age(s.now - online) : "") +
+        (!place ? " · posizione sconosciuta" : place.located ? " · posizione di " + LoRaMap.age(s.now - place.located) + " (" + place.node_id + (place.internet ? ", Internet" : "") + ")" : "")));
     if (place) show.title = "Mostra in mappa";
     const drop = button("✕", () => { if (confirm("Togliere " + call + " dall'evento?")) send("remove", { calls: call }); });
     drop.setAttribute("aria-label", "Togli " + call);
@@ -56,7 +57,7 @@ window.EventPanel = function ($, el, changed) {
       event = s.event;
       // Si ridisegna solo se cambia qualcosa di visibile: i tempi sono in minuti.
       const rows = event ? event.members.map(call => member(call, s)) : [];
-      const silent = event ? event.silent.map(c => c + " (" + (event.contacts[c] ? LoRaMap.age(s.now - event.contacts[c]) : "mai sentito") + ")") : [];
+      const silent = event ? event.silent.map(c => { const last = Math.max(event.contacts[c] || 0, event.online[c] || 0); return c + " (" + (last ? LoRaMap.age(s.now - last) : "mai sentito") + ")"; }) : [];
       const now = JSON.stringify([event && [event.id, event.name, event.blocked], silent, rows.map(r => r.textContent), s.past_events]);
       if (now === drawn) return;
       drawn = now;

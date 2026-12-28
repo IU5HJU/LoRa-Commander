@@ -75,17 +75,43 @@ class InternetTest(unittest.TestCase):
         self.net("N8DS-B>APDG01,TCPIP*,qAC,N8DS-BS:!4330.00N/01100.00E&")  # SSID con lettera, non valido in radio
         self.hear("radio", aprs.build_frame("N2OP-7", "APZTST", [], b"!4340.00N/01050.00E-via radio"))
         radio, all_ = self.hub.snapshot(), self.hub.snapshot(internet=True)
-        self.assertEqual([n["node_id"] for n in radio["nodes"]], ["N2OP-7"])
+        self.assertEqual({n["node_id"] for n in radio["nodes"]}, {"N2OP-7", "N1OP-9"})  # dell'evento, quindi su ogni mappa
         self.assertEqual({n["node_id"]: (n["internet"], n["operator"]) for n in all_["nodes"]},
                          {"N2OP-7": (False, True), "N1OP-9": (True, True), "N7WX": (True, False), "N8DS-B": (True, False)})
         self.assertEqual(radio["weather"], [])
         [w] = all_["weather"]
         self.assertEqual((w["station"], w["internet"], w["network"], round(w["lat"], 2)), ("N7WX", True, "APRS-IS (Internet)", 43.77))
-        # sentito solo da Internet: per l'evento non è un contatto radio, e niente va in archivio
-        self.assertIsNone(all_["event"]["contacts"]["N1OP"])
-        self.assertEqual([p["station"] for p in self.hub.store.event_positions(self.hub.event.id)], ["N2OP-7"])
-        self.assertEqual([n.node_id for n in self.hub.store.stations_since(0)], ["N2OP-7"])
+        for s in (radio, all_):  # il pannello distingue la radio da Internet
+            self.assertIsNone(s["event"]["contacts"]["N1OP"])
+            self.assertEqual(list(s["event"]["online"]), ["N1OP"])
+        self.assertEqual({p["station"]: p["network"] for p in self.hub.store.event_positions(self.hub.event.id)},
+                         {"N1OP-9": "APRS-IS (Internet)", "N2OP-7": "APRS / packet AX.25"})
+        self.assertEqual({n.node_id for n in self.hub.store.stations_since(0)}, {"N1OP-9", "N2OP-7"})  # gli altri no
+        self.assertNotIn("N1OP-9", self.hub.located)
+        again = Hub(BOARDS, self.hub.store)  # dopo un riavvio l'operatore c'è ancora
+        self.assertEqual({n["node_id"] for n in again.snapshot()["nodes"]}, {"N1OP-9", "N2OP-7"})
+        self.assertNotIn("N1OP-9", again.located)
         self.assertEqual(self.hub.store.weather_since(0), [])
+
+    def test_operator_heard_both_ways(self):
+        self.hub.change_event("open", name="X", calls="N1OP")
+        self.hear("radio", aprs.build_frame("N1OP-9", "APZTST", [], b"!4346.00N/01056.00E-radio"))
+        self.net("N1OP-9>APRS,TCPIP*:!4346.00N/01056.00E-")
+
+        def shown():
+            return [(n["node_id"], n["internet"]) for n in self.hub.snapshot()["nodes"] if not n.get("double")]
+        self.assertEqual(shown(), [("N1OP-9", False)])  # insieme: vale la radio
+        radio, net = self.hub.nodes["radio", "N1OP-9"], self.hub.nodes["net", "N1OP-9"]
+        self.hub.event.opened -= 7200
+        radio.last_seen = radio.located = time.time() - 3600
+        self.assertEqual(shown(), [("N1OP-9", True)])  # la radio tace: vale Internet, e non è in silenzio
+        self.assertEqual(self.hub.snapshot()["event"]["silent"], [])
+        net.last_seen = net.located = time.time() - 2400
+        self.assertEqual(self.hub.snapshot()["event"]["silent"], ["N1OP"])
+        net.last_seen = net.located = time.time() - 5 * 3600
+        self.assertEqual(len(self.hub.snapshot()["nodes"]), 2)  # un operatore non si dimentica
+        self.hub.change_event("close", self.hub.event.id)
+        self.assertEqual([n["internet"] for n in self.hub.snapshot()["nodes"]], [False])
 
     def test_messages(self):
         for _ in range(2):  # chi non riceve la ricevuta ripete

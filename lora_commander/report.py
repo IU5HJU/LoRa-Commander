@@ -135,20 +135,20 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
                         " 24 ore prima dell'apertura. Non ci sono i messaggi fra estranei all'evento."],
                ["Nota", "Terremoti e vulcani: solo quelli ricevuti via radio, non sono dati ufficiali. Il codice aviazione (VONA) di un"
                         " vulcano non è l'allerta per la popolazione."]]
-    people = [["Nominativo", "Ruolo", "Messaggi", "Ultimo messaggio", "Ultima posizione", "Apparato", "Latitudine", "Longitudine"]]
+    people = [["Nominativo", "Ruolo", "Messaggi", "Ultimo messaggio", "Ultima posizione", "Apparato", "Latitudine", "Longitudine", "Provenienza posizione"]]
     for call in [*ever, *(c for c in event.blocked if c not in ever)]:
         sent = [m["ts"] for m in messages if base(m["sender"]) == call]
         last = max((p for p in positions if base(p["station"]) == call), key=lambda p: p["ts"], default=None)
         people.append([call, role(call), len(sent), local(max(sent)) if sent else "mai",
-                       *([local(last["ts"]), last["station"], last["lat"], last["lon"]] if last else ["sconosciuta"])])
+                       *([local(last["ts"]), last["station"], last["lat"], last["lon"], last["network"]] if last else ["sconosciuta"])])
     log = [["Orario", "Verso", "Da", "A", "Testo", "Ruolo di chi scrive", "Esito", "Scheda", "RSSI dBm", "SNR dB", "Nota"]]
     for m in messages:
         result = STATUS.get(m["status"] or "", "") + (f" ({m['status_by']})" if m["status_by"] else "")
         log.append([local(m["ts"]), "inviato" if m["direction"] == "tx" else "ricevuto", m["sender"], m["recipient"] or "tutti",
                     m["text"], role(base(m["sender"])), result, boards.get(m["board_id"], m["board_id"]), m["rssi"], m["snr"],
                     note(m["ts"])])
-    track = [["Orario", "Stazione", "Latitudine", "Longitudine", "Nota"]]
-    track += [[local(p["ts"]), p["station"], p["lat"], p["lon"], note(p["ts"])] for p in positions]
+    track = [["Orario", "Stazione", "Latitudine", "Longitudine", "Provenienza", "Nota"]]
+    track += [[local(p["ts"]), p["station"], p["lat"], p["lon"], p["network"], note(p["ts"])] for p in positions]
     natural.insert(0, ["Ricevuto", "Tipo", "Avvenuto o emesso", "Luogo", "Magnitudo", "Profondità km", "Livello", "Latitudine", "Longitudine",
                        "Posizione", "Provenienza", "Testo ricevuto", "Nota"])
     history = [["Orario", "Operazione", "Nominativi"]]
@@ -156,7 +156,7 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
     plain = unicodedata.normalize("NFKD", event.name).encode("ascii", "ignore").decode().lower()
     slug = re.sub(r"[^a-z0-9]+", "-", plain).strip("-") or "evento"
     name = f"registro-{slug}-{local(event.opened):%Y-%m-%d}.xlsx"
-    return name, workbook([("Evento", [22, 80], summary), ("Operatori", [14, 18, 10, 20, 20, 14, 12, 12], people),
+    return name, workbook([("Evento", [22, 80], summary), ("Operatori", [14, 18, 10, 20, 20, 14, 12, 12, 24], people),
                            ("Messaggi", [20, 10, 13, 13, 70, 20, 28, 18, 10, 9, 20], log),
-                           ("Posizioni", [20, 14, 12, 12, 20], track),
+                           ("Posizioni", [20, 14, 12, 12, 24, 20], track),
                            ("Terremoti e vulcani", [20, 11, 20, 30, 11, 14, 34, 12, 12, 26, 44, 70, 26], natural), ("Operazioni", [20, 18, 60], history)])

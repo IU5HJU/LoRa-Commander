@@ -54,8 +54,9 @@
   const quakeButton = document.getElementById("quakes");
   let quakes = [], quakesOn = localStorage.getItem("mapQuakes") !== "no", chosenQuake = null;
   const quakeKey = q => q.radio && q.id !== null ? "r" + q.id : q.ts + "/" + q.mag + "/" + q.lat;
+  // Da Internet, su ogni mappa, solo gli operatori dell'evento.
   // Conta il pulsante scelto, non lo sfondo: fuori dalla zona caricata anche "Zona" usa uno sfondo da Internet, ma i dati restano quelli via radio.
-  const here = item => !item.internet || mode === "osm";
+  const here = item => !item.internet || item.operator || mode === "osm";
   const quakesHere = () => quakes.filter(q => q.radio || mode === "osm");
   const quakeColor = q => q.drill ? "#6b7280" : now - q.ts < 3600 ? "#c4001a" : now - q.ts < 86400 ? "#d95f00" : "#8a6d00";
   const quakeName = q => (q.drill ? "ESERCITAZIONE · " : "") + "M " + num(q.mag, 1);
@@ -322,7 +323,7 @@
 
   function fit() {
     moved = false;
-    const near = points.filter(p => !p.internet);  // l'inquadratura la decidono le stazioni sentite via radio
+    const near = points.filter(p => !p.internet || p.operator);  // l'inquadratura la decidono le stazioni sentite via radio
     if (near.length) {
       const lats = near.map(p => p.lat), lons = near.map(p => p.lon);
       const w = canvas.clientWidth - 120, h = canvas.clientHeight - 80;
@@ -430,7 +431,7 @@
       const hadNone = !points.length;
       now = state.now; weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes;
       silentAfter = state.event ? state.event.silent_after : 0;
-      points = state.nodes.filter(here).filter(n => n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own))
+      points = state.nodes.filter(here).filter(n => !n.double && n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own))
         .sort((a, b) => (b.internet ? 1 : 0) - (a.internet ? 1 : 0) || (a.operator ? 1 : 0) - (b.operator ? 1 : 0) || (a.silent ? 1 : 0) - (b.silent ? 1 : 0));  // i più importanti sopra
       const entered = onlyEvent !== restricted && (onlyEvent || !moved);
       restricted = onlyEvent;

@@ -51,6 +51,8 @@ class Store:
             for column in ("radio_id", "status", "status_by"):  # archivi creati prima delle conferme
                 if column not in present:
                     self._db.execute(f"ALTER TABLE messages ADD COLUMN {column} TEXT")
+            if "network" not in {row["name"] for row in self._db.execute("PRAGMA table_info(event_positions)")}:
+                self._db.execute("ALTER TABLE event_positions ADD COLUMN network TEXT")  # manca nei registri più vecchi
 
     def add(self, message: Message) -> None:
         data = asdict(message)
@@ -150,9 +152,10 @@ class Store:
             self._db.execute("INSERT INTO event_steps (event_id, ts, action, calls) VALUES (?, ?, ?, ?)",
                              (event_id, time.time(), action, " ".join(calls)))
 
-    def event_position(self, event_id: int, station: str, ts: float, lat: float, lon: float) -> None:
+    def event_position(self, event_id: int, station: str, ts: float, lat: float, lon: float, network: str) -> None:
         with self._lock, self._db:  # la stessa posizione sentita da due schede conta una volta
-            self._db.execute("INSERT OR IGNORE INTO event_positions VALUES (?, ?, ?, ?, ?)", (event_id, station, ts, lat, lon))
+            self._db.execute("INSERT OR IGNORE INTO event_positions (event_id, station, ts, lat, lon, network)"
+                             " VALUES (?, ?, ?, ?, ?, ?)", (event_id, station, ts, lat, lon, network))
 
     def event_steps(self, event_id: int) -> List[dict]:
         with self._lock:
