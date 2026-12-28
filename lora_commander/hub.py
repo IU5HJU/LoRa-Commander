@@ -16,6 +16,7 @@ from .clock import Clock
 from .events import Event, base, read_devices
 from .report import event_report
 from .filters import Filter
+from .multisend import MultiSend, recipients
 from . import backup, quakes, settings, volcanoes
 from .places import locator
 from .weather import alert, from_text
@@ -166,6 +167,7 @@ class Hub:
                 raise ValueError(f"posizione di {call} non valida")
             self.positions[call.upper()] = (lat, lon)
         self.events = store.events()
+        self.multi = MultiSend(self)
         self.settings = {**settings.DEFAULTS, **{k: v for k, v in store.settings().items() if k in settings.DEFAULTS}}
         self.clock = Clock()
         self.quakes = store.quakes_since(time.time() - quakes.SHOWN)
@@ -208,10 +210,10 @@ class Hub:
 
     def stop(self) -> None:
         self._stop.set()
-        for thread in self._threads:
+        for thread in [*self._threads, *([self.multi.thread] if self.multi.thread else [])]:
             thread.join(timeout=5)
 
-    def send(self, board_id: str, text: str, to: Optional[str] = None) -> Message:
+    def send(self, board_id: str, text: str, to: Optional[str] = None, sending: Optional[int] = None) -> Message:
         board = self.boards.get(board_id)
         if board is None:
             raise ValueError("scheda sconosciuta")
@@ -226,9 +228,25 @@ class Hub:
         ref = secrets.token_hex(4)
         with board.sending:
             sender = board.driver.send_text(text, to, ref)
-            message = Message(board_id, "tx", sender, text, recipient=to, ts=time.time(), radio_id=ref)
+            message = Message(board_id, "tx", sender, text, recipient=to, ts=time.time(), radio_id=ref, sending=sending)
             self.store.add(message)
         return message
+
+    def recipients(self, event: Event, stations: Iterable[dict]) -> Dict[str, list]:
+        """Per ogni scheda che trasmette, a quale apparato scrivere a ogni operatore. Conta solo ciò che ha sentito quella scheda."""
+        out = {}
+        seen = [{"board_id": n["board_id"], "id": n["node_id"].upper(), "ts": n["last_seen"], "internet": n["internet"]} for n in stations]
+        seen += self.store.heard(event.members)
+        for board in self.boards.values():
+            if not board.driver.max_text_bytes:
+                continue
+            heard: Dict[str, dict] = {}
+            for d in seen:  # via radio vince su Internet, poi conta il più recente
+                old = heard.get(d["id"])
+                if d["board_id"] == board.id and (not old or (not d["internet"], d["ts"]) > (not old["internet"], old["ts"])):
+                    heard[d["id"]] = {"id": d["id"], "ts": d["ts"], "internet": bool(d["internet"])}
+            out[board.id] = recipients(event, heard, getattr(board.driver, "callsign", ""))
+        return out
 
     @property
     def event(self) -> Optional[Event]:
@@ -325,6 +343,7 @@ class Hub:
                    "error": b.error, "last_contact": b.last_contact, "internet": b.driver.internet, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
         found = self.store.filtered(chosen, calls, now - 86400, event=event)
+        self.multi.attach(found["messages"])
         info = None
         if event:
             contacts = {call: None for call in event.members}
@@ -346,7 +365,8 @@ class Hub:
                     known = devices.setdefault(base(call), {})
                     if call.upper() not in known or ts > known[call.upper()]["ts"]:
                         known[call.upper()] = {"id": call.upper(), "ts": ts, "internet": net}
-            info = {**asdict(event), "heard": {c: sorted(d.values(), key=lambda x: x["id"]) for c, d in devices.items()}, "pending": found["pending"], "contacts": contacts, "online": via_net, "levels": levels}
+            info = {**asdict(event), "heard": {c: sorted(d.values(), key=lambda x: x["id"]) for c, d in devices.items()}, "pending": found["pending"], "contacts": contacts, "online": via_net, "levels": levels,
+                    "recipients": self.recipients(event, everyone)}
             for n in nodes + far:
                 n["operator"] = event.follows(n["node_id"])
                 n["level"] = levels[base(n["node_id"])] if n["operator"] else ""
@@ -369,5 +389,5 @@ class Hub:
                 "volcanoes": [{**asdict(n), "radio": n.radio} for n in volcanoes.current(notices, self.vona.get() if internet else [])],
                 "volcano_feed": self.vona.state() if internet else None,
                 "now": now, "clock": self.clock.state(), "backup": backup.state(), "boards": boards, "nodes": nodes + far, "weather": weather,
-                "settings": self.settings, "event": info, "past_events": past,
+                "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

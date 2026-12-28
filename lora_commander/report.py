@@ -16,6 +16,8 @@ from .quakes import by_radio
 BAD = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # caratteri vietati in XML
 ACTIONS = {"open": "Evento aperto", "reopen": "Evento riaperto", "close": "Evento chiuso", "add": "Aggiunti",
            "block": "Bloccati", "remove": "Tolti", "device": "Apparato seguito", "limits": "Minuti di preallarme e allarme",
+           "send": "Messaggio agli operatori", "send_retry": "Messaggio agli operatori, ritentato",
+           "send_stop": "Messaggio agli operatori fermato, non inviato a",
            "clock": "ATTENZIONE: orologio non sincronizzato, orari da verificare"}
 COLORS = {"green": "verde", "yellow": "giallo", "orange": "arancione", "red": "rosso"}
 KINDS = {"aviation": "codice aviazione (VONA)", "civil": "allerta Protezione Civile", "": "allerta, tipo non indicato"}
@@ -146,7 +148,7 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
         result = STATUS.get(m["status"] or "", "") + (f" ({m['status_by']})" if m["status_by"] else "")
         log.append([local(m["ts"]), "inviato" if m["direction"] == "tx" else "ricevuto", m["sender"], m["recipient"] or "tutti",
                     m["text"], role(base(m["sender"])), result, boards.get(m["board_id"], m["board_id"]) + (" · " + m["network"] if m["network"] else "") + (" (Internet)" if m["internet"] else ""), m["rssi"], m["snr"],
-                    note(m["ts"])])
+                    ", ".join(filter(None, ["invio agli operatori" if m["sending"] else "", note(m["ts"])]))])
     track = [["Orario", "Stazione", "Latitudine", "Longitudine", "Provenienza", "Nota"]]
     track += [[local(p["ts"]), p["station"], p["lat"], p["lon"], p["network"], note(p["ts"])] for p in positions]
     natural.insert(0, ["Ricevuto", "Tipo", "Avvenuto o emesso", "Luogo", "Magnitudo", "Profondità km", "Livello", "Latitudine", "Longitudine",

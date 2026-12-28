@@ -51,7 +51,7 @@ class Handler(BaseHTTPRequestHandler):
         tile = TILE.fullmatch(self.path)
         if self.path == "/":
             self._reply(200, "text/html; charset=utf-8", (WEB / "index.html").read_bytes())
-        elif self.path in ("/map.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js"):
+        elif self.path in ("/map.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js", "/multisend.js"):
             self._reply(200, "text/javascript; charset=utf-8", (WEB / self.path[1:]).read_bytes())
         elif self.path == "/api/map":
             self._json(200, {"pack": self.server.tiles.info if self.server.tiles else None})
@@ -78,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._authorized():
             return
-        if self.path not in ("/api/send", "/api/event", "/api/settings"):
+        if self.path not in ("/api/send", "/api/sending", "/api/event", "/api/settings"):
             return self._json(404, {"error": "non trovato"})
         # Solo JSON: un modulo di un altro sito non può far trasmettere la scheda.
         if self.headers.get_content_type() != "application/json":
@@ -98,6 +98,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/settings":
                 self.server.hub.change_settings(data)
                 return self._json(200, {"ok": True})
+            if self.path == "/api/sending":
+                self._sending(data)
+                return self._json(200, {"ok": True})
             board, text, to = data["board"], data["text"], data.get("to") or None
             if not isinstance(board, str) or not isinstance(text, str) or not isinstance(to, (str, type(None))):
                 raise TypeError
@@ -109,6 +112,21 @@ class Handler(BaseHTTPRequestHandler):
         except NotConnected as exc:
             return self._json(409, {"error": str(exc)})
         self._json(200, {"ok": True})
+
+    def _sending(self, data: dict):
+        """Invio agli operatori dell'evento: start, stop, retry."""
+        action, number, multi = data["action"], data["id"], self.server.hub.multi  # id: dell'evento per start, dell'invio per gli altri
+        if type(number) is not int:
+            raise TypeError
+        if action == "start":
+            board, text, targets = data["board"], data["text"], data["targets"]
+            if not (isinstance(board, str) and isinstance(text, str) and isinstance(targets, list) and all(isinstance(t, str) for t in targets)):
+                raise TypeError
+            multi.start(board, number, text, targets)
+        elif action in ("stop", "retry"):
+            getattr(multi, action)(number)
+        else:
+            raise ValueError("azione sconosciuta")
 
     def _json(self, code: int, data: dict):
         self._reply(code, "application/json", json.dumps(data).encode("utf-8"))

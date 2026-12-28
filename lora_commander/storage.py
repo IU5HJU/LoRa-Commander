@@ -14,7 +14,7 @@ from .model import DELIVERY, Message, Node, Weather
 from .quakes import Quake
 from .volcanoes import Notice
 
-FIELDS = ("board_id", "direction", "sender", "recipient", "text", "ts", "rssi", "snr", "radio_id", "status", "status_by", "internet", "network")
+FIELDS = ("board_id", "direction", "sender", "recipient", "text", "ts", "rssi", "snr", "radio_id", "status", "status_by", "internet", "network", "sending")
 WEATHER_FIELDS = tuple(f.name for f in fields(Weather) if f.name not in ("internet", "network"))
 STATION_FIELDS = ("board_id", "node_id", "name", "last_seen", "lat", "lon", "battery", "own", "network")
 STATUS_AGE = 2 * 86400  # i codici delle schede si ripetono: una conferma non riguarda messaggi più vecchi
@@ -55,6 +55,11 @@ class Store:
                     self._db.execute(f"ALTER TABLE messages ADD COLUMN {column} TEXT")
             if "internet" not in present:
                 self._db.execute("ALTER TABLE messages ADD COLUMN internet INTEGER")
+            if "sending" not in present:
+                self._db.execute("ALTER TABLE messages ADD COLUMN sending INTEGER")
+            self._db.execute("CREATE INDEX IF NOT EXISTS messages_sending ON messages (sending) WHERE sending IS NOT NULL")
+            self._db.execute("CREATE TABLE IF NOT EXISTS sendings (id INTEGER PRIMARY KEY, event_id INTEGER, board_id TEXT,"
+                             " ts REAL, text TEXT, targets TEXT, note TEXT)")
             for table in ("messages", "stations"):
                 if "network" not in {row["name"] for row in self._db.execute(f"PRAGMA table_info({table})")}:
                     self._db.execute(f"ALTER TABLE {table} ADD COLUMN network TEXT")
@@ -86,6 +91,38 @@ class Store:
                              (new_id or radio_id, status, by, row["id"]))
             return True
 
+    def new_sending(self, event_id: int, board_id: str, text: str, targets: List[str]) -> dict:
+        with self._lock, self._db:
+            number = self._db.execute("INSERT INTO sendings (event_id, board_id, ts, text, targets, note) VALUES (?, ?, ?, ?, ?, '')",
+                                      (event_id, board_id, time.time(), text, json.dumps(targets))).lastrowid
+        return self.sendings([number])[number]
+
+    def drop_sending(self, number: int) -> None:
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM sendings WHERE id = ?", (number,))
+
+    def note_sending(self, number: int, note: str) -> None:
+        with self._lock, self._db:
+            self._db.execute("UPDATE sendings SET note = ? WHERE id = ?", (note, number))
+
+    def sendings(self, numbers: List[int]) -> dict:
+        with self._lock:
+            rows = self._db.execute(f"SELECT * FROM sendings WHERE id IN {places(numbers)}", numbers).fetchall()
+        return {r["id"]: {**dict(r), "targets": json.loads(r["targets"])} for r in rows}
+
+    def sent(self, numbers: List[int]) -> List[dict]:
+        """I messaggi partiti per questi invii, dal primo all'ultimo."""
+        with self._lock:
+            return [dict(r) for r in self._db.execute("SELECT id, sending, recipient, status, status_by, ts FROM messages"
+                                                      f" WHERE sending IN {places(numbers)} ORDER BY id", numbers)]
+
+    def heard(self, members: List[str]) -> List[dict]:
+        """Apparati degli operatori che hanno scritto, per scheda e provenienza."""
+        with self._lock:
+            return [dict(r) for r in self._db.execute(
+                f"SELECT board_id, upper(sender) AS id, max(ts) AS ts, ifnull(internet, 0) AS internet FROM (SELECT * FROM messages"
+                f" ORDER BY id DESC LIMIT {SEARCHED}) WHERE direction = 'rx' AND {SENDER} IN {places(members)} GROUP BY 1, 2, 4", members)]
+
     def last(self, limit: int = 100) -> List[Message]:
         """Gli ultimi messaggi, dal più vecchio al più recente."""
         with self._lock:
@@ -100,7 +137,9 @@ class Store:
         if event and chosen.view == "event":  # qui valgono gli operatori dell'evento, non gli altri filtri
             base, args = event.sql(own)
         ask, ask_args = event.pending(own) if event else ("0", [])
-        recent = f"(SELECT * FROM messages ORDER BY id DESC LIMIT {SEARCHED})"
+        # di un invio agli operatori si prende solo il primo messaggio: nella pagina è uno solo
+        recent = ("(SELECT * FROM messages WHERE sending IS NULL OR id IN (SELECT min(id) FROM messages WHERE sending IS NOT NULL"
+                  f" GROUP BY sending) ORDER BY id DESC LIMIT {SEARCHED})")
         with self._lock:
             rows = self._db.execute(f"SELECT *, {ask} AS ask FROM {recent} WHERE {base} AND {view} ORDER BY id DESC"
                                     " LIMIT ?", (*ask_args, *args, *view_args, limit)).fetchall()

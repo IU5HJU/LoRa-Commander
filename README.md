@@ -92,6 +92,21 @@ Accanto al nome c'è l'ultimo contatto (messaggio, posizione o misura) e, se è 
 MeshCom di fabbrica manda la posizione ogni 30 minuti**: se l'operatore non scrive, l'avviso può scattare anche se va tutto
 bene. Conviene accorciare quell'intervallo sugli apparati in campo, per esempio `--postime 600` (10 minuti; il minimo è 300).
 
+**Scrivere a tutti gli operatori.** MeshCom non ha un invio riservato a un elenco di nominativi: un gruppo lo legge chiunque l'abbia
+impostato, e nessuno conferma. Con **Operatori dell'evento**, sopra il campo del messaggio, il programma manda invece un **messaggio
+diretto a ognuno**, e ogni destinatario conferma.
+
+- Prima di inviare si vede l'elenco: a quale apparato arriva (quello seguito, o l'ultimo sentito via radio **da quella scheda**), con
+  una spunta per escludere qualcuno. Il nominativo deve comprendere il numero giusto: `N0CALL-11` non riceve un messaggio per `N0CALL`.
+  Chi quella scheda non ha mai sentito resta fuori, se non si scrive il suo apparato.
+- I messaggi partono **uno alla volta**, per non intasare il canale: il successivo alla conferma, o dopo 20 secondi, e con al massimo tre
+  ancora in attesa. **Ferma** blocca quelli non partiti. Si può fare un solo invio agli operatori alla volta; i messaggi singoli restano possibili.
+- Nella pagina è un messaggio solo, con l'esito di ognuno. **Ritenta chi manca** riscrive a chi non l'ha ricevuto, dopo che la scheda ha
+  finito le sue ripetizioni (circa 3 minuti).
+- Se il programma si riavvia, la fila non riprende da sola. Si ferma anche se l'evento viene chiuso.
+- **Diretto non vuol dire riservato**: viaggia in chiaro, chi ascolta la frequenza può leggerlo.
+- Il registro contiene ogni messaggio, con il suo esito, e l'operazione.
+
 **Scarica registro** crea un file Excel (`.xlsx`, si apre anche con LibreOffice), a evento aperto o chiuso, con i fogli:
 riassunto, operatori (ultimo messaggio e ultima posizione), messaggi con orario ed esito, posizioni ricevute durante
 l'evento, terremoti e vulcani ricevuti via radio (con orario, provenienza e testo), operazioni (chi è stato aggiunto, bloccato o tolto, e quando). Comprende anche chi è stato tolto e i diretti a noi

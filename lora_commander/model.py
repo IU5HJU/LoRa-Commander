@@ -40,6 +40,7 @@ class Message:
     status_by: Optional[str] = None  # nominativo di chi ha confermato, ripetuto o conservato
     internet: Optional[bool] = None  # non arriva via radio; None negli archivi più vecchi
     network: Optional[str] = None  # come in Node
+    sending: Optional[int] = None  # invio agli operatori dell'evento di cui fa parte (multisend.py)
 
 
 @dataclass

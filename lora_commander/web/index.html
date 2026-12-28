@@ -72,6 +72,12 @@
   .tabs button[aria-pressed="true"], .picks button[aria-pressed="true"], .tabs button[aria-expanded="true"] { background:var(--primary-container); color:var(--on-primary-container); border-color:transparent; }
   #filters { padding:8px 16px 16px; margin-bottom:12px; display:grid; gap:4px; }
   .msg.rx { cursor:pointer; }
+  .to-event { padding:16px 16px 0; }
+  #to-list { display:grid; gap:12px; padding:12px 16px; border-bottom:1px solid var(--outline-variant); }
+  .to-row { display:grid; grid-template-columns:minmax(110px, auto) 1fr; gap:0 12px; align-items:center; }
+  .to-row .device { width:100%; min-width:0; min-height:44px; }
+  .to-row > .label { grid-column:1 / -1; }
+  #sending { display:flex; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid var(--outline-variant); font-weight:500; }
   .ask { margin-top:8px; padding-top:8px; border-top:1px solid var(--outline-variant); display:grid; gap:8px; }
   .picks button.yes { background:var(--primary); color:var(--on-primary); border-color:transparent; }
   .past { display:grid; gap:8px; }
@@ -132,6 +138,8 @@
   .panel { background:var(--container-low); border:1px solid var(--outline-variant); border-radius:16px; overflow:hidden; }
   form { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px; padding:16px; border-bottom:1px solid var(--outline-variant); }
   #to { width:12ch; }
+  #form.many #board { grid-column:1 / -1; }
+  #send { white-space:nowrap; }
   select, input, button { font:inherit; min-height:48px; }
   select, input { background:transparent; color:var(--on-surface); border:1px solid var(--outline); border-radius:4px; padding:0 16px; }
   select option { background:var(--container); color:var(--on-surface); }
@@ -249,12 +257,15 @@
       </div>
       <div class="label muted" id="hidden-note" hidden></div>
       <div class="panel">
+        <div class="picks to-event"><button type="button" class="label" id="to-event" aria-pressed="false" hidden>Operatori dell'evento</button></div>
         <form id="form">
           <select id="board" aria-label="Scheda"></select>
           <input id="to" placeholder="A tutti" aria-label="Destinatario" autocomplete="off" maxlength="9">
           <input id="text" placeholder="Messaggio" aria-label="Messaggio" autocomplete="off">
-          <button>Invia</button>
+          <button id="send">Invia</button>
         </form>
+        <div id="to-list" hidden></div>
+        <div id="sending" class="picks" role="status" hidden></div>
         <div id="messages"></div>
       </div>
     </section>
@@ -282,6 +293,7 @@
 <script src="filters.js"></script>
 <script src="events.js"></script>
 <script src="settings.js"></script>
+<script src="multisend.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -333,14 +345,14 @@ let drawnMessages = "";
 function showMessages(list, names, hidden) {
   const messages = list.slice().reverse().map(m => {
     const box = el("div", "msg " + m.direction,
-      el("div", "who label", m.sender + (m.recipient ? " → " + m.recipient : "")),
+      el("div", "who label", m.sender + (m.sending ? " → " + multi.title(m) : m.recipient ? " → " + m.recipient : "")),
       el("div", "text", m.text),
-      el("div", "meta label", [clock(m.ts), from(names, m), ...signal(m)].join(" · ")), ...delivery(m), ...events.ask(m));
+      el("div", "meta label", [clock(m.ts), from(names, m), ...signal(m)].join(" · ")), ...(m.sending ? multi.outcome(m) : delivery(m)), ...events.ask(m));
     if (m.direction === "rx") {
       box.title = "Tocca per rispondere a " + m.sender;
       box.onclick = () => {
         if (String(getSelection())) return;  // sta copiando il testo
-        $("to").value = m.sender; $("board").value = m.board_id;
+        multi.off(); $("to").value = m.sender; $("board").value = m.board_id;
         $("text").focus();
       };
     }
@@ -371,6 +383,7 @@ function show(s) {
   }
 
   settings.update(s);
+  multi.update(s);
   events.update(s);
   const messages = s.messages.slice(filters.view === "event" ? -100 : -30);
   const now = JSON.stringify([messages, s.event && [s.event.id, s.event.name], names, s.hidden > 0, filters.view]);
@@ -462,6 +475,7 @@ const alarm = RadioAlarm($("alarm"), el, [
 ]);
 const filters = MessageFilters($, el, () => refresh());
 const events = EventPanel($, el, () => refresh());
+const multi = MultiSend($, el, () => refresh());
 const settings = SettingsMenu($, () => refresh());
 let lost = false, asked = 0;
 async function refresh() {
@@ -479,6 +493,7 @@ async function loop() { await refresh(); setTimeout(loop, 2000); }
 
 $("form").addEventListener("submit", async ev => {
   ev.preventDefault();
+  if (multi.on) { if (await multi.send($("text").value)) $("text").value = ""; return; }
   if (filters.view === "direct" && !$("to").value.trim()) {
     $("alert").textContent = "Messaggio non inviato: scrivi il destinatario, oppure tocca un messaggio per rispondere. Per scrivere a tutti usa un'altra scheda.";
     $("to").focus();
