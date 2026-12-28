@@ -12,12 +12,13 @@ from zoneinfo import ZoneInfo
 from .drivers import DRIVERS, Driver
 from .model import Message, Node, Weather
 from .storage import Store
+from .cat import Cat
 from .clock import Clock
 from .events import Event, base, read_devices
 from .report import event_report
 from .filters import Filter
 from .multisend import MultiSend, recipients
-from . import backup, points, quakes, rivers, settings, volcanoes
+from . import backup, direwolf, points, quakes, rivers, settings, volcanoes
 from .places import locator
 from .weather import alert, from_text
 
@@ -170,6 +171,7 @@ class Hub:
         self.events = store.events()
         self.multi = MultiSend(self)
         self.settings = {**settings.DEFAULTS, **{k: v for k, v in store.settings().items() if k in settings.DEFAULTS}}
+        self.cat = Cat(store.settings().get("cat"), lambda c: store.save_settings({"cat": c}))
         self.clock = Clock()
         self.quakes = store.quakes_since(time.time() - quakes.SHOWN)
         self.feed = quakes.Feed()
@@ -204,7 +206,13 @@ class Hub:
             if w.board_id in self.boards:
                 self.weather[w.board_id, w.station, w.source, w.place, False] = w
 
+    def radio(self) -> dict:
+        """Per la taratura nella pagina Motore: livelli audio, porte seriali e CAT."""
+        cards = [{"board": b.name, "card": b.driver.options["audio"], "status": b.status} for b in self.boards.values() if b.driver.options.get("audio")]
+        return {"now": time.time(), "cards": cards, "audio": direwolf.levels() if cards else None, "ports": self.cat.ports(), "cat": self.cat.state()}
+
     def start(self) -> None:
+        self.cat.start()
         for board in self.boards.values():
             thread = threading.Thread(target=board.supervise, args=(self._stop, *self._delays),
                                       name=f"board-{board.id}", daemon=True)
@@ -213,7 +221,8 @@ class Hub:
 
     def stop(self) -> None:
         self._stop.set()
-        for thread in [*self._threads, *(x.thread for x in (self.multi, self.feed, self.vona, self.rivers) if x.thread)]:  # chiudere a metà di uno scaricamento fa cadere Python
+        self.cat.stop()
+        for thread in [*self._threads, *(x.thread for x in (self.multi, self.feed, self.vona, self.rivers, self.cat) if x.thread)]:  # chiudere a metà di uno scaricamento fa cadere Python
             thread.join(timeout=5)
 
     def send(self, board_id: str, text: str, to: Optional[str] = None, sending: Optional[int] = None) -> Message:

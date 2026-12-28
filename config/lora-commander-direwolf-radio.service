@@ -17,6 +17,8 @@ ExecStopPost=+-/usr/sbin/nft delete table inet lora_direwolf_radio
 Restart=always
 RestartSec=30
 PrivateTmp=yes
+# I livelli audio per la pagina Motore stanno in memoria: /run/lora-commander-radio
+RuntimeDirectory=lora-commander-radio
 NoNewPrivileges=yes
 
 [Install]

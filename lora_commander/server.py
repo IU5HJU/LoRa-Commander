@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Optional
 
+from .cat import SPEEDS
 from .drivers import NotConnected
 from .filters import Filter
 from .hub import Hub
@@ -55,8 +56,12 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(200, "text/html; charset=utf-8", (WEB / "motore.html").read_bytes())
         elif self.path == "/style.css":
             self._reply(200, "text/css; charset=utf-8", (WEB / "style.css").read_bytes())
-        elif self.path in ("/texts.js", "/motore.js", "/map.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js", "/points.js", "/rivers.js", "/multisend.js"):
+        elif self.path in ("/texts.js", "/motore.js", "/map.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js", "/points.js", "/rivers.js", "/multisend.js", "/radio.js"):
             self._reply(200, "text/javascript; charset=utf-8", (WEB / self.path[1:]).read_bytes())
+        elif self.path == "/api/radio":
+            self._json(200, self.server.hub.radio())
+        elif self.path == "/api/radio/models":
+            self._json(200, {"models": self.server.hub.cat.models(), "speeds": SPEEDS})
         elif self.path == "/api/map":
             self._json(200, {"pack": self.server.tiles.info if self.server.tiles else None})
         elif tile and self.server.tiles:
@@ -83,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._authorized():
             return
-        if self.path not in ("/api/send", "/api/sending", "/api/point", "/api/rivers", "/api/event", "/api/settings"):
+        if self.path not in ("/api/send", "/api/sending", "/api/point", "/api/rivers", "/api/event", "/api/settings", "/api/radio"):
             return self._json(404, {"error": "non trovato"})
         # Solo JSON: un modulo di un altro sito non può far trasmettere la scheda.
         if self.headers.get_content_type() != "application/json":
@@ -103,6 +108,17 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/settings":
                 self.server.hub.change_settings(data)
                 return self._json(200, {"ok": True})
+            if self.path == "/api/radio":
+                cat, action, found = self.server.hub.cat, data["action"], None
+                if action == "save":
+                    cat.configure({k: data[k] for k in ("model", "port", "speed")})
+                elif action == "off":
+                    cat.configure(None)
+                elif action == "search":
+                    found = cat.search(data["port"])
+                else:
+                    raise ValueError("azione sconosciuta")
+                return self._json(200, {"ok": True, "found": found})
             if self.path == "/api/point":
                 number = data.get("id")
                 if type(data["event"]) is not int or type(number) not in (int, type(None)):

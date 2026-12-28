@@ -186,3 +186,20 @@ main.engine { display:block; max-width:1100px; margin:0 auto; padding:16px; }
 .engine .tools input { flex:1 1 220px; min-width:0; }
 .engine a.go { margin-left:auto; flex:none; align-self:center; color:var(--primary); }
 #engine-note { color:var(--error); } #engine-note:empty { display:none; }
+/* Taratura della radio. Scala 0-150: rosso sotto 5 e sopra 110 (limiti di Dire Wolf), verde da 30 a 90. */
+#tuning { margin:auto; width:min(720px, calc(100% - 24px)); max-height:calc(100% - 24px); overflow:auto; border:1px solid var(--outline-variant); border-radius:16px; padding:20px; background:var(--container-low); color:var(--on-surface); }
+#tuning[open] { display:grid; gap:10px; grid-template-columns:minmax(0, 1fr); } #tuning::backdrop { background:#0008; }
+#tuning h2 { font-size:20px; margin:0; align-self:center; } #tuning h3 { font-size:16px; font-weight:500; margin-top:12px; }
+.quiet { background:transparent; color:var(--primary); border:1px solid var(--outline); }
+.verdict { border-radius:8px; padding:8px 12px; font-weight:500; background:var(--container-high); }
+.verdict.good { background:#1b7f3b; color:#fff; } .verdict.warn { background:#f2c200; color:#191c20; } .verdict.bad { background:#b3261e; color:#fff; }
+.meter { position:relative; height:16px; border-radius:4px; background:linear-gradient(90deg, #b3261e 0 3.3%, #f2c200 3.3% 20%, #1b7f3b 20% 60%, #f2c200 60% 73.3%, #b3261e 73.3%); }
+.meter.big { height:36px; }
+.meter i { position:absolute; top:-3px; bottom:-3px; width:6px; margin-left:-3px; border-radius:3px; background:var(--on-surface); border:1px solid var(--surface); }
+.scale { position:relative; height:16px; } .scale span { position:absolute; } .scale .target { font-weight:700; color:var(--on-surface); }
+#level-packets { display:grid; gap:6px; }
+.packet { display:grid; grid-template-columns:minmax(80px, 110px) minmax(0, 1fr) 110px; gap:12px; align-items:center; }
+.cat { display:grid; gap:10px; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); } .cat label { display:grid; gap:4px; min-width:0; } .cat select { min-width:0; width:100%; }
+#cat-message:empty { display:none; }
+#radio-log { max-height:220px; overflow:auto; background:var(--container-high); border-radius:8px; padding:10px 12px; font:12px/17px monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+#tuning .tools { display:flex; flex-wrap:wrap; gap:8px; }

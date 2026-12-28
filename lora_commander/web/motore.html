@@ -13,6 +13,7 @@
   <div class="label muted">Che cosa riceve il sistema. Qui non suona nessun avviso: per quelli serve la pagina principale aperta.</div>
   <div id="alert" role="alert"></div>
   <section><h2>Schede</h2><div id="boards" class="boards"></div></section>
+  <section><h2>Radio APRS</h2><div class="panel rows" id="radio"></div></section>
   <section><h2>Archivio e fonti Internet</h2><div class="panel rows" id="sources"></div></section>
   <div class="tools">
     <input id="search" type="search" placeholder="Cerca stazione, luogo o vulcano" aria-label="Cerca" autocomplete="off">
@@ -23,7 +24,32 @@
   <section><h2>Vulcani</h2><div class="label muted" id="volcanoes-note"></div><div class="panel rows" id="volcanoes"></div></section>
   <section><h2>Stazioni ascoltate</h2><div class="label muted" id="nodes-note"></div><div class="panel rows" id="nodes"></div></section>
 </main>
+<dialog id="tuning" aria-labelledby="tuning-title">
+  <div class="head"><h2 id="tuning-title">Taratura e debug della radio</h2><button type="button" id="tuning-close" class="quiet">Chiudi</button></div>
+  <h3>Livello audio</h3>
+  <div id="level-verdict" class="verdict" role="status"></div>
+  <div class="label muted">Adesso, ogni secondo: serve a vedere che l'audio arriva. Per tarare contano i pacchetti qui sotto, non i salti di questa barra.</div>
+  <div id="level-live"></div>
+  <div class="scale label muted" aria-hidden="true"><span style="left:0">0</span><span style="left:20%">30</span><span style="left:60%">90</span><span style="left:73.3%">110</span><span class="target" style="left:33.3%">50</span></div>
+  <div class="label muted" id="level-note">Ultimi pacchetti, dal più recente. Il livello si regola sulla radio o sull'interfaccia: verde va bene, l'ideale è 50.</div>
+  <div id="level-packets"></div>
+  <h3>Collegamenti</h3>
+  <div class="panel rows" id="ports"></div>
+  <h3>CAT con Hamlib</h3>
+  <div id="cat-state" class="verdict" role="status"></div>
+  <div class="cat">
+    <label class="label">Porta seriale<select id="cat-port"></select></label>
+    <label class="label">Radio<select id="cat-model"></select></label>
+    <label class="label">Velocità (menu CAT della radio)<select id="cat-speed"></select></label>
+  </div>
+  <div id="cat-message" class="label" role="alert"></div>
+  <div class="tools"><button type="button" id="cat-search" class="quiet">Cerca la radio</button><button type="button" id="cat-save">Salva e collega</button><button type="button" id="cat-off" class="quiet">Spegni il CAT</button></div>
+  <div class="label muted">Il CAT legge frequenza e modo. Il comando di trasmissione è disattivato.</div>
+  <h3>Righe di Dire Wolf</h3>
+  <pre id="radio-log" tabindex="0" aria-label="Ultime righe di Dire Wolf"></pre>
+</dialog>
 <script src="texts.js"></script>
 <script src="motore.js"></script>
+<script src="radio.js"></script>
 </body>
 </html>

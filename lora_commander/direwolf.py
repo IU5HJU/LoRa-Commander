@@ -15,7 +15,10 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
+from collections import deque
 from pathlib import Path
+from typing import Optional
 
 from .aprs import INTERNET_CHANNEL, passcode
 
@@ -25,7 +28,11 @@ FILTER = "r/43.5/11.1/150 p/I5/IA5/IK5/IQ5/IR5/IU5/IW5/IZ5"
 CALL = re.compile(r"(?=[A-Z0-9]*\d)[A-Z0-9]{3,6}(-(?:[1-9]|1[0-5]))?")
 # Dopo l'avvio si registrano solo i collegamenti ad APRS-IS: una riga per pacchetto consumerebbe la SD.
 READY = "Ready to accept KISS"
-KEEP = re.compile(r"IGate server|# logresp|closing connection|closed connection|^Error reading|^End of file|exiting|audio (?:input|device)|Could not open", re.I)
+KEEP = re.compile(r"IGate server|# logresp|closing connection|closed connection|^Error reading|^End of file|exiting|audio (?:input|out) device|Could not open", re.I)
+# Livelli audio della radio, per la pagina Motore: in /run, cioè in memoria, per non consumare la SD.
+LEVELS = Path("/run/lora-commander-radio/livelli.json")
+LIVE = re.compile(r"ADEVICE\d+: Sample rate approx\. ([\d.]+) k, (\d+) errors, receive audio level CH0 (-?\d+)")
+PACKET = re.compile(r"(?:Digipeater )?(\S+)(?: \(probably (\S+)\))? audio level = (\d+)\(")
 SECRET = re.compile(r"\bpass\s+-?\d+", re.I)
 
 
@@ -72,6 +79,41 @@ def radio_configuration(options: dict) -> str:
         f"KISSPORT {int(options.get('port', 8011))}", "AGWPORT 0", "DNSSD 0", ""))
 
 
+class Monitor:
+    """Ricava dalle righe di Dire Wolf il livello di adesso, quello degli ultimi pacchetti e le ultime righe."""
+
+    def __init__(self, path: Path):
+        self.path, self.packets, self.log = path, deque(maxlen=12), deque(maxlen=40)
+
+    def line(self, line: str, now: float) -> None:
+        line = line.strip()
+        live = LIVE.match(line)
+        if live:
+            self._write({"ts": now, "live": int(live[3]), "rate": float(live[1]), "errors": int(live[2]),
+                         "packets": list(self.packets), "log": list(self.log)})
+            return
+        packet = PACKET.match(line)
+        if packet:
+            self.packets.append({"ts": now, "call": packet[2] or packet[1], "level": int(packet[3])})
+        if line:
+            self.log.append(line[:300])
+
+    def _write(self, data: dict) -> None:
+        try:
+            new = self.path.with_suffix(".new")
+            new.write_text(json.dumps(data), encoding="utf-8")
+            new.replace(self.path)  # chi legge non trova mai un file a metà
+        except OSError:
+            pass  # senza la cartella in /run la ricezione continua: mancano solo i livelli nella pagina
+
+
+def levels(path: Path = LEVELS) -> Optional[dict]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
 def main(path: str, program: str = "direwolf", kind: str = "internet") -> int:
     try:
         config = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -83,13 +125,18 @@ def main(path: str, program: str = "direwolf", kind: str = "internet") -> int:
         file = Path(folder) / "direwolf.conf"
         file.write_text(text, encoding="utf-8")
         silence, keep_open = os.pipe()  # nessuno ci scrive: è l'audio muto
-        child = subprocess.Popen([program, "-c", str(file), "-t", "0"], stdin=silence, stdout=subprocess.PIPE,
+        command, monitor = [program, "-c", str(file), "-t", "0"], None
+        if kind == "radio":  # -a 1: livello audio ogni secondo; stdbuf: ogni riga arriva subito, non a blocchi
+            command, monitor = ["stdbuf", "-oL", *command, "-a", "1"], Monitor(LEVELS)
+        child = subprocess.Popen(command, stdin=silence, stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, text=True, errors="replace", cwd=folder)
         os.close(silence)
         signal.signal(signal.SIGTERM, lambda *_: child.terminate())
         try:
             started = False
             for line in child.stdout:
+                if monitor:
+                    monitor.line(line, time.time())
                 if line.strip() and (not started or (KEEP.search(line) and not line.startswith("[ig>tx]"))):
                     print(SECRET.sub("pass ***", line.rstrip()), flush=True)
                 started = started or line.startswith(READY)

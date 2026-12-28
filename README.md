@@ -43,6 +43,7 @@ messaggi, quindi far trasmettere le schede vere. Adatto alle prove con schede si
   elenco solo quelli ricevuti via radio senza una posizione. Del resto dice solo i problemi: INGV non raggiungibile, una scheda non collegata, la copia su chiavetta in errore, le stazioni meteo in giallo o rosso.
 - **Motore** (`/motore`), dal pulsante in alto a destra: schede, chiavetta, orologio, fonti Internet, ultima misura meteo di ogni stazione,
   terremoti, vulcani e stazioni ascoltate, con ricerca e scelta fra radio e Internet. **In mappa** porta al punto sulla pagina principale.
+  **Taratura e debug** mostra con barre colorate il livello audio della radio APRS, le porte seriali e il CAT con Hamlib: [docs/aprs.md](docs/aprs.md).
 
 Gli avvisi con suono funzionano solo nella pagina principale: durante un evento va lasciata aperta quella.
 

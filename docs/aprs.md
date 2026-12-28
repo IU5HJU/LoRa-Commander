@@ -87,8 +87,7 @@ radio ── scheda audio USB (SCU-17 o simile) ── Dire Wolf ── KISS 801
 **Stato:** provato con segnali veri il 28 dicembre 2026, con un'interfaccia USB con scheda audio Burr-Brown e doppia seriale CP2105: oltre
 30 stazioni in pochi minuti. Solo ricezione.
 
-Basta l'audio: niente CAT, niente PTT, le porte seriali non si aprono. La frequenza e il modo si scelgono a mano sulla radio: **144.800 MHz, FM**,
-squelch **aperto**. Il nome della scheda audio è la parola dopo «card N:» in `arecord -l`.
+Basta l'audio: niente PTT, e il CAT è facoltativo. La frequenza e il modo si scelgono a mano sulla radio: **144.800 MHz, FM**. Il nome della scheda audio è la parola dopo «card N:» in `arecord -l`.
 
 ```
 {"id": "vhf", "name": "APRS 144.800", "driver": "aprs",
@@ -105,18 +104,27 @@ sudo systemctl restart lora-commander
 È un Dire Wolf separato da quello di Internet: ciò che si sente via radio **non viene rilanciato ad APRS-IS** (niente iGate) e nulla si
 trasmette. Le stazioni si vedono su tutte le mappe, come ogni dato via radio.
 
-**Livello audio.** Si regola sulla radio o sull'interfaccia (uscita DATA/USB, manopola RX): la scheda audio può non avere una regolazione
-in ingresso. Per misurarlo si ferma l'ascolto, si registra e si riparte:
+**Livello audio.** Nella pagina Motore, **Taratura e debug** mostra ogni secondo il livello di adesso e quello degli ultimi pacchetti, con
+le barre colorate, senza fermare l'ascolto. Si regola sulla radio o sull'interfaccia (uscita DATA/USB, manopola RX):
 
-```
-sudo systemctl stop lora-commander-direwolf-radio
-arecord -D plughw:CARD=CODEC,DEV=0 -f S16_LE -r 44100 -c 1 -d 45 /tmp/radio.wav
-sudo systemctl start lora-commander-direwolf-radio
-atest -B 1200 /tmp/radio.wav | grep 'audio level'
-```
+| Livello dei pacchetti | Colore | |
+|---|---|---|
+| sotto 5 | rosso | troppo basso (limite di Dire Wolf) |
+| 5-29 | giallo | un po' basso: vicino al fruscio di fondo |
+| **30-90** | **verde** | giusto; l'ideale è 50 |
+| 91-110 | giallo | un po' alto |
+| sopra 110 | rosso | troppo alto (limite di Dire Wolf): il suono si taglia |
 
-Il valore giusto è intorno a 50. Nella prova: a 90-134 il suono era tagliato, a 16-34 era troppo vicino al fruscio di fondo, a 72-94 andava
-bene. Dopo una misura la scheda può restare scollegata fino a un minuto, poi si ricollega da sola.
+La stessa finestra mostra la scheda audio, le porte seriali e le ultime righe di Dire Wolf. I livelli stanno in memoria
+(`/run/lora-commander-radio`), non sulla SD.
+
+**CAT con Hamlib.** Serve `sudo apt install libhamlib-utils`. Nella stessa finestra si scelgono porta, radio e velocità; **Cerca la radio**
+prova a riconoscerla da sola (Yaesu). Con una CP2105 il CAT è la porta «Enhanced»; la «Standard» è quella del PTT e non si può scegliere.
+La scelta resta nell'archivio. Il programma legge solo frequenza e modo e avvisa se non è su 144.800 MHz.
+
+Si usa `rigctl` tenuto dentro il programma, non `rigctld`: provato con Hamlib 4.5.4, `rigctld -P NONE` con il modello FT-817 manda lo stesso
+alla radio il comando di trasmissione. Con alcuni modelli Hamlib, collegandosi, può cambiare impostazioni CAT della radio (per esempio il
+tempo di attesa del CAT). **Stato:** provato con una radio finta.
 
 **ModemManager.** Il servizio per i modem cellulari prova ogni seriale appena collegata, e su un'interfaccia radio può azionare il PTT. Con
 una CP2105 (`lsusb`: `10c4:ea70`) gli si dice di ignorarla:
