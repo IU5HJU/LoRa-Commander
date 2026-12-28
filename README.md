@@ -179,7 +179,7 @@ radio: [docs/aprs.md](docs/aprs.md#lora-aprs-a-433775-mhz).
 
 ## APRS a 144.800 con una radio
 
-Con Dire Wolf, Hamlib e una scheda audio (SCU-17 o simile) le posizioni APRS ricevute compaiono sulla mappa:
+Con Dire Wolf e una scheda audio (SCU-17 o simile) le stazioni APRS ricevute compaiono sulla mappa. Provato via radio, in sola ricezione:
 [docs/aprs.md](docs/aprs.md).
 
 ## La mappa

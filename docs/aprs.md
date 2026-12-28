@@ -84,6 +84,9 @@ Una scheda già scritta nel `config.json` ma non ancora in uso si lascia ferma c
 radio ── scheda audio USB (SCU-17 o simile) ── Dire Wolf ── KISS 8011 ── LoRa-Commander
 ```
 
+**Stato:** provato con segnali veri il 28 dicembre 2026, con un'interfaccia USB con scheda audio Burr-Brown e doppia seriale CP2105: oltre
+30 stazioni in pochi minuti. Solo ricezione.
+
 Basta l'audio: niente CAT, niente PTT, le porte seriali non si aprono. La frequenza e il modo si scelgono a mano sulla radio: **144.800 MHz, FM**,
 squelch **aperto**. Il nome della scheda audio è la parola dopo «card N:» in `arecord -l`.
 
@@ -100,8 +103,30 @@ sudo systemctl restart lora-commander
 ```
 
 È un Dire Wolf separato da quello di Internet: ciò che si sente via radio **non viene rilanciato ad APRS-IS** (niente iGate) e nulla si
-trasmette. Le stazioni si vedono su tutte le mappe, come ogni dato via radio. Il livello audio giusto è intorno a 50; con meno di 10 non si
-decodifica quasi niente.
+trasmette. Le stazioni si vedono su tutte le mappe, come ogni dato via radio.
+
+**Livello audio.** Si regola sulla radio o sull'interfaccia (uscita DATA/USB, manopola RX): la scheda audio può non avere una regolazione
+in ingresso. Per misurarlo si ferma l'ascolto, si registra e si riparte:
+
+```
+sudo systemctl stop lora-commander-direwolf-radio
+arecord -D plughw:CARD=CODEC,DEV=0 -f S16_LE -r 44100 -c 1 -d 45 /tmp/radio.wav
+sudo systemctl start lora-commander-direwolf-radio
+atest -B 1200 /tmp/radio.wav | grep 'audio level'
+```
+
+Il valore giusto è intorno a 50. Nella prova: a 90-134 il suono era tagliato, a 16-34 era troppo vicino al fruscio di fondo, a 72-94 andava
+bene. Dopo una misura la scheda può restare scollegata fino a un minuto, poi si ricollega da sola.
+
+**ModemManager.** Il servizio per i modem cellulari prova ogni seriale appena collegata, e su un'interfaccia radio può azionare il PTT. Con
+una CP2105 (`lsusb`: `10c4:ea70`) gli si dice di ignorarla:
+
+```
+sudo cp config/78-lora-commander-radio.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+```
+
+La regola vale da quando si ricollega l'interfaccia.
 
 ## APRS a 144.800 MHz con una radio analogica
 
@@ -113,8 +138,8 @@ radio (FT-817) ── SCU-17 (USB) ─┬─ scheda audio ── Dire Wolf (mode
 Dire Wolf modula e demodula e chiede il PTT a `rigctld`; LoRa-Commander riceve le trame da Dire Wolf, mostra
 posizioni e messaggi e sintonizza la radio. La seriale la apre solo `rigctld`.
 
-**Stato:** provato con audio generato, Dire Wolf 1.7, Hamlib 4.5.5 e radio finta. **Non provato con SCU-17,
-FT-817 o un segnale ricevuto in aria.**
+**Stato:** provato con audio generato, Dire Wolf 1.7, Hamlib 4.5.5 e radio finta. **Con una radio vera è provata
+solo la ricezione, nel modo qui sopra: CAT, PTT e trasmissione no.**
 
 ### Installazione sul Raspberry Pi
 

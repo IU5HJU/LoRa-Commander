@@ -1,0 +1,4 @@
+# /etc/udev/rules.d/78-lora-commander-radio.rules
+# ModemManager (modem cellulari) prova ogni porta seriale nuova: su un'interfaccia radio può azionare il PTT e mandare in trasmissione.
+# Qui gli si dice di ignorare la doppia seriale CP2105 (SCU-17 e simili). Vedi docs/aprs.md.
+ACTION!="remove", SUBSYSTEMS=="usb", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea70", ENV{ID_MM_DEVICE_IGNORE}="1", ENV{ID_MM_PORT_IGNORE}="1"
