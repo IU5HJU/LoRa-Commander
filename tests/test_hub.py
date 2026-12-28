@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 import sqlite3
 import tempfile
 import threading
@@ -136,7 +137,7 @@ class ServerTest(unittest.TestCase):
     def test_login_is_required(self):
         wrong = {"Authorization": "Basic " + base64.b64encode(b"lora:sbagliata").decode()}
         for headers in ({}, wrong):
-            for path in ("/", "/map.js", "/api/state"):
+            for path in ("/", "/motore", "/style.css", "/texts.js", "/motore.js", "/map.js", "/api/state"):
                 with self.assertRaises(urllib.error.HTTPError) as refused:
                     get(self.url + path, headers)
                 refused.exception.close()
@@ -156,6 +157,15 @@ class ServerTest(unittest.TestCase):
         self.addCleanup(server.shutdown)
         with get(f"http://127.0.0.1:{server.server_port}/api/state", {}) as reply:
             self.assertEqual(reply.status, 200)
+
+    def test_every_file_of_the_pages_is_served(self):
+        for page in ("/", "/motore"):
+            text = urllib.request.urlopen(urllib.request.Request(self.url + page, headers=AUTH)).read().decode()
+            files = re.findall(r'(?:src|<link rel="stylesheet" href)="([^"]+)"', text)
+            self.assertIn("style.css", files)
+            for name in files:
+                reply = urllib.request.urlopen(urllib.request.Request(f"{self.url}/{name}", headers=AUTH))
+                self.assertIn("css" if name.endswith("css") else "javascript", reply.headers["Content-Type"])
 
     def test_send(self):
         self.assertEqual(self.post(b'{"board": "a", "text": "ciao"}'), 200)

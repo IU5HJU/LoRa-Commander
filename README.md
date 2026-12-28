@@ -37,6 +37,15 @@ leggere la password. Usarla solo nella rete di casa, non esporla su Internet.
 Con `"web": {"login": false}` la pagina non chiede la password: chiunque sia nella rete può leggere e inviare
 messaggi, quindi far trasmettere le schede vere. Adatto alle prove con schede simulate.
 
+## Le due pagine
+
+- **Pagina principale** (`/`), per l'operatore: mappa, evento, messaggi, fiumi da seguire, terremoti e vulcani. Del resto dice solo i problemi:
+  una scheda non collegata, la copia su chiavetta in errore, le stazioni meteo in giallo o rosso.
+- **Motore** (`/motore`), dal pulsante in alto a destra: schede, chiavetta, orologio, fonti Internet, ultima misura meteo di ogni stazione e
+  stazioni ascoltate, con ricerca e scelta fra radio e Internet. **In mappa** porta al punto sulla pagina principale.
+
+Gli avvisi con suono funzionano solo nella pagina principale: durante un evento va lasciata aperta quella.
+
 ## Filtri di ricezione
 
 Come nell'app MeshCom, sopra i messaggi c'è una scheda per **Tutto**, **Diretti**, **A tutti** e per ogni gruppo. Con il
@@ -64,7 +73,7 @@ l'evento è aperto, la scheda **Evento** mostra solo:
 - i messaggi **diretti a noi**, da chiunque arrivino. Se chi scrive non è nell'evento, sotto il messaggio si sceglie
   **Aggiungi all'evento** o **Blocca**; il numero sulla scheda dice quanti nominativi aspettano una decisione.
 
-Anche la **mappa** e l'elenco delle stazioni seguono la scheda: in **Evento** ci sono solo gli operatori e la nostra stazione;
+Anche la **mappa** segue la scheda: in **Evento** ci sono solo gli operatori e la nostra stazione;
 nelle altre schede ci sono tutti. Le etichette del meteo restano, si tolgono con il pulsante **Meteo**.
 
 | In mappa | Significato |
@@ -209,7 +218,7 @@ freccia **punta dove va il vento**; toccandola si legge da dove viene. Un cerchi
 
 Conta il vento medio, non la raffica. Come tutto il resto, le stazioni ricevute da Internet si vedono solo sulla mappa Internet.
 
-L'etichetta diventa **gialla** o **rossa**, e la stazione sale in cima all'elenco, quando un valore raggiunge queste soglie:
+L'etichetta diventa **gialla** o **rossa**, e la stazione compare nella pagina, in «Meteo: situazioni da guardare», quando un valore raggiunge queste soglie:
 
 | | Gialla | Rossa |
 |---|---|---|
@@ -223,7 +232,7 @@ Sono soglie di questo programma (`ALERTS` in `weather.py`), **non** le allerte u
 non dicono in quanto tempo è caduta la «Pioggia». Dopo un'ora il dato è vecchio: l'etichetta torna grigia, con il solo
 bordo colorato.
 
-Con la spunta **«Avvisa con suono e riquadro»**, sopra l'elenco del meteo, ogni soglia rossa fa suonare la pagina e apre un
+Con la spunta **«Avvisa con suono e riquadro»**, in **⚙ Impostazioni**, ogni soglia rossa fa suonare la pagina e apre un
 riquadro in alto, che resta finché non si preme «Ho visto» o la situazione finisce. È spenta di base e vale per il solo
 browser in cui si mette. La pagina deve restare aperta e, dopo averla ricaricata, va toccata una volta: prima i browser
 bloccano il suono.
@@ -405,7 +414,7 @@ sudo systemctl enable --now lora-commander-copia.timer
 
 - **Se la chiavetta manca non si ferma nulla.** Ogni copia contiene tutto l'archivio: appena la si inserisce si recuperano
   anche i giorni saltati.
-- La pagina, sotto le schede, dice quando è stata fatta l'ultima copia e se c'è un problema. Quando scrive «ultima copia…
+- La pagina **Motore** dice quando è stata fatta l'ultima copia e se c'è un problema. Quando scrive «ultima copia…
   adesso» la chiavetta si può togliere: fuori dalla copia non è mai in uso.
 - Va bene una chiavetta comune (FAT32, exFAT, NTFS, ext4). **Non viene formattata** e i suoi file non si toccano: le copie
   stanno nella cartella `LoRa-Commander-copie`, con le istruzioni per il ripristino. Restano gli ultimi 14 giorni.

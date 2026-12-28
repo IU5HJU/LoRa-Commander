@@ -5,191 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>LoRa-Commander</title>
-<style>
-  /* Material 3: ruoli di colore, scala tipografica e forme. Tutto locale, senza librerie né font esterni. */
-  :root {
-    --primary:#00639b; --on-primary:#fff; --primary-container:#cee5ff; --on-primary-container:#001d33;
-    --surface:#f8f9ff; --on-surface:#191c20; --on-surface-variant:#42474e;
-    --container-low:#f2f3f9; --container:#eceef4; --container-high:#e6e8ee;
-    --outline:#72777f; --outline-variant:#c2c7cf;
-    --ok-container:#b9f3c9; --on-ok-container:#00391c;
-    --wait-container:#ffdea6; --on-wait-container:#2b1d00;
-    --error:#ba1a1a; --error-container:#ffdad6; --on-error-container:#410002;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --primary:#96ccff; --on-primary:#003353; --primary-container:#004a76; --on-primary-container:#cee5ff;
-      --surface:#101418; --on-surface:#e0e2e8; --on-surface-variant:#c2c7cf;
-      --container-low:#181c20; --container:#1d2024; --container-high:#272a2f;
-      --outline:#8c9199; --outline-variant:#42474e;
-      --ok-container:#00522a; --on-ok-container:#b9f3c9;
-      --wait-container:#5d4200; --on-wait-container:#ffdea6;
-      --error:#ffb4ab; --error-container:#93000a; --on-error-container:#ffdad6;
-    }
-  }
-  * { box-sizing:border-box; margin:0; }
-  body { background:var(--surface); color:var(--on-surface); font:400 14px/20px Roboto, system-ui, sans-serif; }
-  header { position:sticky; top:0; z-index:3; background:var(--container); padding:0 16px; height:56px; display:flex; align-items:center; }
-  .wrap { width:100%; margin:0 auto; }
-  header .wrap { display:flex; align-items:center; justify-content:space-between; gap:16px; }
-  header .tools { display:flex; align-items:center; gap:12px; }
-  #settings-open { min-height:40px; min-width:40px; padding:0 12px; background:transparent; color:var(--on-surface); border:1px solid var(--outline-variant); }
-  @media (max-width:560px) { #settings-open span { display:none; } }
-  #settings, #point { margin:auto; width:min(440px, calc(100% - 24px)); border:1px solid var(--outline-variant); border-radius:16px; padding:20px; background:var(--container-low); color:var(--on-surface); }
-  #settings::backdrop, #point::backdrop { background:#0008; }
-  #settings form, #point form { display:grid; grid-template-columns:minmax(0, 1fr); gap:14px; padding:0; border:0; }
-  #settings h2, #point h2 { margin:0; font-size:20px; }
-  #settings h3 { font-size:16px; font-weight:500; }
-  #settings .setting { display:grid; grid-template-columns:14px minmax(0, 1fr) 100px auto; align-items:center; gap:10px; }
-  #settings .dot { width:14px; height:14px; border-radius:50%; }
-  #settings .setting input { width:100%; min-width:0; }
-  #settings-cancel { background:transparent; color:var(--primary); }
-  #settings .actions, #point .actions { display:flex; justify-content:flex-end; gap:8px; }
-  #point label { display:grid; gap:4px; }
-  #settings-error, #point-error { color:var(--error); }
-  h1 { font-size:22px; line-height:28px; font-weight:400; }
-  main { display:block; }
-  .map-panel { position:sticky; top:56px; z-index:2; height:42vh; min-height:240px; background:var(--container); }
-  #map { width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
-  .overlay { position:absolute; display:flex; gap:4px; background:var(--container-high); border-radius:24px; padding:4px; box-shadow:0 1px 4px #0005; }
-  .overlay button { min-height:40px; min-width:40px; padding:0 14px; background:transparent; color:var(--on-surface); }
-  .overlay button[aria-pressed="true"] { background:var(--primary-container); color:var(--on-primary-container); }
-  .modes { top:12px; left:12px; }
-  .modes button { display:grid; align-content:center; justify-items:center; line-height:16px; }
-  .modes small { font-size:11px; line-height:13px; font-weight:400; }
-  .zoom { right:12px; bottom:24px; flex-direction:column; }
-  #river-tools { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; } #river-tools[hidden] { display:none; }
-  #river-search { flex:1 1 100%; min-width:0; } #river-tools select { flex:1 1 140px; min-width:0; }
-  #river-list { max-height:440px; overflow:auto; }
-  .river-group, .river-row { display:flex; align-items:center; gap:4px; min-height:44px; padding:4px 12px 4px 4px; }
-  .river-group { background:var(--container-high); } .river-row { padding-left:20px; }
-  .river-row .body { flex:1; min-width:0; } .river-row .located { cursor:pointer; }
-  .river-tick { flex:none; width:44px; height:44px; display:flex; align-items:center; justify-content:center; cursor:pointer; }
-  .river-tick input { width:20px; height:20px; min-height:0; accent-color:var(--primary); }
-  #layers-open { position:absolute; top:72px; left:12px; min-height:40px; padding:0 16px; background:var(--container-high); color:var(--on-surface); box-shadow:0 1px 4px #0005; }
-  #layers-open::before { content:"☰ "; }
-  #layers-open[aria-expanded="true"] { background:var(--primary-container); color:var(--on-primary-container); }
-  .weather { top:116px; left:12px; z-index:1; flex-direction:column; border-radius:16px; max-height:calc(100% - 128px); overflow:hidden auto; }
-  .weather button { flex:none; text-align:left; border-radius:12px; }
-  .weather button::before { content:"☐ "; } .weather button[aria-pressed="true"]::before { content:"☑ "; } .weather button.plain::before { content:"→ "; }
-  #map-pick { background:var(--primary); color:var(--on-primary); border-radius:12px; padding:8px 8px 8px 14px; font-weight:500; display:flex; align-items:center; gap:12px; pointer-events:auto; }
-  #map-pick button { min-height:40px; background:var(--on-primary); color:var(--primary); }
-  #point-list { display:grid; gap:8px; margin-top:6px; }
-  .weather select { flex:none; min-height:40px; border:0; border-radius:12px; max-width:200px; }
-  [hidden] { display:none !important; }
-  .map-bottom { position:absolute; left:12px; bottom:24px; max-width:calc(100% - 96px); display:grid; gap:8px; justify-items:start; pointer-events:none; }
-  #map-legend, #map-info, #map-online, #silence-alarm-note, #river-alarm-note, #river-alarm-state { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
-  #map-legend > div:last-child { display:flex; flex-wrap:wrap; gap:2px 10px; margin-top:4px; }
-  #alarm { position:fixed; top:64px; left:50%; transform:translateX(-50%); z-index:4; width:min(560px, calc(100% - 24px)); max-height:60vh; overflow:auto; background:#b3261e; color:#fff; border:2px solid #fff; border-radius:12px; padding:12px 16px; box-shadow:0 4px 16px #0008; display:grid; gap:8px; }
-  #alarm .row { display:grid; justify-items:start; text-align:left; width:100%; height:auto; min-height:44px; padding:6px 10px; border-radius:8px; background:#0003; color:#fff; font:inherit; }
-  #alarm > .label { justify-self:end; background:#fff; color:#b3261e; }
-  .tabs, .picks { display:flex; flex-wrap:wrap; gap:8px; }
-  .tabs { margin-bottom:12px; }
-  .tabs button, .picks button { min-height:40px; padding:0 14px; border-radius:8px; background:transparent; color:var(--on-surface); border:1px solid var(--outline); }
-  .tabs button[aria-pressed="true"], .picks button[aria-pressed="true"], .tabs button[aria-expanded="true"] { background:var(--primary-container); color:var(--on-primary-container); border-color:transparent; }
-  #filters { padding:8px 16px 16px; margin-bottom:12px; display:grid; gap:4px; }
-  .msg.rx { cursor:pointer; }
-  .to-event { padding:8px 16px 0; }
-  .to-event:has(input:checked) { background:var(--primary-container); color:var(--on-primary-container); padding-bottom:8px; }
-  #to-note { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 16px; border-bottom:1px solid var(--outline-variant); }
-  #to-note button { flex:none; }
-  #to-list { display:grid; gap:12px; padding:12px 16px; border-bottom:1px solid var(--outline-variant); }
-  .to-row { display:grid; grid-template-columns:minmax(110px, auto) 1fr; gap:0 12px; align-items:center; }
-  .to-row .device { width:100%; min-width:0; min-height:44px; }
-  .to-row > .label { grid-column:1 / -1; }
-  #sending { display:flex; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid var(--outline-variant); font-weight:500; }
-  .ask { margin-top:8px; padding-top:8px; border-top:1px solid var(--outline-variant); display:grid; gap:8px; }
-  .picks button.yes { background:var(--primary); color:var(--on-primary); border-color:transparent; }
-  .past { display:grid; gap:8px; }
-  .past + .past { margin-top:16px; }
-  .download { display:inline-flex; align-items:center; min-height:40px; padding:0 14px; border-radius:8px; background:var(--primary-container); color:var(--on-primary-container); text-decoration:none; }
-  #clock { background:var(--wait-container); color:var(--on-wait-container); padding:12px 16px; font-weight:500; }
-  #clock.wrong { background:#b3261e; color:#fff; }
-  #event-members { display:grid; gap:8px; }
-  .member-row { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px; }
-  .member-row button { min-height:48px; padding:4px 14px; border-radius:8px; background:var(--container-high); color:var(--on-surface); font-weight:400; }
-  .member-row .device { grid-column:1 / -1; min-height:40px; min-width:0; }
-  .member-row .member { display:grid; justify-items:start; text-align:left; border-left:6px solid #1b7f3b; }
-  .member-row .member.wait { border-left-color:#6b7280; }
-  .member-row .member.warn { border-left-color:#e0a800; background:var(--wait-container); color:var(--on-wait-container); }
-  .member-row .member.alarm { border-left-color:#b3261e; background:var(--error-container); color:var(--on-error-container); }
-  #map-silent { display:grid; gap:6px; justify-items:start; }
-  #map-silent > .alarm { background:#b3261e; color:#fff; }
-  #map-silent > .warn { background:#f2c200; color:#191c20; }
-  #map-silent > div { border-radius:8px; padding:8px 12px; font-weight:600; box-shadow:0 1px 4px #0005; }
-  #event-active, #event-open { padding:16px; display:grid; gap:12px; }
-  #event-active form, #event-open form { padding:0; border:0; }
-  #event-form input { grid-column:1 / -1; }
-  #event-close { background:transparent; color:var(--error); border:1px solid var(--outline); justify-self:start; }
-  #event-error:not(:empty) { background:var(--error-container); color:var(--on-error-container); border-radius:12px; padding:12px 16px; margin-bottom:12px; }
-  #backup { margin-top:8px; }
-  #quake-note, #volcano-note { margin-bottom:12px; }
-  #hidden-note { margin-bottom:12px; }
-  #group-note { margin-bottom:8px; }
-  #filters form { padding:8px 0 0; border:0; }
-  .alarm-option { display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer; }
-  .alarm-option input { width:20px; height:20px; min-height:0; flex:none; accent-color:var(--primary); }
-  .alert1, .alert2 { border-radius:4px; padding:2px 8px; width:fit-content; font-weight:600; }
-  .alert1 { background:#ffd23f; color:#191c20; }
-  .alert2 { background:#b3261e; color:#fff; }
-  .legend { display:flex; flex-wrap:wrap; gap:2px 10px; width:230px; padding:2px 12px 8px; flex:none; }
-  #map-legend i, .legend i { display:inline-block; width:12px; height:12px; margin-right:4px; vertical-align:-2px; border:1px solid #0003; }
-  .late { color:var(--error); font-weight:500; }
-  #map-note { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
-  #map-note:empty { display:none; }
-  #map-credit { position:absolute; right:0; bottom:0; background:#fffc; color:#222; font-size:10px; line-height:14px; padding:0 6px; }
-  .side { padding:24px 16px 40px; display:grid; gap:32px; align-content:start; min-width:0; }
-  @media (min-width:900px) {
-    main { display:grid; grid-template-columns:minmax(0, 1fr) minmax(360px, 440px); }
-    .map-panel { align-self:start; height:calc(100vh - 56px - var(--clock, 0px)); }
-  }
-  h2 { font-size:16px; line-height:24px; font-weight:500; margin-bottom:12px; }
-  .muted { color:var(--on-surface-variant); }
-  .label { font-size:12px; line-height:16px; font-weight:500; letter-spacing:.5px; }
-  #alert:not(:empty) { background:var(--error-container); color:var(--on-error-container); border-radius:12px; padding:12px 16px; }
-  #alert:empty { display:none; }
-  .boards { display:grid; gap:8px; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); }
-  .card { background:var(--container-high); border-radius:12px; padding:12px 16px; display:grid; gap:2px; align-content:start; min-width:0; }
-  .title { font-size:16px; line-height:24px; font-weight:500; overflow-wrap:anywhere; }
-  .head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
-  .chip { border-radius:8px; padding:4px 10px; white-space:nowrap; }
-  .chip.online { background:var(--ok-container); color:var(--on-ok-container); }
-  .chip.connecting { background:var(--wait-container); color:var(--on-wait-container); }
-  .chip.offline { background:var(--error-container); color:var(--on-error-container); }
-  .panel { background:var(--container-low); border:1px solid var(--outline-variant); border-radius:16px; overflow:hidden; }
-  form { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px; padding:16px; border-bottom:1px solid var(--outline-variant); }
-  #to { width:12ch; }
-  #form.many #board, #to-who { grid-column:1 / -1; }
-  #form.many { border-bottom:0; padding-bottom:4px; }
-  #form.one #to { grid-column:1 / -1; width:100%; }
-  #send { white-space:nowrap; }
-  select, input, button { font:inherit; min-height:48px; }
-  select, input { background:transparent; color:var(--on-surface); border:1px solid var(--outline); border-radius:4px; padding:0 16px; }
-  select option { background:var(--container); color:var(--on-surface); }
-  input { min-width:0; font-size:16px; }
-  select:focus-visible, input:focus-visible { outline:2px solid var(--primary); outline-offset:-1px; }
-  button { background:var(--primary); color:var(--on-primary); border:0; border-radius:24px; padding:0 24px; font-weight:500; cursor:pointer; }
-  button:hover { filter:brightness(1.08); }
-  button:focus-visible { outline:2px solid var(--on-surface); outline-offset:2px; }
-  #messages { display:flex; flex-direction:column; gap:12px; padding:16px; }
-  .msg { align-self:flex-start; max-width:85%; background:var(--container-high); border-radius:4px 16px 16px 16px; padding:10px 16px; overflow-wrap:anywhere; }
-  .msg.tx { align-self:flex-end; background:var(--primary-container); color:var(--on-primary-container); border-radius:16px 4px 16px 16px; }
-  .msg .who { font-weight:500; }
-  .msg .text { font-size:16px; line-height:24px; white-space:pre-wrap; }
-  .msg .meta { opacity:.75; }
-  .msg .delivery { font-weight:500; margin-top:4px; }
-  .msg .delivery.failed { color:var(--on-error-container); background:var(--error-container); border-radius:8px; padding:2px 8px; width:fit-content; }
-  .rows > div { display:flex; gap:16px; padding:12px 16px; }
-  .rows > div + div { border-top:1px solid var(--outline-variant); }
-  .rows > div.located { cursor:pointer; }
-  .avatar { flex:none; width:40px; height:40px; border-radius:50%; background:var(--primary-container); color:var(--on-primary-container); display:grid; place-items:center; font-weight:500; }
-  .rows .body { min-width:0; overflow-wrap:anywhere; }
-  .rows > .empty { display:block; }
-  .empty { padding:24px 16px; text-align:center; color:var(--on-surface-variant); }
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><div class="wrap"><h1>LoRa-Commander</h1><div class="tools"><span id="summary" class="muted"></span><button type="button" id="settings-open" class="label" aria-label="Impostazioni">⚙ <span>Impostazioni</span></button></div></div></header>
+<header><div class="wrap"><h1>LoRa-Commander</h1><div class="tools"><a href="motore" class="button label" id="summary" title="Schede, stazioni ascoltate e meteo ricevuto">Motore</a><button type="button" id="settings-open" class="label" aria-label="Impostazioni">⚙ <span>Impostazioni</span></button></div></div></header>
 <dialog id="settings" aria-labelledby="settings-title">
   <form id="settings-form" novalidate>
     <h2 id="settings-title">Impostazioni</h2>
@@ -198,7 +17,9 @@
     <label class="setting"><span class="dot" style="background:#f2c200"></span>Preallarme<input type="number" inputmode="numeric" min="1" max="1440" step="1" data-setting="silence_warn"><span class="label">minuti</span></label>
     <label class="setting"><span class="dot" style="background:#b3261e"></span>Allarme<input type="number" inputmode="numeric" min="1" max="1440" step="1" data-setting="silence_alarm"><span class="label">minuti</span></label>
     <label class="alarm-option"><input type="checkbox" id="silence-alarm-on"> Avvisa con suono e riquadro quando un operatore va in allarme rosso</label>
-    <div class="label muted">Il suono vale solo per questo dispositivo e la spunta ha effetto subito, senza «Salva».</div>
+    <h3>Meteo</h3>
+    <label class="alarm-option"><input type="checkbox" id="alarm-on"> Avvisa con suono e riquadro quando una stazione ricevuta via radio diventa rossa</label>
+    <div class="label muted">Il suono vale solo per questo dispositivo e le spunte hanno effetto subito, senza «Salva».</div>
     <div id="settings-error" role="alert"></div>
     <div class="actions"><button type="button" class="label" id="settings-cancel">Annulla</button><button type="submit" class="label">Salva</button></div>
   </form>
@@ -250,6 +71,7 @@
       <div id="river-alarm-note" class="label late" hidden>Suono dell'avviso dei fiumi bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div id="river-alarm-state" class="label late" role="alert" hidden></div>
       <div id="silence-alarm-note" class="label" hidden>Suono degli operatori bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
+      <div id="alarm-note" class="label" hidden>Suono del meteo bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div id="map-info" hidden></div>
       <div id="map-legend" class="label" hidden></div>
       <div id="map-note" class="label"></div>
@@ -258,7 +80,7 @@
   </div>
   <div class="side">
     <div id="alert" role="alert"></div>
-    <section><h2>Schede</h2><div id="boards" class="boards"></div><div id="backup" class="label muted" hidden></div></section>
+    <div id="engine-note" class="label" role="alert"></div>
     <section>
       <h2>Evento</h2>
       <div id="event-error" role="alert"></div>
@@ -318,10 +140,7 @@
         <div id="messages"></div>
       </div>
     </section>
-    <section><h2>Meteo</h2>
-      <label class="alarm-option"><input type="checkbox" id="alarm-on"> Avvisa con suono e riquadro quando una stazione ricevuta via radio diventa rossa</label>
-      <div id="alarm-note" class="label late" hidden>Suono bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
-      <div class="panel rows" id="weather-list"></div></section>
+    <section id="weather-section" hidden><h2>Meteo: situazioni da guardare</h2><div class="panel rows" id="weather-list"></div></section>
     <section id="river-section"><h2>Fiumi</h2>
       <div class="label muted" id="river-note"></div>
       <div class="label" id="river-follow"></div>
@@ -346,10 +165,10 @@
       <div class="label muted" id="volcano-note"></div>
       <div class="panel rows" id="volcano-list"></div>
     </section>
-    <section><h2>Stazioni ascoltate</h2><div class="panel rows" id="nodes"></div></section>
   </div>
 </main>
 <script src="vector.js"></script>
+<script src="texts.js"></script>
 <script src="map.js"></script>
 <script src="alarm.js"></script>
 <script src="filters.js"></script>
@@ -369,7 +188,6 @@ function el(tag, cls, ...children) {
   return e;
 }
 const clock = ts => new Date(ts * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
-const ago = s => s < 60 ? "pochi secondi fa" : s < 3600 ? Math.floor(s / 60) + " min fa" : Math.floor(s / 3600) + " h fa";
 const from = (names, x) => { const name = (names[x.board_id] || x.board_id) + (x.network ? " · " + x.network : ""); return x.internet && !name.includes("Internet") ? name + " (Internet)" : name; };
 const signal = x => x.rssi === null ? [] : ["RSSI " + x.rssi + " dBm", "SNR " + x.snr + " dB"];
 // Un messaggio diretto aspetta la conferma del destinatario; a un gruppo o a tutti non risponde nessuno.
@@ -385,7 +203,6 @@ function delivery(m) {
   }[m.status];
   return text ? [el("div", "delivery label " + m.status, text)] : [];
 }
-const STATUS = { online: "Online", connecting: "In attesa", offline: "Offline" };
 
 // L'orologio del Raspberry si confronta con l'ora della rete radio e con quella del dispositivo che mostra la pagina.
 function showClock(s) {
@@ -430,17 +247,12 @@ function showMessages(list, names, hidden) {
 function show(s) {
   const names = Object.fromEntries(s.boards.map(b => [b.id, b.name]));
   const up = s.boards.filter(b => b.status === "online").length;
-  $("summary").textContent = up + " di " + s.boards.length + " schede online";
-
-  $("boards").replaceChildren(...s.boards.map(b => el("div", "card",
-    el("div", "head", el("div", "title", b.name), el("span", "chip label " + b.status, STATUS[b.status])),
-    el("div", "label muted", [b.firmware, b.info].filter(Boolean).join(" · ") + " · " + (b.error || (b.last_contact ? "ultimo dato " + ago(s.now - b.last_contact) : "nessun dato ricevuto"))))));
-
-  // Copia su chiavetta: se manca si dice soltanto; in evidenza solo un errore o copie ferme da più di due giorni.
-  const copy = s.backup, last = copy && (copy.time ? "ultima copia dell'archivio " + LoRaMap.age(s.now - copy.time) : "ancora nessuna copia dell'archivio");
-  $("backup").hidden = !copy;
-  $("backup").className = copy && (copy.result === "error" || (copy.result === "ok" && copy.message) || (copy.time && s.now - copy.time > 2 * 86400)) ? "label late" : "label muted";
-  $("backup").textContent = !copy ? "" : "Chiavetta USB: " + last + (copy.message ? " · " + copy.message : "");
+  $("summary").textContent = "Motore · " + up + " di " + s.boards.length + " schede online";
+  // Il dettaglio sta nella pagina Motore: qui si dicono solo i problemi.
+  const copy = s.backup, troubles = s.boards.filter(b => b.status !== "online").map(b => "scheda «" + b.name + "» non collegata" + (b.error ? ": " + b.error : "") + (b.last_contact ? ", ultimo dato " + LoRaMap.age(s.now - b.last_contact) : ""));
+  if (LoRaText.backupLate(s)) troubles.push("copia su chiavetta: " + (copy.message || "l'ultima è di " + LoRaMap.age(s.now - copy.time)));
+  const trouble = troubles.length ? "⚠ " + troubles.join(" · ") : "";
+  if ($("engine-note").textContent !== trouble) $("engine-note").textContent = trouble;
 
   const able = s.boards.filter(b => b.max_text_bytes), senders = able.length ? able : s.boards;  // si sceglie solo fra chi trasmette
   const ids = senders.map(b => b.id).join("\n");
@@ -460,27 +272,6 @@ function show(s) {
   if (now !== drawnMessages) { drawnMessages = now; showMessages(messages, names, s.hidden); }  // non si ridisegna sotto le dita
 
   const inEvent = filters.view === "event" && Boolean(s.event);
-  // Quelle da Internet sono tante: in elenco le ultime 20, e solo con la mappa Internet.
-  const heard = s.nodes.filter(LoRaMap.here).filter(n => !inEvent || n.operator || n.own), online = heard.filter(n => n.internet);
-  const nodes = [...heard.filter(n => !n.internet), ...online.slice(0, 20)].map(n => {
-    const details = [...signal(n)];
-    if (n.battery !== null) details.push("batteria " + n.battery + "%");
-    if (n.lat !== null) details.push(n.lat.toFixed(4) + ", " + n.lon.toFixed(4));
-    const name = n.name || n.node_id;
-    const avatar = el("span", "avatar", name.slice(0, 2).toUpperCase());
-    avatar.style.background = LoRaMap.colors[s.boards.findIndex(b => b.id === n.board_id) % LoRaMap.colors.length];
-    avatar.style.color = "#fff";
-    if (n.own) details.unshift("questa scheda");
-    const row = el("div", n.lat === null ? "" : "located", avatar,
-      el("div", "body",
-        el("div", "title", name),
-        el("div", "muted", from(names, n) + " · " + ago(s.now - n.last_seen)),
-        el("div", "label muted", details.join(" · ")),
-        el("div", "muted", n.comment || "")));
-    if (n.lat !== null) row.onclick = () => LoRaMap.show(n);
-    return row;
-  });
-  if (online.length > 20) nodes.push(el("div", "label muted", el("div", "body", "Altre " + (online.length - 20) + " stazioni da Internet sono solo sulla mappa.")));
   LoRaMap.update(s, inEvent);
   // Sulle mappe solo radio nessun operatore sparisce in silenzio: si dice chi ha una posizione più recente da Internet.
   const away = !s.event || LoRaMap.internet ? [] : s.event.members.filter(c => { const o = LoRaMap.operator(s, c); return o.place && o.place !== o.shown; });
@@ -494,23 +285,15 @@ function show(s) {
   const stuck = rivers.trouble(s);
   $("river-alarm-state").hidden = !stuck; $("river-alarm-state").textContent = stuck;
   $("quake-alarm-place").hidden = s.own_position || !$("quake-alarm-on").checked;
-  // Senza una posizione il dato non serve sulla mappa: resta in archivio e compare appena la posizione arriva.
-  const readable = s.weather.filter(LoRaMap.here);
-  const waiting = [...new Set(readable.filter(w => w.lat === null).map(w => w.station + (w.place ? " (" + w.place + ")" : "")))];
-  const isOld = w => s.now - w.ts > 3600, urgency = w => isOld(w) ? 0 : w.alert.level;
-  const readings = readable.filter(w => w.lat !== null).sort((a, b) => urgency(b) - urgency(a)).map(w => {
-    const old = isOld(w);
-    const row = el("div", "located", el("div", "body",
-      el("div", "title", w.station + (w.place ? " · " + w.place : "")),
-      ...(w.alert.level ? [el("div", "alert" + w.alert.level, LoRaMap.alertText(w))] : []),
-      el("div", "", LoRaMap.longText(w)),
-      el("div", old ? "label late" : "label muted", LoRaMap.origin(w) + (old ? ", dato vecchio" : ""))));
+  // Solo le stazioni in giallo o rosso; tutte le misure sono sulla mappa e nella pagina Motore.
+  const grave = s.weather.filter(LoRaMap.here).filter(w => w.lat !== null && w.alert.level && s.now - w.ts <= 3600).sort((a, b) => b.alert.level - a.alert.level);
+  $("weather-section").hidden = !grave.length;
+  $("weather-list").replaceChildren(...grave.map(w => {
+    const row = el("div", "located", el("div", "body", el("div", "title", w.station + (w.place ? " · " + w.place : "")),
+      el("div", "alert" + w.alert.level, LoRaMap.alertText(w)), el("div", "", LoRaMap.longText(w)), el("div", "label muted", LoRaMap.origin(w))));
     row.onclick = () => LoRaMap.show(w);
     return row;
-  });
-  if (!readings.length) readings.push(el("div", "empty", "Ancora nessun dato meteo con una posizione."));
-  if (waiting.length) readings.push(el("div", "label muted", el("div", "body", "In attesa di posizione: " + waiting.join(", "))));
-  $("weather-list").replaceChildren(...readings);
+  }));
   // Terremoti e vulcani: stato dello scaricamento dall'INGV e righe da toccare per vederli in mappa.
   const feedNote = (feed, who = "INGV") => !LoRaMap.internet || !feed ? "" : feed.failed ? ": " + who + " non raggiungibile" + (feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : "")
     : feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : ": scarico…";
@@ -530,7 +313,6 @@ function show(s) {
   rivers.update(s);
   $("volcano-note").textContent = "Ultimo avviso per ogni vulcano, " + (LoRaMap.internet ? "via radio e dall'INGV" + feedNote(s.volcano_feed) : onlyRadio) + ".";
   $("volcano-list").replaceChildren(...natural(LoRaMap.volcanoesHere(), LoRaMap.volcanoLines, LoRaMap.showVolcano, "Nessun avviso."));
-  $("nodes").replaceChildren(...(nodes.length ? nodes : [el("div", "empty", "Ancora nessuna stazione.")]));
 }
 
 const rivers = RiverPanel($, el, first => { if (first) alarm.test(); refresh(); });
@@ -597,6 +379,11 @@ $("form").addEventListener("submit", async ev => {
     if (r.ok) { $("text").value = ""; await refresh(); }
   } catch (e) { $("alert").textContent = "Messaggio non inviato: il programma non risponde."; }
 });
+// Dalla pagina Motore: #mappa=lat,lon oppure #mappa=lat,lon,internet
+const spot = /^#mappa=(-?[\d.]+),(-?[\d.]+)(,internet)?$/.exec(location.hash);
+if (spot) history.replaceState(null, "", location.pathname);
+if (spot && spot[3] && !LoRaMap.internet) document.querySelector("[data-mode=osm]").click();
+if (spot) LoRaMap.open({ lat: Number(spot[1]), lon: Number(spot[2]) });
 loop();
 </script>
 </body>

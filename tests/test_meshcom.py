@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 from lora_commander.hub import Hub
+from lora_commander.model import Node
 from lora_commander.storage import Store
 
 from .test_hub import wait_for
@@ -145,6 +146,11 @@ class MeshComTest(unittest.TestCase):
         e = send("N1OP-1", "000000A3", (2, "N1OP-1", "lora"))
         self.assertEqual((e["levels"], list(e["confirmed"]), e["online"]), ({"N1OP": "ok", "N2OP": "alarm"}, ["N1OP"], {}))
         self.assertAlmostEqual(e["contacts"]["N1OP"], time.time(), delta=5)
+        self.hub.boards["m"].node(Node("m", "N1OP-1", last_seen=time.time() - 3600, lat=43.7, lon=10.9))
+        self.hub.boards["m"].node(Node("m", "N1OP-2", last_seen=time.time() - 3600, lat=43.7, lon=10.9))
+        nodes = {n["node_id"]: n for n in self.hub.snapshot()["nodes"]}  # sulla mappa: vale per l'apparato che ha risposto, senza ringiovanire la posizione
+        self.assertAlmostEqual(nodes["N1OP-1"]["confirmed"], time.time(), delta=5)
+        self.assertEqual((nodes["N1OP-2"]["confirmed"], round(time.time() - nodes["N1OP-1"]["last_seen"], -1)), (None, 3600))
         e = send("N2OP-1", "000000A4", (2, "N2OP-1", "udp"))  # arrivata da Internet: si dice
         self.assertEqual((e["levels"]["N2OP"], e["contacts"]["N2OP"], list(e["online"])), ("ok", None, ["N2OP"]))
         self.hub.store._db.execute("UPDATE messages SET status_ts = status_ts - 2880")  # conta quando è arrivata

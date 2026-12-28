@@ -9,7 +9,7 @@
   let pack = null, ready = false, mode = localStorage.getItem("mapMode") || "auto";
   let view = { lat: 42.5, lon: 12.5, zoom: 5 }, moved = false;
   const GRAVITY = ["", "ok", "wait", "warn", "alarm"];
-  let restricted = false, silentAfter = 0;
+  let pinned = 0, restricted = false, silentAfter = 0;
   let points = [], colors = {}, ok = 0, failed = 0, queued = false;
   const cache = new Map();
 
@@ -29,9 +29,7 @@
   let layer = localStorage.getItem("mapLayer"), layerTime = 0, layerChecked = 0, layerError = false;
   if (!LAYERS[layer] && layer !== "") layer = "sri";
 
-  const num = (v, d = 0) => v.toLocaleString("it-IT", { maximumFractionDigits: d });
-  const age = s => s < 60 ? "adesso" : s < 3600 ? Math.floor(s / 60) + " min fa" : s < 172800 ? Math.floor(s / 3600) + " h fa" : Math.floor(s / 86400) + " giorni fa";
-  const has = v => v !== null && v !== undefined;
+  const { num, age, has, WIND, windLevel, longText, alertText } = LoRaText, origin = w => LoRaText.origin(w, now);
   function shortText(w) {
     const parts = [], over = w.alert.fields;
     if (has(w.temp)) parts.push(num(w.temp) + "°");
@@ -43,20 +41,8 @@
     if (!parts.length) parts.push(num(has(w.pressure) ? w.pressure : w.pressure_local) + " hPa");
     return (w.alert.level ? "⚠ " : "") + parts.join(" · ") + (now - w.ts > STALE ? " · " + age(now - w.ts) : "");
   }
-  function longText(w) {
-    return [["temp", "", " °C", 1], ["humidity", "umidità ", "%", 0], ["rain", "pioggia ", " mm", 1], ["rain_day", "da mezzanotte ", " mm", 1],
-      ["wind", "", "", 0], ["gust", "raffica ", " km/h", 0], ["pressure", "pressione ", " hPa", 1], ["pressure_local", "pressione in quota ", " hPa", 1]]
-      .filter(([key]) => has(w[key])).map(([key, before, unit, digits]) => key === "wind" ? windText(w) : before + num(w[key], digits) + unit).join(" · ");
-  }
-  // Vento: la freccia punta dove va, come sulle carte; il testo dice da dove viene. Le soglie forte e molto forte sono quelle
-  // gialla e rossa di weather.py; 20 km/h separa la brezza (fino a forza 3 Beaufort) dal vento moderato.
-  const WIND = [[62, "molto forte", "#c4001a", 5.5], [40, "forte", "#e87500", 5], [20, "moderato", "#1b3a9c", 4.5], [1, "debole", "#009fe3", 4], [0, "calma", "#009fe3", 3.5]];
   const windButton = document.getElementById("wind"), windLegend = document.getElementById("wind-legend");
   let windOn = localStorage.getItem("mapWind") !== "no";
-  const windLevel = w => WIND.find(([from]) => w.wind >= from);
-  const COMPASS = ["nord", "nord-est", "est", "sud-est", "sud", "sud-ovest", "ovest", "nord-ovest"];
-  const windText = w => !has(w.wind) ? "" : w.wind < 1 ? "vento calmo" : "vento " + windLevel(w)[1] + " " + num(w.wind) + " km/h" +
-    (has(w.wind_dir) ? " da " + COMPASS[Math.round(w.wind_dir / 45) % 8] + " (" + num(w.wind_dir) + "°)" : ", direzione non indicata");
   function drawWind(w, x, y) {
     const old = now - w.ts > STALE, [, , color, thick] = windLevel(w), paint = old ? "#6b7280" : color;
     w.windAt = [x, y];
@@ -76,9 +62,6 @@
     g.font = "700 11px system-ui, sans-serif"; g.textAlign = "center"; g.lineWidth = 4; g.lineJoin = "round"; g.strokeStyle = "#fff";
     g.strokeText(text, x, y + 39); g.fillStyle = paint; g.fillText(text, x, y + 39);
   }
-  const alertText = w => w.alert.level ? (w.alert.level === 2 ? "Situazione grave: " : "Attenzione: ") + w.alert.reasons.join(", ") : "";
-  const origin = w => w.network + ": " + (w.source === "text" ? "messaggio METEO" : "sensore della stazione") + " · " + age(now - w.ts) + (w.approx ? " · posizione dal locatore" : "");
-
   // Terremoti. Via radio si vedono su ogni sfondo; quelli dell'INGV, presi da Internet, solo sullo sfondo Internet.
   const quakeButton = document.getElementById("quakes");
   let quakes = [], quakesOn = localStorage.getItem("mapQuakes") !== "no", chosenQuake = null;
@@ -343,11 +326,11 @@
   }
 
   // Operatore dell'evento: verde se si sente, rosso se non si sente più, grigio un suo apparato spento mentre un altro si sente.
-  const pointColor = p => !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.level === "alarm" ? "#b3261e" : p.level === "warn" ? "#f2c200" : now - p.last_seen > silentAfter ? "#6b7280" : "#1b7f3b";
+  const pointColor = p => !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.level === "alarm" ? "#b3261e" : p.level === "warn" ? "#f2c200" : now - Math.max(p.last_seen, p.confirmed || 0) > silentAfter ? "#6b7280" : "#1b7f3b";
   function pointName(p) {
     const name = (p.name || p.node_id) + (p.internet ? " (" + (p.network ? p.network + ", " : "") + "Internet)" : "");
     if (!p.operator || p.own) return name;
-    return (p.level === "alarm" || p.level === "warn" ? "⚠ " : "") + name + " · " + age(now - p.last_seen) + (p.located && p.last_seen - p.located > 600 ? " · posizione di " + age(now - p.located) : "");
+    return (p.level === "alarm" || p.level === "warn" ? "⚠ " : "") + name + " · " + (p.confirmed > p.last_seen ? "conferma " + age(now - p.confirmed) : age(now - p.last_seen)) + (p.located && Math.max(p.last_seen, p.confirmed || 0) - p.located > 600 ? " · posizione di " + age(now - p.located) : "");
   }
   function drawPoint(p, x, y) {
     if (p.internet && !p.own && !p.operator) {  // da Internet: tante, quindi un punto piccolo e il nome solo da vicino
@@ -600,9 +583,11 @@
         .sort((a, b) => (b.internet ? 1 : 0) - (a.internet ? 1 : 0) || (a.operator ? 1 : 0) - (b.operator ? 1 : 0) || GRAVITY.indexOf(a.level) - GRAVITY.indexOf(b.level) || a.last_seen - b.last_seen);  // i più importanti sopra, poi i più recenti
       const entered = onlyEvent !== restricted && (onlyEvent || !moved);
       restricted = onlyEvent;
-      if (entered && points.length) { fit(); return; }  // entrando nell'evento si inquadrano gli operatori
+      if (entered && points.length && Date.now() > pinned) { fit(); return; }  // entrando nell'evento si inquadrano gli operatori
       if (hadNone && points.length && !moved) fit(); else redraw();
     },
+    // Punto chiesto dalla pagina Motore: all'apertura non lo si copre con l'inquadratura degli operatori.
+    open(node) { pinned = Date.now() + 10000; this.show(node); },
     show(node) { view = { lat: node.lat, lon: node.lon, zoom: Math.max(view.zoom, 13) }; moved = true; redraw(); },
   };
 })();

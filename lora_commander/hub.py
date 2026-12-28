@@ -424,6 +424,7 @@ class Hub:
             for n in nodes + far:
                 n["operator"] = event.follows(n["node_id"])
                 n["level"] = levels[base(n["node_id"])] if n["operator"] else ""
+                n["confirmed"] = found["confirmed"].get(n["node_id"].upper()) if n["operator"] else None  # non è una posizione: last_seen resta quello
         # l'avviso guarda solo i dati via radio, qualunque mappa sia aperta
         own = [(n["lat"], n["lon"]) for n in nodes if n["lat"] is not None and (n["own"] or n["node_id"].upper() in {c.upper() for c in calls})]
         own += [self.positions[c.upper()] for c in calls if c.upper() in self.positions]

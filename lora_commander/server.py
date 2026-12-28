@@ -51,7 +51,11 @@ class Handler(BaseHTTPRequestHandler):
         tile = TILE.fullmatch(self.path)
         if self.path == "/":
             self._reply(200, "text/html; charset=utf-8", (WEB / "index.html").read_bytes())
-        elif self.path in ("/map.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js", "/points.js", "/rivers.js", "/multisend.js"):
+        elif self.path == "/motore":
+            self._reply(200, "text/html; charset=utf-8", (WEB / "motore.html").read_bytes())
+        elif self.path == "/style.css":
+            self._reply(200, "text/css; charset=utf-8", (WEB / "style.css").read_bytes())
+        elif self.path in ("/texts.js", "/motore.js", "/map.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js", "/points.js", "/rivers.js", "/multisend.js"):
             self._reply(200, "text/javascript; charset=utf-8", (WEB / self.path[1:]).read_bytes())
         elif self.path == "/api/map":
             self._json(200, {"pack": self.server.tiles.info if self.server.tiles else None})
@@ -156,7 +160,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
-                         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline';"
+                         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';"
                          " img-src 'self' https://tile.openstreetmap.org https://radar-geowebcache.protezionecivile.it")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")  # richiesto dalle tessere OSM
         self.end_headers()
