@@ -2,7 +2,7 @@
 // Con un evento aperto la scelta è dell'evento, uguale per tutte le postazioni (hub.change_rivers); senza evento resta in questo browser. Il nome si salva insieme al codice, per poterla nominare anche se sparisce dai dati.
 "use strict";
 window.RiverPanel = function ($, el, changed) {
-  let own = {}, followed = own, event = null, state = null, drawn = "";
+  let own = {}, followed = own, event = null, state = null, drawn = "", waiting = 0;
   try { own = followed = JSON.parse(localStorage.getItem("riverFollow") || "{}") || {}; } catch (e) { /* si riparte da zero */ }
   const count = () => Object.keys(followed).length;
   const canWarn = r => r.first !== null || r.second !== null;
@@ -31,8 +31,10 @@ window.RiverPanel = function ($, el, changed) {
     localStorage.removeItem("riverAlarm");
     if (event) {
       const codes = list.filter(r => on ? canWarn(r) && !followed[r.code] : followed[r.code]).map(r => r.code);
+      waiting++;
       const saved = await post(on ? "add" : "remove", codes);
-      drawn = ""; if (state) update(state);  // se non è stato salvato la spunta torna com'era
+      if (saved) for (const r of list) if (!on) delete followed[r.code]; else if (canWarn(r)) followed[r.code] = title(r);  // senza aspettare i dati nuovi: la spunta non deve sparire e tornare
+      waiting--; drawn = ""; if (state) update(state);  // se non è stato salvato la spunta torna com'era
       return changed(saved && on && !before);
     }
     for (const r of list) if (!on) delete own[r.code]; else if (canWarn(r)) own[r.code] = title(r);
@@ -77,7 +79,7 @@ window.RiverPanel = function ($, el, changed) {
       words.every(w => plain([r.river, r.name, r.area, "zona " + r.zone, r.province].join(" ")).includes(w)));
     const rows = groups(listed, $("river-by").value).map(([name, items]) => [name, items.sort((a, b) => high(b) - high(a)).map(r => [r, LoRaMap.riverShort(r)])]);
     const text = JSON.stringify(rows.map(([name, items]) => [name, items.map(([r, lines]) => [r.code, lines, Boolean(followed[r.code])])]));
-    if (text === drawn) return;  // non si ridisegna sotto il dito
+    if (text === drawn || waiting) return;  // non si ridisegna sotto il dito, né mentre si salva una spunta
     drawn = text;
     const box = $("river-list"), top = box.scrollTop, focus = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
     box.replaceChildren(...(listed.length ? [el("div", "river-group", tick(listed, "tutte quelle in elenco"), el("div", "title", "Tutte quelle in elenco (" + listed.length + ")"))] : [el("div", "empty", show === "mine" && !words.length ? "Nessuna stazione spuntata." : "Nessuna stazione.")]),
