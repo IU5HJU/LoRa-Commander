@@ -305,7 +305,8 @@
         drawVolcano(v, worldX(v.lon, view.zoom) - left + 36 * n, worldY(v.lat, view.zoom) - top, [26, -20, 42][n] ?? 58);
       }
     }
-    for (const p of points) drawPoint(p, worldX(p.lon, view.zoom) - left, worldY(p.lat, view.zoom) - top);
+    const place = p => drawPoint(p, worldX(p.lon, view.zoom) - left, worldY(p.lat, view.zoom) - top);
+    points.filter(p => !p.operator).forEach(place);
     // Una sola etichetta per stazione: la misura fresca più grave, altrimenti la più recente. Le più gravi si disegnano sopra.
     const urgency = w => now - w.ts > STALE ? -1 : w.alert.level, labels = new Map();
     for (const item of weather) {
@@ -316,6 +317,7 @@
     }
     for (const item of [...labels.values()].sort((a, b) => urgency(a) - urgency(b)))
       drawWeather(item, worldX(item.lon, view.zoom) - left, worldY(item.lat, view.zoom) - top);
+    points.filter(p => p.operator).forEach(place);  // gli operatori dell'evento stanno sopra a tutto, meteo compreso
     drawInfo();
     noteBox.textContent = bg.note;
     credit.textContent = bg.kind === "zone" ? pack.attribution : bg.kind === "osm" ? "© OpenStreetMap contributors" + (legendBox.hidden ? "" : " · meteo: Radar-DPC, Protezione Civile (CC BY-SA)") + (mode === "osm" && (quakesOn || volcanoesOn) ? " · " + [quakesOn && "terremoti", volcanoesOn && "vulcani"].filter(Boolean).join(" e ") + ": INGV (CC BY 4.0)" : "") : "";
