@@ -38,6 +38,8 @@ class Message:
     radio_id: Optional[str] = None  # codice del messaggio sulla scheda (prima il nostro ref), per abbinare le conferme
     status: Optional[str] = None  # uno di DELIVERY; None = la scheda non ha detto nulla
     status_by: Optional[str] = None  # nominativo di chi ha confermato, ripetuto o conservato
+    status_ts: Optional[float] = None  # quando è arrivata l'ultima conferma
+    status_net: Optional[bool] = None  # se è arrivata da Internet
     internet: Optional[bool] = None  # non arriva via radio; None negli archivi più vecchi
     network: Optional[str] = None  # come in Node
     sending: Optional[int] = None  # invio agli operatori dell'evento di cui fa parte (multisend.py)

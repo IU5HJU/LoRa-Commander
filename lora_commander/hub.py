@@ -124,9 +124,10 @@ class Board:
             self.hub.cleaned = reading.ts
             self.hub.store.forget_weather(reading.ts - WEATHER_KEEP)
 
-    def delivery(self, radio_id: str, status: str, by: Optional[str] = None, new_id: Optional[str] = None) -> None:
+    def delivery(self, radio_id: str, status: str, by: Optional[str] = None, new_id: Optional[str] = None,
+                 internet: bool = False) -> None:
         with self.sending:
-            self.hub.store.delivery(self.id, radio_id, status, by, new_id)
+            self.hub.store.delivery(self.id, radio_id, status, by, new_id, internet or self.driver.internet)
 
     def supervise(self, stop: threading.Event, first_delay: float, max_delay: float) -> None:
         delay = first_delay
@@ -404,6 +405,10 @@ class Hub:
                     via_net[base(call)] = max(ts, via_net.get(base(call), 0))
             levels = event.levels({c: max(ts or 0, via_net.get(c, 0)) or None for c, ts in contacts.items()}, calls, now,
                                   self.settings["silence_warn"], self.settings["silence_alarm"])
+            confirmed = {}  # chi ha risposto con una conferma di consegna, e quando
+            for call, ts in found["confirmed"].items():
+                if event.follows(call):
+                    confirmed[base(call)] = max(ts, confirmed.get(base(call), 0))
             devices = {}  # apparati sentiti di ogni operatore, fra cui scegliere
             for call, ts, net in [*((n["node_id"], n["last_seen"], n["internet"]) for n in everyone),
                                   *((c, ts, False) for c, ts in found["contacts"].items()),
@@ -412,7 +417,7 @@ class Hub:
                     known = devices.setdefault(base(call), {})
                     if call.upper() not in known or ts > known[call.upper()]["ts"]:
                         known[call.upper()] = {"id": call.upper(), "ts": ts, "internet": net}
-            info = {**asdict(event), "heard": {c: sorted(d.values(), key=lambda x: x["id"]) for c, d in devices.items()}, "pending": found["pending"], "contacts": contacts, "online": via_net, "levels": levels,
+            info = {**asdict(event), "heard": {c: sorted(d.values(), key=lambda x: x["id"]) for c, d in devices.items()}, "pending": found["pending"], "contacts": contacts, "online": via_net, "confirmed": confirmed, "levels": levels,
                     "recipients": self.recipients(event, everyone),
                     "points": [asdict(p) for p in self.store.event_points(event.id) if p.removed is None],
                     "rivers": self.store.event_rivers(event.id)}

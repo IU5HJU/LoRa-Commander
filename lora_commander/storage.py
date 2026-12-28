@@ -61,6 +61,9 @@ class Store:
                     self._db.execute(f"ALTER TABLE messages ADD COLUMN {column} TEXT")
             if "internet" not in present:
                 self._db.execute("ALTER TABLE messages ADD COLUMN internet INTEGER")
+            for column, kind in (("status_ts", "REAL"), ("status_net", "INTEGER")):  # quando è arrivata la conferma, e se da Internet
+                if column not in present:
+                    self._db.execute(f"ALTER TABLE messages ADD COLUMN {column} {kind}")
             if "sending" not in present:
                 self._db.execute("ALTER TABLE messages ADD COLUMN sending INTEGER")
             self._db.execute("CREATE INDEX IF NOT EXISTS messages_sending ON messages (sending) WHERE sending IS NOT NULL")
@@ -83,7 +86,7 @@ class Store:
             message.id = cur.lastrowid
 
     def delivery(self, board_id: str, radio_id: str, status: str, by: Optional[str] = None,
-                 new_id: Optional[str] = None) -> bool:
+                 new_id: Optional[str] = None, internet: bool = False) -> bool:
         """Aggiorna lo stato di un messaggio inviato; False se non lo conosce o se lo stato non avanza."""
         with self._lock, self._db:
             row = self._db.execute(
@@ -93,8 +96,8 @@ class Store:
                 return False
             if row["status"] and DELIVERY.index(status) <= DELIVERY.index(row["status"]):
                 return False
-            self._db.execute("UPDATE messages SET radio_id = ?, status = ?, status_by = ? WHERE id = ?",
-                             (new_id or radio_id, status, by, row["id"]))
+            self._db.execute("UPDATE messages SET radio_id = ?, status = ?, status_by = ?, status_ts = ?, status_net = ? WHERE id = ?",
+                             (new_id or radio_id, status, by, time.time(), internet, row["id"]))
             return True
 
     def new_sending(self, event_id: int, board_id: str, text: str, targets: List[str]) -> dict:
@@ -155,13 +158,20 @@ class Store:
                                       " ORDER BY count(*) DESC LIMIT 30").fetchall()
             contacts = dict(self._db.execute(f"SELECT upper(sender) || iif(internet, ' net', '') AS device, max(ts) FROM {recent} WHERE {SENDER} IN"
                                              f" {places(event.members)} GROUP BY device", event.members)) if event else {}
+            # la conferma di consegna la manda l'apparato del destinatario: è un contatto, anche se non dice che il messaggio è stato letto
+            confirmed = dict(self._db.execute("SELECT upper(recipient) || iif(status_net, ' net', '') AS device, max(status_ts) FROM messages WHERE direction = 'tx'"
+                                              " AND status = 'delivered' AND upper(status_by) = upper(recipient) AND status_ts IS NOT NULL AND ts >= ?"
+                                              " GROUP BY device", (since - STATUS_AGE,))) if event else {}
             senders = self._db.execute(f"SELECT DISTINCT sender FROM {recent} WHERE {ask}", ask_args).fetchall()
+        for device, ts in confirmed.items():
+            contacts[device] = max(ts, contacts.get(device, 0))
         messages = [dict(r) for r in reversed(rows)]
         for m in messages:
             m["ask"] = bool(m["ask"])
         return {"messages": messages, "hidden": hidden, "pending": len({base_call(r[0]) for r in senders}),
                 "contacts": {c: ts for c, ts in contacts.items() if " " not in c},
                 "contacts_net": {c.split()[0]: ts for c, ts in contacts.items() if " " in c},
+                "confirmed": {c.split()[0]: ts for c, ts in sorted(confirmed.items(), key=lambda x: x[1])},
                 "groups": [r[0] for r in groups]}
 
     # Terremoti e avvisi sui vulcani: stesso trattamento, una tabella ciascuno con i dati in JSON.

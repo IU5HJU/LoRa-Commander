@@ -218,7 +218,8 @@ class MeshComDriver(MeshComBase):
         elif kind == "ack":
             status = ACK_STATUS.get(item["status"])
             if status:
-                sink.delivery(str(item["msg_id"]).upper(), status, by=str(item.get("from") or "") or None)
+                sink.delivery(str(item["msg_id"]).upper(), status, by=str(item.get("from") or "") or None,
+                              internet=str(item.get("via") or "lora").lower() != "lora")
         elif kind == "tele":  # accompagna ogni posizione, anche di chi non ha sensori
             reading = from_meshcom(self.board_id, str(item["src"]).split(",")[0], item, time.time())
             if reading:

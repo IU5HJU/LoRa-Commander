@@ -1,5 +1,6 @@
 """Prove del driver MeshCom contro un nodo finto su 127.0.0.1 (formato preso dal firmware, non da un nodo vero)."""
 import json
+import time
 import socket
 import unittest
 from unittest import mock
@@ -123,6 +124,33 @@ class MeshComTest(unittest.TestCase):
         wait_for(lambda: self.texts()[-1][3] == "fine")
         first = self.hub.snapshot()["messages"][0]
         self.assertEqual((first["status"], first["status_by"]), ("delivered", "N0CALL-1"))
+
+    def test_delivery_is_a_contact(self):
+        self.hub.change_event("open", name="X", calls="N1OP N2OP")
+        self.hub.event.joined = self.hub.event.added = {c: time.time() - 9000 for c in ("N1OP", "N2OP")}
+
+        def send(to, code, *acks):
+            self.hub.send("m", "ciao", to)
+            ref = json.loads(self.node.recv(2048))["ref"]
+            self.from_node(type="msgid", msg_id=code, dst=to, ref=ref)
+            wait_for(lambda: self.state() == ("accepted", None))
+            for status, by, via in acks:
+                self.from_node(type="ack", msg_id=code, status=status, **{"from": by}, via=via)
+                wait_for(lambda: self.state()[1] == by)
+            return self.hub.snapshot()["event"]
+        e = send("N1OP-1", "000000A1", (0, "N9XX-1", "lora"))  # ripetuto da un altro: non è lui
+        self.assertEqual((e["levels"], e["confirmed"]), ({"N1OP": "alarm", "N2OP": "alarm"}, {}))
+        e = send("N1OP-1", "000000A2", (3, "N1OP-1", "lora"))  # nessuna conferma: il nominativo c'è, ma non ha risposto
+        self.assertEqual(e["levels"]["N1OP"], "alarm")
+        e = send("N1OP-1", "000000A3", (2, "N1OP-1", "lora"))
+        self.assertEqual((e["levels"], list(e["confirmed"]), e["online"]), ({"N1OP": "ok", "N2OP": "alarm"}, ["N1OP"], {}))
+        self.assertAlmostEqual(e["contacts"]["N1OP"], time.time(), delta=5)
+        e = send("N2OP-1", "000000A4", (2, "N2OP-1", "udp"))  # arrivata da Internet: si dice
+        self.assertEqual((e["levels"]["N2OP"], e["contacts"]["N2OP"], list(e["online"])), ("ok", None, ["N2OP"]))
+        self.hub.store._db.execute("UPDATE messages SET status_ts = status_ts - 2880")  # conta quando è arrivata
+        self.assertEqual(self.hub.snapshot()["event"]["levels"]["N1OP"], "warn")
+        self.hub.change_event("device", self.hub.event.id, calls="N1OP-9")  # si segue un altro apparato: non vale
+        self.assertEqual(self.hub.snapshot()["event"]["confirmed"], {"N2OP": self.hub.snapshot()["event"]["confirmed"]["N2OP"]})
 
     def test_delivery_of_a_message_written_on_the_node(self):
         self.from_node(src_type="node", type="msg", src="N0CALL-7", dst="N0CALL-1", msg="dal nodo", msg_id="0001A3F2")

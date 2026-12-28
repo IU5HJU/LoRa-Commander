@@ -92,9 +92,12 @@ silenzio di chi è in campo. Con il menu sotto l'operatore, o scrivendo per esem
 posizioni nel registro seguono **solo quell'apparato** (anche più d'uno: `N0CALL-9 N0CALL-7`). I messaggi si vedono comunque da
 tutti, ma quelli scritti da un altro apparato non contano come contatto. L'avviso vale così anche per un proprio apparato in campo.
 
-Accanto al nome c'è l'ultimo contatto (messaggio, posizione o misura) e, se è più vecchia, l'età della posizione. **Un nodo
+Accanto al nome c'è l'ultimo contatto (messaggio, posizione, misura o conferma di consegna) e, se è più vecchia, l'età della posizione. **Un nodo
 MeshCom di fabbrica manda la posizione ogni 30 minuti**: per questo il preallarme parte da 45.
 Per accorgersi prima di un silenzio conviene accorciare quell'intervallo sugli apparati in campo, per esempio `--postime 600` (10 minuti; il minimo è 300).
+
+Anche la **conferma di consegna** di un nostro messaggio diretto vale come contatto: la manda l'apparato del destinatario, quindi è acceso e
+raggiungibile. Non dice però che l'operatore abbia letto.
 
 **Scrivere a tutti gli operatori.** MeshCom non ha un invio riservato a un elenco di nominativi: un gruppo lo legge chiunque l'abbia
 impostato, e nessuno conferma. Il programma manda invece un **messaggio diretto a ognuno**, e ogni destinatario conferma.
