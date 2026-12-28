@@ -72,7 +72,10 @@
   .tabs button[aria-pressed="true"], .picks button[aria-pressed="true"], .tabs button[aria-expanded="true"] { background:var(--primary-container); color:var(--on-primary-container); border-color:transparent; }
   #filters { padding:8px 16px 16px; margin-bottom:12px; display:grid; gap:4px; }
   .msg.rx { cursor:pointer; }
-  .to-event { padding:16px 16px 0; }
+  .to-event { padding:8px 16px 0; }
+  .to-event:has(input:checked) { background:var(--primary-container); color:var(--on-primary-container); padding-bottom:8px; }
+  #to-note { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 16px; border-bottom:1px solid var(--outline-variant); }
+  #to-note button { flex:none; }
   #to-list { display:grid; gap:12px; padding:12px 16px; border-bottom:1px solid var(--outline-variant); }
   .to-row { display:grid; grid-template-columns:minmax(110px, auto) 1fr; gap:0 12px; align-items:center; }
   .to-row .device { width:100%; min-width:0; min-height:44px; }
@@ -138,7 +141,9 @@
   .panel { background:var(--container-low); border:1px solid var(--outline-variant); border-radius:16px; overflow:hidden; }
   form { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px; padding:16px; border-bottom:1px solid var(--outline-variant); }
   #to { width:12ch; }
-  #form.many #board { grid-column:1 / -1; }
+  #form.many #board, #to-who { grid-column:1 / -1; }
+  #form.many { border-bottom:0; padding-bottom:4px; }
+  #form.one #to { grid-column:1 / -1; width:100%; }
   #send { white-space:nowrap; }
   select, input, button { font:inherit; min-height:48px; }
   select, input { background:transparent; color:var(--on-surface); border:1px solid var(--outline); border-radius:4px; padding:0 16px; }
@@ -257,13 +262,15 @@
       </div>
       <div class="label muted" id="hidden-note" hidden></div>
       <div class="panel">
-        <div class="picks to-event"><button type="button" class="label" id="to-event" aria-pressed="false" hidden>Operatori dell'evento</button></div>
+        <label class="alarm-option to-event" id="to-event" hidden><input type="checkbox" id="to-event-on"> <strong>Scrivi solo agli operatori dell'evento</strong></label>
         <form id="form">
           <select id="board" aria-label="Scheda"></select>
-          <input id="to" placeholder="A tutti" aria-label="Destinatario" autocomplete="off" maxlength="9">
+          <input id="to" placeholder="Destinatario: nominativo o gruppo" aria-label="Destinatario" autocomplete="off" maxlength="9">
+          <select id="to-who" aria-label="Operatori che lo ricevono" hidden></select>
           <input id="text" placeholder="Messaggio" aria-label="Messaggio" autocomplete="off">
           <button id="send">Invia</button>
         </form>
+        <div id="to-note" class="picks" hidden></div>
         <div id="to-list" hidden></div>
         <div id="sending" class="picks" role="status" hidden></div>
         <div id="messages"></div>
@@ -352,7 +359,9 @@ function showMessages(list, names, hidden) {
       box.title = "Tocca per rispondere a " + m.sender;
       box.onclick = () => {
         if (String(getSelection())) return;  // sta copiando il testo
-        multi.off(); $("to").value = m.sender; $("board").value = m.board_id;
+        if (![...$("board").options].some(o => o.value === m.board_id)) { $("alert").textContent = "Da questa rete si riceve soltanto: non si può rispondere a " + m.sender + "."; return; }
+        $("board").value = m.board_id;
+        if (multi.on) multi.reply(m.sender, m.board_id); else $("to").value = m.sender;
         $("text").focus();
       };
     }
@@ -376,10 +385,13 @@ function show(s) {
   $("backup").className = copy && (copy.result === "error" || (copy.result === "ok" && copy.message) || (copy.time && s.now - copy.time > 2 * 86400)) ? "label late" : "label muted";
   $("backup").textContent = !copy ? "" : "Chiavetta USB: " + last + (copy.message ? " · " + copy.message : "");
 
-  const ids = s.boards.map(b => b.id).join("\n");
+  const able = s.boards.filter(b => b.max_text_bytes), senders = able.length ? able : s.boards;  // si sceglie solo fra chi trasmette
+  const ids = senders.map(b => b.id).join("\n");
   if ($("board").dataset.ids !== ids) {
-    $("board").replaceChildren(...s.boards.map(b => new Option(b.name, b.id)));
+    $("board").replaceChildren(...senders.map(b => new Option(b.name, b.id)));
     $("board").dataset.ids = ids;
+    $("board").hidden = senders.length < 2;
+    $("form").classList.toggle("one", senders.length < 2);
   }
 
   settings.update(s);
@@ -494,11 +506,13 @@ async function loop() { await refresh(); setTimeout(loop, 2000); }
 $("form").addEventListener("submit", async ev => {
   ev.preventDefault();
   if (multi.on) { if (await multi.send($("text").value)) $("text").value = ""; return; }
-  if (filters.view === "direct" && !$("to").value.trim()) {
-    $("alert").textContent = "Messaggio non inviato: scrivi il destinatario, oppure tocca un messaggio per rispondere. Per scrivere a tutti usa un'altra scheda.";
+  const all = ["", "*"].includes($("to").value.trim());
+  if (all && filters.view === "direct") {
+    $("alert").textContent = "Messaggio non inviato: scrivi il destinatario, oppure tocca un messaggio per rispondere.";
     $("to").focus();
     return;
   }
+  if (all && $("text").value.trim() && !confirm("Nessun destinatario: il messaggio andrà a TUTTI gli utenti della rete, non solo agli operatori. Inviarlo a tutti?")) { $("to").focus(); return; }
   try {
     const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json" },
                                         body: JSON.stringify({ board: $("board").value, text: $("text").value, to: $("to").value.trim() }) });

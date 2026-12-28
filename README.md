@@ -93,12 +93,14 @@ MeshCom di fabbrica manda la posizione ogni 30 minuti**: se l'operatore non scri
 bene. Conviene accorciare quell'intervallo sugli apparati in campo, per esempio `--postime 600` (10 minuti; il minimo è 300).
 
 **Scrivere a tutti gli operatori.** MeshCom non ha un invio riservato a un elenco di nominativi: un gruppo lo legge chiunque l'abbia
-impostato, e nessuno conferma. Con **Operatori dell'evento**, sopra il campo del messaggio, il programma manda invece un **messaggio
-diretto a ognuno**, e ogni destinatario conferma.
+impostato, e nessuno conferma. Il programma manda invece un **messaggio diretto a ognuno**, e ogni destinatario conferma.
 
-- Prima di inviare si vede l'elenco: a quale apparato arriva (quello seguito, o l'ultimo sentito via radio **da quella scheda**), con
-  una spunta per escludere qualcuno. Il nominativo deve comprendere il numero giusto: `N0CALL-11` non riceve un messaggio per `N0CALL`.
-  Chi quella scheda non ha mai sentito resta fuori, se non si scrive il suo apparato.
+- La spunta **«Scrivi solo agli operatori dell'evento»** si accende da sola quando c'è un evento aperto e a ogni caricamento della pagina.
+  Finché c'è, si scrive soltanto a loro: a tutti o a uno scelto dal menu. Toccando il messaggio di un operatore si risponde a lui.
+- Senza spunta torna il campo libero. Se il destinatario manca, il programma **chiede conferma** prima di scrivere a tutta la rete.
+- Sotto il campo si legge chi lo riceve; **Modifica elenco** serve a escludere qualcuno o a cambiare apparato. Quello proposto è quello
+  seguito, o l'ultimo sentito via radio **da quella scheda**. Il numero deve essere giusto: `N0CALL-11` non riceve un messaggio per
+  `N0CALL`. Chi quella scheda non ha mai sentito resta fuori, se non si scrive il suo apparato.
 - I messaggi partono **uno alla volta**, per non intasare il canale: il successivo alla conferma, o dopo 20 secondi, e con al massimo tre
   ancora in attesa. **Ferma** blocca quelli non partiti. Si può fare un solo invio agli operatori alla volta; i messaggi singoli restano possibili.
 - Nella pagina è un messaggio solo, con l'esito di ognuno. **Ritenta chi manca** riscrive a chi non l'ha ricevuto, dopo che la scheda ha
