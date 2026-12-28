@@ -406,7 +406,7 @@
     volcanoesOn = !volcanoesOn; localStorage.setItem("mapVolcanoes", volcanoesOn ? "si" : "no");
     volcanoButton.setAttribute("aria-pressed", String(volcanoesOn)); redraw();
   };
-  layerSelect.replaceChildren(...Object.entries(LAYERS).map(([id, l]) => new Option(l.name, id)), new Option("Solo dati radio", ""));
+  layerSelect.replaceChildren(...Object.entries(LAYERS).map(([id, l]) => new Option(l.name, id)), new Option("Nessuno strato", ""));
   layerSelect.value = layer;
   layerSelect.onchange = () => {
     layer = layerSelect.value; localStorage.setItem("mapLayer", layer);
@@ -440,7 +440,7 @@
       now = state.now; weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes;
       silentAfter = state.settings.silence_warn * 60;
       points = state.nodes.filter(here).filter(n => !n.double && n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own))
-        .sort((a, b) => (b.internet ? 1 : 0) - (a.internet ? 1 : 0) || (a.operator ? 1 : 0) - (b.operator ? 1 : 0) || GRAVITY.indexOf(a.level) - GRAVITY.indexOf(b.level));  // i più importanti sopra
+        .sort((a, b) => (b.internet ? 1 : 0) - (a.internet ? 1 : 0) || (a.operator ? 1 : 0) - (b.operator ? 1 : 0) || GRAVITY.indexOf(a.level) - GRAVITY.indexOf(b.level) || a.last_seen - b.last_seen);  // i più importanti sopra, poi i più recenti
       const entered = onlyEvent !== restricted && (onlyEvent || !moved);
       restricted = onlyEvent;
       if (entered && points.length) { fit(); return; }  // entrando nell'evento si inquadrano gli operatori
