@@ -68,6 +68,7 @@ def radio_configuration(options: dict) -> str:
     return "\n".join((
         f"ADEVICE plughw:CARD={card},DEV=0 null",  # l'uscita è muta e il PTT non c'è: la radio non può trasmettere
         "ARATE 44100", "ACHANNELS 1", "CHANNEL 0", f"MYCALL {call}", "MODEM 1200",
+        "KISSPORT 0",  # toglie la 8001 di base, che è di quello di Internet: le porte altrimenti si sommano
         f"KISSPORT {int(options.get('port', 8011))}", "AGWPORT 0", "DNSSD 0", ""))
 
 

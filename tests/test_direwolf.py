@@ -42,7 +42,7 @@ class ConfigurationTest(unittest.TestCase):
         vhf = {"id": "vhf", "driver": "aprs", "options": {"callsign": "N0ME-8", "audio": "CODEC"}}
         text = direwolf.radio_configuration(direwolf.radio_board({"boards": [*BOARDS, vhf]}))
         self.assertIn("ADEVICE plughw:CARD=CODEC,DEV=0 null\n", text)
-        self.assertIn("KISSPORT 8011\n", text)
+        self.assertIn("KISSPORT 0\nKISSPORT 8011\n", text)
         for word in ("IG", "PTT", "BEACON", "DIGIPEAT", "pass"):  # né in aria né in Internet
             self.assertNotIn(word, text)
         driver = AprsDriver("vhf", vhf["options"])
