@@ -9,7 +9,7 @@ import html
 import re
 import time
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -98,3 +98,27 @@ def read_page(page: str, now: float, where: Dict[str, Tuple[float, float]]) -> L
 def download() -> List[River]:
     with urllib.request.urlopen(URL, timeout=20) as reply:
         return read_page(reply.read(2_000_000).decode("utf-8", "replace"), time.time(), places())
+
+
+WATCHED = "Arno"
+BACK = 0.05  # metri sotto la soglia prima di dirla finita: un livello che oscilla non deve suonare ogni volta
+
+
+def alarms(rivers: List[River], held: Dict[str, int]) -> List[dict]:
+    """Soglie superate lungo l'Arno, le più gravi prima. held ricorda la soglia raggiunta da ogni idrometro fra una chiamata e l'altra."""
+    worst: Dict[str, dict] = {}
+    for r in rivers:
+        if r.river != WATCHED:
+            continue
+        if r.level is not None:  # senza misura vale l'ultima situazione nota
+            before = held.get(r.code, 0)
+            held[r.code] = next((n for n, limit in ((2, r.second), (1, r.first))
+                                 if limit is not None and r.level >= limit - (BACK if before >= n else 0) - 1e-9), 0)
+        number = held.get(r.code, 0)
+        if not number:
+            continue
+        place = re.sub(r"\s+\d$", "", r.name)  # "Firenze Uffizi 2" è un altro sensore nello stesso posto
+        item = {**asdict(r), "place": place, "number": number, "limit": r.second if number == 2 else r.first, "trend": r.trend, "state": r.state}
+        if place not in worst or (number, r.ts) > (worst[place]["number"], worst[place]["ts"]):
+            worst[place] = item
+    return sorted(worst.values(), key=lambda a: (-a["number"], a["place"]))

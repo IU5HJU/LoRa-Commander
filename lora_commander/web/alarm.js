@@ -1,6 +1,6 @@
 // Avvisi con suono e riquadro: meteo rosso, terremoti forti e vicini, operatori in allarme. Ognuno ha la sua spunta, spenta finché non la si mette;
 // le scelte e gli avvisi già visti restano in questo browser.
-// kinds: { storage, title, check, note, items(state) → [{ keys, name, text, age, fresh, show }] }
+// kinds: { storage, title, check, note, items(state) → [{ keys, name, text, age, fresh, show }], oppure null se i dati mancano }
 "use strict";
 window.RadioAlarm = function (box, el, kinds) {
   let state = null, audio = null, pending = false, drawn = "";
@@ -45,7 +45,8 @@ window.RadioAlarm = function (box, el, kinds) {
     let ring = false;
     const groups = [];
     for (const kind of kinds) {
-      const items = kind.items(s), active = new Set(items.flatMap(item => item.keys));
+      const items = kind.last = kind.items(s) || kind.last || [];  // null: non si sa, resta tutto com'era
+      const active = new Set(items.flatMap(item => item.keys));
       // Finita la situazione si dimentica: se torna, avvisa di nuovo.
       let changed = false;
       for (const key of [...kind.seen]) if (!active.has(key)) { kind.seen.delete(key); changed = true; }

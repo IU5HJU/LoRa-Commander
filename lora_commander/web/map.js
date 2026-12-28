@@ -572,7 +572,7 @@
 
   window.LoRaMap = {
     colors: COLORS, quakeLines, quakesHere, POINTS, pick,
-    riverLines, riversHere,
+    riverLines, riversHere, metres,
     riversToWatch: () => riversHere().filter(r => !riverOld(r) && (r.state === "first" || r.state === "second" || r.trend > 0)).sort((a, b) => riverRank(b) - riverRank(a) || b.change1 - a.change1),
     showRiver(r) { chosenRiver = r.code; chosenMark = chosenQuake = chosenVolcano = selected = null; riversOn = true; riverButton.setAttribute("aria-pressed", "true"); view = { lat: r.lat, lon: r.lon, zoom: Math.max(view.zoom, 12) }; moved = true; redraw(); },
     showPoint(m) { chosenMark = m.id; chosenRiver = chosenQuake = chosenVolcano = selected = null; marksOn = true; pointsButton.setAttribute("aria-pressed", "true"); view = { lat: m.lat, lon: m.lon, zoom: Math.max(view.zoom, 13) }; moved = true; redraw(); },

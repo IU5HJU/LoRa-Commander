@@ -71,7 +71,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._reply(200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", report[1], filename=report[0])
         elif self.path.partition("?")[0] == "/api/state":
             query = self.path.partition("?")[2]
-            self._json(200, self.server.hub.snapshot(Filter.from_query(query), internet="internet=1" in query.split("&")))
+            self._json(200, self.server.hub.snapshot(Filter.from_query(query), internet="internet=1" in query.split("&"),
+                                                          watch_rivers="rivers=1" in query.split("&")))
         else:
             self._json(404, {"error": "non trovato"})
 

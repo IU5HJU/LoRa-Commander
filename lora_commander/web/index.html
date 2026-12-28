@@ -70,7 +70,7 @@
   .weather select { flex:none; min-height:40px; border:0; border-radius:12px; max-width:200px; }
   [hidden] { display:none !important; }
   .map-bottom { position:absolute; left:12px; bottom:24px; max-width:calc(100% - 96px); display:grid; gap:8px; justify-items:start; pointer-events:none; }
-  #map-legend, #map-info, #map-online, #silence-alarm-note { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
+  #map-legend, #map-info, #map-online, #silence-alarm-note, #river-alarm-state { background:var(--container-high); border-radius:8px; padding:6px 12px; box-shadow:0 1px 4px #0005; }
   #map-legend > div:last-child { display:flex; flex-wrap:wrap; gap:2px 10px; margin-top:4px; }
   #alarm { position:fixed; top:64px; left:50%; transform:translateX(-50%); z-index:4; width:min(560px, calc(100% - 24px)); max-height:60vh; overflow:auto; background:#b3261e; color:#fff; border:2px solid #fff; border-radius:12px; padding:12px 16px; box-shadow:0 4px 16px #0008; display:grid; gap:8px; }
   #alarm .row { display:grid; justify-items:start; text-align:left; width:100%; height:auto; min-height:44px; padding:6px 10px; border-radius:8px; background:#0003; color:#fff; font:inherit; }
@@ -238,6 +238,7 @@
       <div id="map-pick" role="status" hidden></div>
       <div id="map-silent" role="alert" hidden></div>
       <div id="map-online" class="label" hidden></div>
+      <div id="river-alarm-state" class="label late" role="alert" hidden></div>
       <div id="silence-alarm-note" class="label" hidden>Suono degli operatori bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div id="map-info" hidden></div>
       <div id="map-legend" class="label" hidden></div>
@@ -312,6 +313,8 @@
       <div id="alarm-note" class="label late" hidden>Suono bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div class="panel rows" id="weather-list"></div></section>
     <section><h2>Fiumi</h2>
+      <label class="alarm-option"><input type="checkbox" id="river-alarm-on"> Avvisa con suono e riquadro quando l'Arno supera una soglia (dati da Internet, vale con ogni mappa)</label>
+      <div id="river-alarm-note" class="label late" hidden>Suono bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div class="label muted" id="river-note"></div>
       <div class="panel rows" id="river-list"></div>
     </section>
@@ -468,6 +471,10 @@ function show(s) {
   showClock(s);
   filters.update(s);
   alarm.update(s);
+  // Un avviso che non può suonare va detto: qui i dati vengono da Internet, che in emergenza può mancare.
+  const feed = s.river_feed, stuck = $("river-alarm-on").checked && feed && (feed.failed || (s.river_measured && s.now - s.river_measured > 3600));
+  $("river-alarm-state").hidden = !stuck;
+  $("river-alarm-state").textContent = stuck ? "⚠ Avviso dell'Arno fermo: " + (feed.failed ? "Centro Funzionale non raggiungibile" : "nessuna misura nuova") + (s.river_measured ? ", ultima misura di " + LoRaMap.age(s.now - s.river_measured) : "") + "." : "";
   $("quake-alarm-place").hidden = s.own_position || !$("quake-alarm-on").checked;
   // Senza una posizione il dato non serve sulla mappa: resta in archivio e compare appena la posizione arriva.
   const readable = s.weather.filter(LoRaMap.here);
@@ -523,6 +530,13 @@ const alarm = RadioAlarm($("alarm"), el, [
       return { keys: [s.event.id + ":" + c], name: c, text: last ? "ultimo contatto " + LoRaMap.age(s.now - last) : "mai sentito",
         age: place ? "ultima posizione: " + place.node_id + (place.internet ? " (Internet)" : "") : "posizione sconosciuta", fresh: true, show: () => { if (shown) LoRaMap.show(shown); } };
     }) },
+  { storage: "riverAlarm", title: "⚠ Arno oltre soglia (dati da Internet, non validati)", check: $("river-alarm-on"), note: $("river-alarm-note"),
+    items: s => s.river_alarms && s.river_alarms.map(r => {
+      const [, , ...rest] = LoRaMap.riverLines(r), metres = LoRaMap.metres;
+      return { keys: r.number === 2 ? [r.place + ":1", r.place + ":2"] : [r.place + ":1"], name: r.place + (r.level === null ? "" : ": " + metres(r.level) + (r.trend > 0 ? " ↑" : r.trend < 0 ? " ↓" : "")),
+        text: "soglia " + r.number + " (" + metres(r.limit) + ")" + (r.level !== null && r.level < r.limit ? ": tornato appena sotto" : " superata"), age: rest.join(" · "),
+        fresh: s.now - r.ts <= 7200, show: () => { if (!LoRaMap.internet) document.querySelector("[data-mode=osm]").click(); LoRaMap.showRiver(r); refresh(); } };
+    }) },
   { storage: "weatherAlarm", title: "⚠ Meteo: situazione grave", check: $("alarm-on"), note: $("alarm-note"),
     items: s => s.weather.filter(w => !w.internet && w.lat !== null && w.alert.red.length).map(w => ({
       keys: w.alert.red.map(field => w.station + ":" + field), name: w.station + (w.place ? " · " + w.place : ""), text: w.alert.reasons.join(", "),
@@ -537,7 +551,7 @@ let lost = false, asked = 0;
 async function refresh() {
   const turn = ++asked;
   try {
-    const r = await fetch("api/state?" + filters.query() + (LoRaMap.internet ? "&internet=1" : ""));
+    const r = await fetch("api/state?" + filters.query() + (LoRaMap.internet ? "&internet=1" : "") + ($("river-alarm-on").checked ? "&rivers=1" : ""));
     if (!r.ok) throw new Error();
     const state = await r.json();
     if (turn !== asked) return;  // nel frattempo i filtri sono cambiati: vale la richiesta più recente

@@ -4,7 +4,7 @@ from datetime import datetime
 
 from lora_commander.hub import Hub
 from lora_commander.quakes import Feed
-from lora_commander.rivers import CET, HEADINGS, places, read_page
+from lora_commander.rivers import CET, HEADINGS, alarms, places, read_page
 from lora_commander.storage import Store
 
 from .test_hub import wait_for
@@ -52,6 +52,27 @@ class RiverTest(unittest.TestCase):
         self.assertGreater(len(known), 190)
         self.assertTrue(all(42 < lat < 44.6 and 9.5 < lon < 12.6 for lat, lon in known.values()))
 
+    def test_alarms(self):
+        held = {}
+
+        def now(level, **more):
+            return [(a["place"], a["number"], a["limit"]) for a in alarms(read(row(level=level, **more)), held)]
+        self.assertEqual(now("2.99"), [])
+        self.assertEqual(now("3.00"), [("Ponte", 1, 3.0)])
+        self.assertEqual(now("2.95"), [("Ponte", 1, 3.0)])  # oscilla: non è finita
+        self.assertEqual(now("-9999"), [("Ponte", 1, 3.0)])  # senza misura resta com'era
+        self.assertEqual(now("5.50"), [("Ponte", 2, 5.5)])
+        self.assertEqual(now("5.46"), [("Ponte", 2, 5.5)])
+        self.assertEqual(now("5.44"), [("Ponte", 1, 3.0)])
+        self.assertEqual(now("2.94"), [])
+        self.assertEqual(now("2.96"), [])
+        self.assertEqual(now("9", river="Sieve"), [])
+        self.assertEqual(now("9", first="", second=""), [])
+
+    def test_alarms_same_place_and_order(self):
+        rows = read(row("A", name="Signa", level="4"), row("B", name="Uffizi 3 (GPRS)", level="3.1"), row("C", name="Uffizi 2 (RADIO)", level="6"), row("D", name="Uffizi", level="1"))
+        self.assertEqual([(a["place"], a["number"], a["code"]) for a in alarms(rows, {})], [("Uffizi", 2, "C"), ("Signa", 1, "A")])
+
     def test_only_on_the_internet_map(self):
         hub = Hub([{"id": "a", "driver": "simulator", "options": {}}], Store())
         hub.feed = hub.vona = Feed(lambda: [])
@@ -61,6 +82,18 @@ class RiverTest(unittest.TestCase):
         wait_for(lambda: hub.rivers.time)
         [r] = hub.snapshot(internet=True)["rivers"]
         self.assertEqual((r["state"], r["trend"], r["level"]), ("first", 0, 4.0))
+        watching = hub.snapshot(watch_rivers=True)  # l'avviso vale con ogni mappa, ma i livelli in Zona non si danno
+        self.assertEqual((watching["rivers"], [a["place"] for a in watching["river_alarms"]], watching["river_feed"]["failed"]), ([], ["Ponte"], False))
+        self.assertIsNone(hub.snapshot()["river_alarms"])
+        self.assertLessEqual(set(r), set(watching["river_alarms"][0]))  # la pagina li descrive con la stessa funzione
+
+    def test_alarms_unknown_until_the_first_download(self):
+        hub = Hub([{"id": "a", "driver": "simulator", "options": {}}], Store())
+        hub.rivers = Feed(read)  # nessuna riga: errore
+        self.assertIsNone(hub.snapshot(watch_rivers=True)["river_alarms"])
+        wait_for(lambda: hub.rivers.failed)
+        s = hub.snapshot(watch_rivers=True)
+        self.assertEqual((s["river_alarms"], s["river_feed"], s["river_measured"]), (None, {"time": None, "failed": True}, None))
 
 
 if __name__ == "__main__":

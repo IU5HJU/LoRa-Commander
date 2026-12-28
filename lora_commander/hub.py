@@ -175,6 +175,7 @@ class Hub:
         self.volcanoes = store.volcanoes_since(time.time() - volcanoes.KEEP)
         self.vona = quakes.Feed(volcanoes.download, volcanoes.EVERY)
         self.rivers = quakes.Feed(rivers.download, rivers.EVERY)
+        self.river_held: Dict[str, int] = {}
         self.zone = ZoneInfo(zone)  # per gli orari del registro: quella del Raspberry può essere un'altra
         self._delays = (first_delay, max_delay)
         self._stop = threading.Event()
@@ -331,8 +332,9 @@ class Hub:
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
         return event_report(self.store, event, calls, {b.id: b.name for b in self.boards.values()}, self.zone)
 
-    def snapshot(self, chosen: Filter = Filter(), internet: bool = False) -> dict:
-        """internet: la pagina mostra la mappa Internet, quindi si aggiungono i terremoti presi dalla rete."""
+    def snapshot(self, chosen: Filter = Filter(), internet: bool = False, watch_rivers: bool = False) -> dict:
+        """internet: la pagina mostra la mappa Internet, quindi si aggiungono i terremoti presi dalla rete.
+        watch_rivers: ha acceso l'avviso per le soglie dell'Arno, che vale con qualunque mappa."""
         now = time.time()
         with self.lock:
             event = replace(self.event) if self.event else None  # una copia: un'altra postazione può cambiarlo
@@ -406,13 +408,17 @@ class Hub:
                 newer = n.get("operator") and not twin["own"] and n["located"] - (twin["located"] or 0) > NEWER
                 (twin if newer else n)["double"] = True
         shaken = quakes.merged(shaken, [*shaken_online, *(q for q in self.feed.get() if q.ts > now - quakes.SHOWN)] if internet else [])
+        levels_now = self.rivers.get() if internet or watch_rivers else []
+        with self.lock:  # None = non si sa ancora: gli avvisi già dati restano
+            river_alarms = rivers.alarms(levels_now, self.river_held) if levels_now else None
         return {"quakes": [{**asdict(q), "radio": q.radio} for q in shaken],
                 "quake_alarms": strong, "own_position": bool(own),
                 "quake_feed": self.feed.state() if internet else None,
                 "volcanoes": [{**asdict(n), "radio": n.radio} for n in volcanoes.current(notices, self.vona.get() if internet else [])],
                 "volcano_feed": self.vona.state() if internet else None,
-                "rivers": [{**asdict(r), "state": r.state, "trend": r.trend} for r in self.rivers.get()] if internet else [],
-                "river_feed": self.rivers.state() if internet else None,
+                "rivers": [{**asdict(r), "state": r.state, "trend": r.trend} for r in levels_now] if internet else [],
+                "river_alarms": river_alarms, "river_measured": max((r.ts for r in levels_now), default=None),
+                "river_feed": self.rivers.state() if internet or watch_rivers else None,
                 "now": now, "clock": self.clock.state(), "backup": backup.state(), "boards": boards, "nodes": nodes + far, "weather": weather,
                 "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}
