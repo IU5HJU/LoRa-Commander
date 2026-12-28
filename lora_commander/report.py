@@ -15,7 +15,7 @@ from .quakes import by_radio
 
 BAD = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # caratteri vietati in XML
 ACTIONS = {"open": "Evento aperto", "reopen": "Evento riaperto", "close": "Evento chiuso", "add": "Aggiunti",
-           "block": "Bloccati", "remove": "Tolti",
+           "block": "Bloccati", "remove": "Tolti", "device": "Apparato seguito",
            "clock": "ATTENZIONE: orologio non sincronizzato, orari da verificare"}
 COLORS = {"green": "verde", "yellow": "giallo", "orange": "arancione", "red": "rosso"}
 KINDS = {"aviation": "codice aviazione (VONA)", "civil": "allerta Protezione Civile", "": "allerta, tipo non indicato"}
@@ -113,7 +113,7 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
     own = sorted({base(c) for c in own if c})
     steps = store.event_steps(event.id)
     ever = list(dict.fromkeys([*event.members, *(c for s in steps if s["action"] in ("open", "add")
-                                                 for c in s["calls"].split())]))
+                                                 for c in map(base, s["calls"].split()))]))
     since, until = event.opened - BEFORE, event.closed or now
     messages = store.event_messages([*ever, *own], own, since, until)
     positions = store.event_positions(event.id)
@@ -135,11 +135,11 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
                         " 24 ore prima dell'apertura. Non ci sono i messaggi fra estranei all'evento."],
                ["Nota", "Terremoti e vulcani: solo quelli ricevuti via radio, non sono dati ufficiali. Il codice aviazione (VONA) di un"
                         " vulcano non è l'allerta per la popolazione."]]
-    people = [["Nominativo", "Ruolo", "Messaggi", "Ultimo messaggio", "Ultima posizione", "Apparato", "Latitudine", "Longitudine", "Provenienza posizione"]]
+    people = [["Nominativo", "Ruolo", "Apparati seguiti", "Messaggi", "Ultimo messaggio", "Ultima posizione", "Apparato", "Latitudine", "Longitudine", "Provenienza posizione"]]
     for call in [*ever, *(c for c in event.blocked if c not in ever)]:
         sent = [m["ts"] for m in messages if base(m["sender"]) == call]
-        last = max((p for p in positions if base(p["station"]) == call), key=lambda p: p["ts"], default=None)
-        people.append([call, role(call), len(sent), local(max(sent)) if sent else "mai",
+        last = max((p for p in positions if base(p["station"]) == call and (call not in event.members or event.follows(p["station"]))), key=lambda p: p["ts"], default=None)
+        people.append([call, role(call), ", ".join(event.devices.get(call, ["tutti"])) if call in event.members else "", len(sent), local(max(sent)) if sent else "mai",
                        *([local(last["ts"]), last["station"], last["lat"], last["lon"], last["network"]] if last else ["sconosciuta"])])
     log = [["Orario", "Verso", "Da", "A", "Testo", "Ruolo di chi scrive", "Esito", "Scheda", "RSSI dBm", "SNR dB", "Nota"]]
     for m in messages:
@@ -156,7 +156,7 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
     plain = unicodedata.normalize("NFKD", event.name).encode("ascii", "ignore").decode().lower()
     slug = re.sub(r"[^a-z0-9]+", "-", plain).strip("-") or "evento"
     name = f"registro-{slug}-{local(event.opened):%Y-%m-%d}.xlsx"
-    return name, workbook([("Evento", [22, 80], summary), ("Operatori", [14, 18, 10, 20, 20, 14, 12, 12, 24], people),
+    return name, workbook([("Evento", [22, 80], summary), ("Operatori", [14, 18, 20, 10, 20, 20, 14, 12, 12, 24], people),
                            ("Messaggi", [20, 10, 13, 13, 70, 20, 28, 18, 10, 9, 20], log),
                            ("Posizioni", [20, 14, 12, 12, 24, 20], track),
                            ("Terremoti e vulcani", [20, 11, 20, 30, 11, 14, 34, 12, 12, 26, 44, 70, 26], natural), ("Operazioni", [20, 18, 60], history)])

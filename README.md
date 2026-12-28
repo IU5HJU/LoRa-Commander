@@ -73,6 +73,11 @@ nelle altre schede ci sono tutti. Le etichette del meteo restano, si tolgono con
 | Rosso con ⚠ | non si sente da oltre 30 minuti: c'è anche un avviso sulla mappa, in ogni scheda |
 | Grigio | un suo apparato che non si sente, mentre un altro sì |
 
+**Quale apparato seguire.** Un nominativo vale per tutti i suoi apparati, ma un nodo fisso a casa trasmette sempre e nasconderebbe il
+silenzio di chi è in campo. Con il menu sotto l'operatore, o scrivendo per esempio `N0CALL-9`, mappa, avviso di silenzio e
+posizioni nel registro seguono **solo quell'apparato** (anche più d'uno: `N0CALL-9 N0CALL-7`). I messaggi si vedono comunque da
+tutti, ma quelli scritti da un altro apparato non contano come contatto. L'avviso vale così anche per un proprio apparato in campo.
+
 Accanto al nome c'è l'ultimo contatto (messaggio, posizione o misura) e, se è più vecchia, l'età della posizione. **Un nodo
 MeshCom di fabbrica manda la posizione ogni 30 minuti**: se l'operatore non scrive, l'avviso può scattare anche se va tutto
 bene. Conviene accorciare quell'intervallo sugli apparati in campo, per esempio `--postime 600` (10 minuti; il minimo è 300).
@@ -87,7 +92,7 @@ Regole:
 
 - L'evento è sul Raspberry ed è **uguale per tutte le postazioni**: quando uno lo apre, le altre passano alla scheda
   Evento. Se ne può aprire uno alla volta; chiuso, si può riaprire con i suoi operatori.
-- Il nominativo vale per tutti gli apparati: `N0CALL` comprende `N0CALL-7` e `N0CALL-11`.
+- Il nominativo vale per tutti gli apparati, se non se ne sceglie uno: `N0CALL` comprende `N0CALL-7` e `N0CALL-11`.
 - Si vedono anche i messaggi delle 24 ore prima dell'apertura, perché spesso si apre a cose iniziate.
 - Chi è bloccato sparisce solo dalla scheda Evento. Nulla si cancella: il resto si trova in **Tutto**, e una riga dice
   quanti messaggi sono fuori dall'evento.

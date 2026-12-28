@@ -66,6 +66,7 @@
   #event-members { display:grid; gap:8px; }
   .member-row { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px; }
   .member-row button { min-height:48px; padding:4px 14px; border-radius:8px; background:var(--container-high); color:var(--on-surface); font-weight:400; }
+  .member-row .device { grid-column:1 / -1; min-height:40px; min-width:0; }
   .member-row .member { display:grid; justify-items:start; text-align:left; border-left:6px solid #1b7f3b; }
   .member-row .member.silent { border-left-color:#b3261e; background:var(--error-container); color:var(--on-error-container); }
   #map-silent { background:#b3261e; color:#fff; border-radius:8px; padding:8px 12px; font-weight:600; box-shadow:0 1px 4px #0005; }
@@ -185,7 +186,7 @@
         <div><div class="title" id="event-title"></div><div class="label muted" id="event-since"></div></div>
         <div id="event-members" role="group" aria-label="Operatori nell'evento"></div>
         <form id="member-form">
-          <input id="member-new" placeholder="Altro operatore" aria-label="Nominativo da aggiungere" required autocomplete="off" autocapitalize="characters">
+          <input id="member-new" placeholder="Altro: N0CALL o N0CALL-9" aria-label="Nominativo da aggiungere" required autocomplete="off" autocapitalize="characters">
           <button>Aggiungi</button>
         </form>
         <div id="event-blocked-box" hidden><div class="label muted">Bloccati</div><div class="picks" id="event-blocked" role="group" aria-label="Nominativi bloccati"></div></div>

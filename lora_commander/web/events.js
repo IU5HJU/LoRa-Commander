@@ -1,7 +1,7 @@
 // Evento di protezione civile: apertura, operatori, blocchi. I dati stanno sul server, uguali per tutte le postazioni.
 "use strict";
 window.EventPanel = function ($, el, changed) {
-  let event = null, drawn = "";
+  let event = null, drawn = "", choosing = 0;
   async function send(action, more = {}) {
     try {
       const r = await fetch("api/event", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -20,7 +20,7 @@ window.EventPanel = function ($, el, changed) {
   // Un operatore per riga: ultimo contatto, posizione in mappa, tasto per toglierlo.
   function member(call, s) {
     const heard = event.contacts[call], online = event.online[call], silent = event.silent.includes(call);
-    const place = s.nodes.filter(n => !n.double && n.lat !== null && n.node_id.toUpperCase().split("-")[0] === call).sort((a, b) => b.last_seen - a.last_seen)[0];
+    const place = s.nodes.filter(n => n.operator && !n.double && n.lat !== null && n.node_id.toUpperCase().split("-")[0] === call).sort((a, b) => b.last_seen - a.last_seen)[0];
     const show = button("", () => { if (place) LoRaMap.show(place); }, "member" + (silent ? " silent" : ""));
     show.append(el("strong", "", (silent ? "⚠ " : "") + call),
       el("span", "label", (heard ? "sentito via radio " + LoRaMap.age(s.now - heard) : "mai sentito via radio") +
@@ -29,7 +29,22 @@ window.EventPanel = function ($, el, changed) {
     if (place) show.title = "Mostra in mappa";
     const drop = button("✕", () => { if (confirm("Togliere " + call + " dall'evento?")) send("remove", { calls: call }); });
     drop.setAttribute("aria-label", "Togli " + call);
-    return el("div", "member-row", show, drop);
+    return el("div", "member-row", show, drop, ...devices(call, s));
+  }
+  // Quale apparato seguire: serve se l'operatore ne ha anche uno fisso, che risulterebbe sempre sentito.
+  function devices(call, s) {
+    const heard = event.heard[call] || [], chosen = event.devices[call] || [];
+    if (heard.length < 2 && !chosen.length) return [];
+    const list = document.createElement("select"), options = new Map([[call, "Segui tutti i suoi apparati"]]);
+    for (const d of heard) options.set(d.id, "Segui solo " + d.id + " · " + LoRaMap.age(s.now - d.ts) + (d.internet ? " (Internet)" : ""));
+    const current = chosen.join(" ") || call;
+    if (!options.has(current)) options.set(current, "Segui solo " + chosen.join(", "));
+    list.replaceChildren(...[...options].map(([value, text]) => new Option(text, value)));
+    list.value = current; list.className = "device"; list.setAttribute("aria-label", "Apparato da seguire per " + call);
+    list.onfocus = list.onpointerdown = () => { choosing = Date.now(); };
+    list.onblur = () => { choosing = 0; };
+    list.onchange = () => { choosing = 0; drawn = ""; send("device", { calls: list.value }); };
+    return [list];
   }
   function report(id) {
     const a = el("a", "download label", "Scarica registro");
@@ -59,7 +74,7 @@ window.EventPanel = function ($, el, changed) {
       const rows = event ? event.members.map(call => member(call, s)) : [];
       const silent = event ? event.silent.map(c => { const last = Math.max(event.contacts[c] || 0, event.online[c] || 0); return c + " (" + (last ? LoRaMap.age(s.now - last) : "mai sentito") + ")"; }) : [];
       const now = JSON.stringify([event && [event.id, event.name, event.blocked], silent, rows.map(r => r.textContent), s.past_events]);
-      if (now === drawn) return;
+      if (now === drawn || Date.now() - choosing < 30000) return;  // non si ridisegna un menu aperto
       drawn = now;
       $("map-silent").hidden = !silent.length;
       $("map-silent").textContent = silent.length ? "⚠ Non si sentono da oltre " + event.silent_after / 60 + " minuti: " + silent.join(", ") : "";

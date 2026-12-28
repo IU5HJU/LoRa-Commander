@@ -13,7 +13,7 @@ from .drivers import DRIVERS, Driver
 from .model import Message, Node, Weather
 from .storage import Store
 from .clock import Clock
-from .events import SILENT, Event, base, read_calls
+from .events import SILENT, Event, base, read_devices
 from .report import event_report
 from .filters import Filter
 from . import backup, quakes, volcanoes
@@ -54,7 +54,7 @@ class Board:
                         setattr(node, f.name, getattr(previous, f.name))
             self.hub.nodes[key] = node
             event = self.hub.event
-            operator = event and base(node.node_id) in event.members
+            operator = event and event.follows(node.node_id)
             # Da Internet contano solo gli operatori dell'evento: le altre stazioni non vanno in archivio.
             if node.lat is None or (self.driver.internet and not operator):
                 return
@@ -240,7 +240,7 @@ class Hub:
             elif action == "close":
                 event = active
                 event.closed = time.time()
-            elif action in ("add", "block", "remove"):
+            elif action in ("add", "block", "remove", "device"):
                 event = active
                 event.change(action, calls)
             else:
@@ -248,13 +248,13 @@ class Hub:
             self.store.save_event(event)
             if action == "open":
                 self.events.insert(0, event)
-            touched = read_calls(calls) if action in ("open", "add", "block", "remove") else []
-            self.store.event_step(event.id, action, touched)
+            devices = read_devices(calls) if action in ("open", "add", "block", "remove", "device") else {}
+            touched = event.members if action == "reopen" else devices if action in ("open", "add", "device") else ()
+            self.store.event_step(event.id, action, [d for call, chosen in devices.items() for d in (touched and chosen or [call])])
             if action in ("open", "reopen", "close") and not self.clock.state()["ok"]:
                 self.store.event_step(event.id, "clock", [])
             for node in self.nodes.values():  # da dove parte ogni operatore
-                if node.lat is not None and base(node.node_id) in (event.members if action == "reopen" else touched if
-                                                                   action in ("open", "add") else ()):
+                if node.lat is not None and base(node.node_id) in touched and event.follows(node.node_id):
                     self.keep_position(event, node)
 
     def keep_position(self, event: Event, node: Node) -> None:
@@ -277,12 +277,12 @@ class Hub:
             past = [{"id": e.id, "name": e.name, "opened": e.opened} for e in self.events if e.closed is not None][:5]
             online = {b.id for b in self.boards.values() if b.driver.internet}
             for key in [k for k, n in self.nodes.items() if k[0] in online and now - n.last_seen > INTERNET_AGE
-                        and not (event and base(n.node_id) in event.members)]:
+                        and not (event and event.follows(n.node_id))]:
                 del self.nodes[key]
             everyone = sorted((asdict(n) for n in self.nodes.values()), key=lambda n: -n["last_seen"])
             nodes = [n for n in everyone if n["board_id"] not in online]
             # gli operatori si vedono su ogni mappa, anche se la posizione arriva da Internet
-            far = [n for n in everyone if n["board_id"] in online and (internet or event and base(n["node_id"]) in event.members)]
+            far = [n for n in everyone if n["board_id"] in online and (internet or event and event.follows(n["node_id"]))]
             weather = sorted((asdict(w) for w in self.weather.values() if now - w.ts < WEATHER_AGE and (internet or w.board_id not in online)),
                              key=lambda w: -w["ts"])
             self.quakes = [q for q in self.quakes if q.ts > now - quakes.SHOWN]
@@ -310,18 +310,25 @@ class Hub:
             contacts = {call: None for call in event.members}
             heard = [(n["node_id"], n["last_seen"]) for n in nodes] + [(w["station"], w["ts"]) for w in weather if not w["internet"]]
             for call, ts in [*heard, *found["contacts"].items()]:
-                call = base(call)
-                if call in contacts:
-                    contacts[call] = max(ts, contacts[call] or 0)
+                if event.follows(call):
+                    contacts[base(call)] = max(ts, contacts[base(call)] or 0)
             via_net = {}
             for n in far:
-                if base(n["node_id"]) in contacts:
+                if event.follows(n["node_id"]):
                     via_net[base(n["node_id"])] = max(n["last_seen"], via_net.get(base(n["node_id"]), 0))
-            silent = event.silent({c: max(ts or 0, via_net.get(c, 0)) or None for c, ts in contacts.items()}, {base(c) for c in calls}, now)
-            info = {**asdict(event), "pending": found["pending"], "contacts": contacts, "online": via_net, "silent": silent,
+            silent = event.silent({c: max(ts or 0, via_net.get(c, 0)) or None for c, ts in contacts.items()}, calls, now)
+            devices = {}  # apparati sentiti di ogni operatore, fra cui scegliere
+            for call, ts, net in [*((n["node_id"], n["last_seen"], n["board_id"] in online) for n in everyone),
+                                  *((c, ts, False) for c, ts in found["contacts"].items())]:
+                if base(call) in contacts and "-" in call:
+                    known = devices.setdefault(base(call), {})
+                    if call.upper() not in known or ts > known[call.upper()]["ts"]:
+                        known[call.upper()] = {"id": call.upper(), "ts": ts, "internet": net}
+            info = {**asdict(event), "heard": {c: sorted(d.values(), key=lambda x: x["id"]) for c, d in devices.items()}, "pending": found["pending"], "contacts": contacts, "online": via_net, "silent": silent,
                     "silent_after": SILENT}
             for n in nodes + far:
-                n["operator"], n["silent"] = base(n["node_id"]) in contacts, base(n["node_id"]) in silent
+                n["operator"] = event.follows(n["node_id"])
+                n["silent"] = n["operator"] and base(n["node_id"]) in silent
         # l'avviso guarda solo i dati via radio, qualunque mappa sia aperta
         own = [(n["lat"], n["lon"]) for n in nodes if n["lat"] is not None and (n["own"] or n["node_id"].upper() in {c.upper() for c in calls})]
         own += [self.positions[c.upper()] for c in calls if c.upper() in self.positions]

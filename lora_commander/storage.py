@@ -53,6 +53,8 @@ class Store:
                     self._db.execute(f"ALTER TABLE messages ADD COLUMN {column} TEXT")
             if "network" not in {row["name"] for row in self._db.execute("PRAGMA table_info(event_positions)")}:
                 self._db.execute("ALTER TABLE event_positions ADD COLUMN network TEXT")  # manca nei registri più vecchi
+            if "devices" not in {row["name"] for row in self._db.execute("PRAGMA table_info(events)")}:
+                self._db.execute("ALTER TABLE events ADD COLUMN devices TEXT")
 
     def add(self, message: Message) -> None:
         data = asdict(message)
@@ -99,8 +101,8 @@ class Store:
                                       (since, *args)).fetchone()[0]
             groups = self._db.execute(f"SELECT recipient FROM {recent} WHERE {TO_GROUP} GROUP BY recipient"
                                       " ORDER BY count(*) DESC LIMIT 30").fetchall()
-            contacts = dict(self._db.execute(f"SELECT {SENDER} AS call, max(ts) FROM {recent} WHERE call IN"
-                                             f" {places(event.members)} GROUP BY call", event.members)) if event else {}
+            contacts = dict(self._db.execute(f"SELECT upper(sender) AS device, max(ts) FROM {recent} WHERE {SENDER} IN"
+                                             f" {places(event.members)} GROUP BY device", event.members)) if event else {}
             senders = self._db.execute(f"SELECT DISTINCT sender FROM {recent} WHERE {ask}", ask_args).fetchall()
         messages = [dict(r) for r in reversed(rows)]
         for m in messages:
@@ -138,13 +140,14 @@ class Store:
         return [kind(**json.loads(r["data"]), id=r["id"]) for r in rows]
 
     def save_event(self, event: Event) -> None:
-        values = (event.name, event.opened, event.closed, json.dumps(event.members), json.dumps(event.blocked))
+        values = (event.name, event.opened, event.closed, json.dumps(event.members), json.dumps(event.blocked),
+                  json.dumps(event.devices))
         with self._lock, self._db:
             if event.id is None:
-                event.id = self._db.execute("INSERT INTO events (name, opened, closed, members, blocked)"
-                                            " VALUES (?, ?, ?, ?, ?)", values).lastrowid
+                event.id = self._db.execute("INSERT INTO events (name, opened, closed, members, blocked, devices)"
+                                            " VALUES (?, ?, ?, ?, ?, ?)", values).lastrowid
             else:
-                self._db.execute("UPDATE events SET name = ?, opened = ?, closed = ?, members = ?, blocked = ?"
+                self._db.execute("UPDATE events SET name = ?, opened = ?, closed = ?, members = ?, blocked = ?, devices = ?"
                                  " WHERE id = ?", (*values, event.id))
 
     def event_step(self, event_id: int, action: str, calls: Iterable[str]) -> None:
@@ -177,7 +180,8 @@ class Store:
         """Tutti gli eventi, dal più recente."""
         with self._lock:
             rows = self._db.execute("SELECT * FROM events ORDER BY id DESC").fetchall()
-        return [Event(**{**dict(r), "members": json.loads(r["members"]), "blocked": json.loads(r["blocked"])})
+        return [Event(**{**dict(r), "members": json.loads(r["members"]), "blocked": json.loads(r["blocked"]),
+                         "devices": json.loads(r["devices"] or "{}")})
                 for r in rows]
 
     def add_weather(self, reading: Weather) -> None:

@@ -13,7 +13,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
-from lora_commander.events import read_calls
+from lora_commander.events import read_calls, read_devices
 from lora_commander.filters import Filter
 from lora_commander.hub import Hub
 from lora_commander.model import Message, Node, Weather
@@ -114,7 +114,7 @@ class EventTest(unittest.TestCase):
                 for i in range(1, 7)]
         summary, people, log, track, natural, steps = sheets
         self.assertEqual(len(natural), 1)  # solo l'intestazione
-        self.assertEqual([(r[0], r[1], r[2]) for r in people[1:]], [("N1OP", "operatore", "0"),
+        self.assertEqual([(r[0], r[1], next(x for x in r[2:] if x.isdigit())) for r in people[1:]], [("N1OP", "operatore", "0"),
                          ("N2OP", "operatore tolto", "1"), ("N7EX", "bloccato", "1")])
         self.assertEqual([r[4] for r in log[1:]], ["=1+1 <b>&", "disturbo"])
         self.assertEqual([r[1:4] for r in track[1:]], [["N1OP-7", "43.7", "10.9"], ["N1OP-7", "43.8", "10.8"]])
@@ -155,6 +155,58 @@ class EventTest(unittest.TestCase):
             ["B:vulcano", "D:Stromboli", "G:arancione, codice aviazione (VONA)"]])
         sources = next(c for c in rows[1] if c[0] == "K")
         self.assertRegex(sources, r"^K:MeshCom N3Q \(.*\); MeshCom N4Q \([^;]*\)$")
+
+    def test_chosen_device(self):
+        now, board = time.time(), self.hub.boards["a"]
+
+        def node(call, ago, own=False):
+            board.node(Node("a", call, last_seen=now - ago, lat=43.7, lon=10.9, own=own))
+        node("N1OP-10", 10)  # nodo fisso a casa
+        node("N1OP-9", 3000)
+        node("N0ME-11", 10, own=True)
+        node("N0ME-9", 3000)
+        self.hub.change_event("open", name="X", calls="N1OP N2OP n0me")
+        event = self.hub.event
+        event.opened -= 7200
+
+        def see():
+            s = self.hub.snapshot(EVENT)
+            return s["event"]["silent"], sorted(n["node_id"] for n in s["nodes"] if n["operator"]), s
+        self.assertEqual(see()[0], ["N2OP"])  # il nodo fisso copre il silenzio, e la nostra stazione non si cerca
+        for calls in ("n1op-9", "N0ME-9"):
+            self.hub.change_event("device", event.id, calls=calls)
+        silent, operators, s = see()
+        self.assertEqual((event.members, silent, operators), (["N1OP", "N2OP", "N0ME"], ["N1OP", "N2OP", "N0ME"], ["N0ME-9", "N1OP-9"]))
+        self.assertEqual([d["id"] for d in s["event"]["heard"]["N1OP"]], ["N1OP-10", "N1OP-9"])
+        self.rx("N1OP-10", "222", "da casa")  # si legge, ma non è un contatto dal campo
+        silent, _, s = see()
+        self.assertEqual((silent[0], [m["text"] for m in s["messages"]]), ("N1OP", ["da casa"]))
+        self.rx("N1OP-9", "222", "dal campo")
+        self.assertEqual(see()[0], ["N2OP", "N0ME"])
+        before = len(self.store.event_positions(event.id))
+        node("N1OP-10", -1)
+        node("N1OP-9", -1)
+        self.assertEqual([p["station"] for p in self.store.event_positions(event.id)][before:], ["N1OP-9"])
+        self.assertEqual(self.store.events()[0].devices, {"N1OP": ["N1OP-9"], "N0ME": ["N0ME-9"]})
+        with zipfile.ZipFile(io.BytesIO(self.hub.report(event.id)[1])) as z:
+            people, steps = z.read("xl/worksheets/sheet2.xml").decode(), z.read("xl/worksheets/sheet6.xml").decode()
+        self.assertEqual(people.count(">N1OP<"), 1)
+        self.assertIn(">N1OP-9<", people)
+        self.assertIn("Apparato seguito", steps)
+        self.hub.change_event("device", event.id, calls="N1OP")  # di nuovo tutti
+        self.assertEqual(event.devices, {"N0ME": ["N0ME-9"]})
+        self.hub.change_event("device", event.id, calls="N0ME-11")  # la nostra stazione non va cercata
+        self.assertNotIn("N0ME", see()[0])
+        self.hub.change_event("remove", event.id, calls="N0ME-9")
+        self.assertEqual((event.members, event.devices), (["N1OP", "N2OP"], {}))
+        with self.assertRaises(ValueError):
+            self.hub.change_event("device", event.id, calls="N0ME-9")
+
+    def test_read_devices(self):
+        self.assertEqual(read_devices("n1op-9, N1OP-7 N2OP N3OP-1 N3OP N4OP-"), {"N1OP": ["N1OP-9", "N1OP-7"], "N2OP": [], "N3OP": [], "N4OP": []})
+        for text in ("N1OP-123", "N1OP-1-2", "-9", "N1OP-é"):
+            with self.assertRaises(ValueError, msg=text):
+                read_devices(text)
 
     def test_errors(self):
         self.assertEqual(read_calls(" iz5iof-11,IW5EIV;iu5kzg\nIZ5IOF "), ["IZ5IOF", "IW5EIV", "IU5KZG"])
