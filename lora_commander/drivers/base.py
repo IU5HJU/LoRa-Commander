@@ -37,6 +37,7 @@ class NotConnected(Exception):
 class Driver:
     firmware = "?"
     network = "?"  # rete radio da cui arrivano i dati: si mostra accanto a meteo e terremoti
+    internet = False  # True: i dati non arrivano via radio, quindi si vedono solo con la mappa Internet
     max_text_bytes = 0  # 0 = la scheda non può inviare testo
     info = ""  # stato in più mostrato nella scheda, per esempio la frequenza
 

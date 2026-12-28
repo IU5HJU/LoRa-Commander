@@ -38,6 +38,10 @@ TIME_ONLY = re.compile(r"\b" + CLOCK)
 UTC = re.compile(r"^[.\d]*\s*\(?(?:ora\s+)?(?:utc|gmt|z)\b", re.I)
 
 
+def by_radio(origin: dict) -> bool:
+    return origin["network"] != INTERNET and not origin.get("internet")
+
+
 @dataclass
 class Quake:
     ts: float
@@ -55,7 +59,7 @@ class Quake:
 
     @property
     def radio(self) -> bool:
-        return any(o["network"] != INTERNET for o in self.origins)
+        return any(map(by_radio, self.origins))
 
 
 def _number(text: str) -> float:
@@ -171,10 +175,13 @@ def joined(a: Quake, b: Quake) -> Quake:
 
 
 def merged(radio: List[Quake], internet: List[Quake]) -> List[Quake]:
+    def official(q: Quake) -> bool:  # l'INGV non ripete lo stesso terremoto: due suoi vicini sono due scosse
+        return all(o["network"] == INTERNET for o in q.origins)
+
     out = list(radio)
     for quake in internet:
         for i, known in enumerate(out):
-            if known.radio and same(known, quake):
+            if not (official(known) and official(quake)) and same(known, quake):
                 out[i] = joined(known, quake)
                 break
         else:

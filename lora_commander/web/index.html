@@ -221,8 +221,8 @@
         <div id="messages"></div>
       </div>
     </section>
-    <section><h2>Meteo via radio</h2>
-      <label class="alarm-option"><input type="checkbox" id="alarm-on"> Avvisa con suono e riquadro quando una stazione diventa rossa</label>
+    <section><h2>Meteo</h2>
+      <label class="alarm-option"><input type="checkbox" id="alarm-on"> Avvisa con suono e riquadro quando una stazione ricevuta via radio diventa rossa</label>
       <div id="alarm-note" class="label late" hidden>Suono bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div class="panel rows" id="weather-list"></div></section>
     <section><h2>Terremoti</h2>
@@ -337,7 +337,9 @@ function show(s) {
   if (now !== drawnMessages) { drawnMessages = now; showMessages(messages, names, s.hidden); }  // non si ridisegna sotto le dita
 
   const inEvent = filters.view === "event" && Boolean(s.event);
-  const nodes = s.nodes.filter(n => !inEvent || n.operator || n.own).map(n => {
+  // Quelle da Internet sono tante: in elenco le ultime 20, e solo con la mappa Internet.
+  const heard = s.nodes.filter(LoRaMap.here).filter(n => !inEvent || n.operator || n.own), online = heard.filter(n => n.internet);
+  const nodes = [...heard.filter(n => !n.internet), ...online.slice(0, 20)].map(n => {
     const details = [...signal(n)];
     if (n.battery !== null) details.push("batteria " + n.battery + "%");
     if (n.lat !== null) details.push(n.lat.toFixed(4) + ", " + n.lon.toFixed(4));
@@ -355,15 +357,17 @@ function show(s) {
     if (n.lat !== null) row.onclick = () => LoRaMap.show(n);
     return row;
   });
+  if (online.length > 20) nodes.push(el("div", "label muted", el("div", "body", "Altre " + (online.length - 20) + " stazioni da Internet sono solo sulla mappa.")));
   LoRaMap.update(s, inEvent);
   showClock(s);
   filters.update(s);
   alarm.update(s);
   $("quake-alarm-place").hidden = s.own_position || !$("quake-alarm-on").checked;
   // Senza una posizione il dato non serve sulla mappa: resta in archivio e compare appena la posizione arriva.
-  const waiting = [...new Set(s.weather.filter(w => w.lat === null).map(w => w.station + (w.place ? " (" + w.place + ")" : "")))];
+  const readable = s.weather.filter(LoRaMap.here);
+  const waiting = [...new Set(readable.filter(w => w.lat === null).map(w => w.station + (w.place ? " (" + w.place + ")" : "")))];
   const isOld = w => s.now - w.ts > 3600, urgency = w => isOld(w) ? 0 : w.alert.level;
-  const readings = s.weather.filter(w => w.lat !== null).sort((a, b) => urgency(b) - urgency(a)).map(w => {
+  const readings = readable.filter(w => w.lat !== null).sort((a, b) => urgency(b) - urgency(a)).map(w => {
     const old = isOld(w);
     const row = el("div", "located", el("div", "body",
       el("div", "title", w.station + (w.place ? " · " + w.place : "")),
@@ -401,7 +405,7 @@ const alarm = RadioAlarm($("alarm"), el, [
         fresh: s.now - q.received <= 3600, show: () => LoRaMap.showQuake(q) };
     }) },
   { storage: "weatherAlarm", title: "⚠ Meteo: situazione grave", check: $("alarm-on"), note: $("alarm-note"),
-    items: s => s.weather.filter(w => w.lat !== null && w.alert.red.length).map(w => ({
+    items: s => s.weather.filter(w => !w.internet && w.lat !== null && w.alert.red.length).map(w => ({
       keys: w.alert.red.map(field => w.station + ":" + field), name: w.station + (w.place ? " · " + w.place : ""), text: w.alert.reasons.join(", "),
       age: LoRaMap.origin(w) + (s.now - w.ts > 3600 ? ", dato vecchio" : ""), fresh: s.now - w.ts <= 3600, show: () => LoRaMap.show(w) })) },
 ]);

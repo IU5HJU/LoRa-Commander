@@ -24,6 +24,7 @@ STATION_AGE = 7 * 86400  # stazioni che si ritrovano dopo un riavvio
 WEATHER_AGE = 86400  # misure meteo più vecchie non si mostrano
 WEATHER_KEEP = 30 * 86400  # e dopo questo tempo si cancellano dall'archivio
 POSITION_KEEP = 90 * 86400  # una posizione vale per il meteo anche se la stazione non la ripete da tempo
+INTERNET_AGE = 3 * 3600  # le stazioni sentite da Internet sono molte: si tengono poco e solo in memoria
 SAVE_SECONDS = 600  # la posizione di una stazione ferma si riscrive al massimo ogni 10 minuti
 
 log = logging.getLogger("lora_commander")
@@ -51,7 +52,7 @@ class Board:
                     if getattr(node, f.name) is None:
                         setattr(node, f.name, getattr(previous, f.name))
             self.hub.nodes[key] = node
-            if node.lat is None:
+            if node.lat is None or self.driver.internet:  # Internet non tocca eventi, posizioni note e archivio delle stazioni
                 return
             self.hub.located[node.node_id.upper()] = (node.lat, node.lon)
             saved = self.hub.saved.get(key)
@@ -83,9 +84,12 @@ class Board:
         self._natural(volcanoes, self.hub.volcanoes, notice, self.hub.store.save_volcano)
 
     def _natural(self, kind, items: list, item, save) -> None:
+        if self.driver.internet:
+            for origin in item.origins:
+                origin["internet"] = True
         with self.hub.lock:
             for i, known in enumerate(items):
-                if kind.same(known, item):  # già segnalato: si aggiunge solo la provenienza
+                if known.radio == item.radio and kind.same(known, item):  # già segnalato: si aggiunge solo la provenienza
                     item = items[i] = kind.joined(known, item)
                     break
             else:
@@ -99,6 +103,8 @@ class Board:
         key = (reading.board_id, reading.station, reading.source, reading.place)
         with self.hub.lock:
             self.hub.weather[key] = reading
+        if self.driver.internet:
+            return
         self.hub.store.add_weather(reading)
         if reading.ts - self.hub.cleaned > 86400:
             self.hub.cleaned = reading.ts
@@ -263,31 +269,38 @@ class Hub:
         with self.lock:
             event = replace(self.event) if self.event else None  # una copia: un'altra postazione può cambiarlo
             past = [{"id": e.id, "name": e.name, "opened": e.opened} for e in self.events if e.closed is not None][:5]
-            nodes = sorted((asdict(n) for n in self.nodes.values()), key=lambda n: -n["last_seen"])
-            weather = sorted((asdict(w) for w in self.weather.values() if now - w.ts < WEATHER_AGE),
+            online = {b.id for b in self.boards.values() if b.driver.internet}
+            for key in [k for k, n in self.nodes.items() if k[0] in online and now - n.last_seen > INTERNET_AGE]:
+                del self.nodes[key]
+            everyone = sorted((asdict(n) for n in self.nodes.values()), key=lambda n: -n["last_seen"])
+            nodes = [n for n in everyone if n["board_id"] not in online]
+            far = [n for n in everyone if n["board_id"] in online] if internet else []
+            weather = sorted((asdict(w) for w in self.weather.values() if now - w.ts < WEATHER_AGE and (internet or w.board_id not in online)),
                              key=lambda w: -w["ts"])
             self.quakes = [q for q in self.quakes if q.ts > now - quakes.SHOWN]
-            shaken = list(self.quakes)
+            shaken, shaken_online = [q for q in self.quakes if q.radio], [q for q in self.quakes if not q.radio]
             self.volcanoes = [n for n in self.volcanoes if n.ts > now - volcanoes.KEEP]
-            notices = list(self.volcanoes)
+            notices = [n for n in self.volcanoes if internet or n.radio]
         for n in nodes:
             if n["lat"] is None and n["node_id"].upper() in self.positions:
                 n["lat"], n["lon"] = self.positions[n["node_id"].upper()]
+        spots = {n["node_id"].upper(): (n["lat"], n["lon"]) for n in far if n["lat"] is not None}
         for w in weather:  # il meteo vale solo con una posizione: quella trasmessa o, se manca, quella del config
             call = w["station"].upper()
             w["alert"] = alert(w)
-            place = self.located.get(call) or self.positions.get(call)
+            w["internet"] = w["board_id"] in online
+            place = spots.get(call) if w["internet"] else self.located.get(call) or self.positions.get(call)
             w["approx"] = not place and bool(locator(w["place"]))  # in mancanza d'altro, il locatore scritto nel testo
             w["lat"], w["lon"] = place or (locator(w["place"]) or (None, None))[:2]
             w["network"] = self.boards[w["board_id"]].driver.network
         boards = [{"id": b.id, "name": b.name, "firmware": b.driver.firmware, "status": b.status,
-                   "error": b.error, "last_contact": b.last_contact, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
+                   "error": b.error, "last_contact": b.last_contact, "internet": b.driver.internet, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
         found = self.store.filtered(chosen, calls, now - 86400, event=event)
         info = None
         if event:
             contacts = {call: None for call in event.members}
-            heard = [(n["node_id"], n["last_seen"]) for n in nodes] + [(w["station"], w["ts"]) for w in weather]
+            heard = [(n["node_id"], n["last_seen"]) for n in nodes] + [(w["station"], w["ts"]) for w in weather if not w["internet"]]
             for call, ts in [*heard, *found["contacts"].items()]:
                 call = base(call)
                 if call in contacts:
@@ -295,18 +308,18 @@ class Hub:
             silent = event.silent(contacts, {base(c) for c in calls}, now)
             info = {**asdict(event), "pending": found["pending"], "contacts": contacts, "silent": silent,
                     "silent_after": SILENT}
-            for n in nodes:
+            for n in nodes + far:
                 n["operator"], n["silent"] = base(n["node_id"]) in contacts, base(n["node_id"]) in silent
         # l'avviso guarda solo i dati via radio, qualunque mappa sia aperta
         own = [(n["lat"], n["lon"]) for n in nodes if n["lat"] is not None and (n["own"] or n["node_id"].upper() in {c.upper() for c in calls})]
         own += [self.positions[c.upper()] for c in calls if c.upper() in self.positions]
         strong = quakes.alarms(shaken, own, now)
-        shaken = quakes.merged(shaken, [q for q in self.feed.get() if q.ts > now - quakes.SHOWN] if internet else [])
+        shaken = quakes.merged(shaken, [*shaken_online, *(q for q in self.feed.get() if q.ts > now - quakes.SHOWN)] if internet else [])
         return {"quakes": [{**asdict(q), "radio": q.radio} for q in shaken],
                 "quake_alarms": strong, "own_position": bool(own),
                 "quake_feed": self.feed.state() if internet else None,
                 "volcanoes": [{**asdict(n), "radio": n.radio} for n in volcanoes.current(notices, self.vona.get() if internet else [])],
                 "volcano_feed": self.vona.state() if internet else None,
-                "now": now, "clock": self.clock.state(), "backup": backup.state(), "boards": boards, "nodes": nodes, "weather": weather,
+                "now": now, "clock": self.clock.state(), "backup": backup.state(), "boards": boards, "nodes": [{**n, "internet": n["board_id"] in online} for n in nodes + far], "weather": weather,
                 "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

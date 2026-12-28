@@ -23,15 +23,17 @@ FEND, FESC, TFEND, TFESC = b"\xc0", b"\xdb", b"\xdc", b"\xdd"
 DESTINATION = "APZLRC"  # APZ = programma sperimentale
 RIG_SECONDS = 15.0
 REPEAT_SECONDS = 30.0
+RETRY_SECONDS = 1800.0  # chi manda un messaggio numerato lo ripete finché non riceve la ricevuta
+QUIET_SECONDS = 300.0  # da Internet arriva sempre qualcosa: un silenzio così lungo è un guasto
 
 
 def kiss_encode(frame: bytes) -> bytes:
     return FEND + b"\x00" + frame.replace(FESC, FESC + TFESC).replace(FEND, FESC + TFEND) + FEND
 
 
-def kiss_decode(chunk: bytes) -> Optional[bytes]:
-    """Il contenuto fra due FEND: ritorna la trama AX.25, o None se non è una trama di dati."""
-    if len(chunk) < 2 or chunk[0] & 0x0F:
+def kiss_decode(chunk: bytes, channel: int = 0) -> Optional[bytes]:
+    """Il contenuto fra due FEND: ritorna la trama AX.25, o None se non è una trama di dati di quel canale."""
+    if len(chunk) < 2 or chunk[0] != channel << 4:
         return None
     return chunk[1:].replace(FESC + TFEND, FEND).replace(FESC + TFESC, FESC)
 
@@ -45,7 +47,13 @@ class AprsDriver(Driver):
         self.host, self.port = str(options.get("host", "127.0.0.1")), int(options.get("port", 8001))
         self.callsign = str(options.get("callsign", "")).upper()
         self.path = [str(p) for p in options.get("path", ["WIDE1-1", "WIDE2-1"])]
+        self.internet = options.get("source") == "internet"
+        self.channel = aprs.INTERNET_CHANNEL if self.internet else 0
+        if self.internet:
+            self.firmware, self.network = "APRS-IS, con Dire Wolf", "APRS-IS (Internet)"
         self.tx = options.get("tx") is True
+        if self.tx and self.internet:
+            raise ValueError(f"scheda {board_id}: l'invio verso APRS-IS non c'è ancora")
         if self.tx:
             aprs.build_frame(self.callsign, DESTINATION, self.path, b"")  # nominativo e percorso validi
         self.max_text_bytes = 67 if self.tx else 0
@@ -65,8 +73,12 @@ class AprsDriver(Driver):
             tuned, next_rig, buffer = False, 0.0, b""
             self._sock = sock
             try:
-                sink.online()
+                heard = time.monotonic()
+                if not self.internet:  # collegati a Dire Wolf non vuol dire collegati ad APRS-IS: si aspetta il primo pacchetto
+                    sink.online()
                 while not stop.is_set():
+                    if self.internet and time.monotonic() - heard > QUIET_SECONDS:
+                        raise OSError("nessun dato da APRS-IS: controllare Internet e Dire Wolf")
                     if self.rig and time.monotonic() >= next_rig:
                         next_rig = time.monotonic() + RIG_SECONDS
                         tuned = self._check_rig(tuned)
@@ -79,8 +91,9 @@ class AprsDriver(Driver):
                     *chunks, buffer = (buffer + data).split(FEND)
                     buffer = buffer[-2048:]
                     for chunk in chunks:
-                        frame = kiss_decode(chunk)
+                        frame = kiss_decode(chunk, self.channel)
                         if frame:
+                            heard = time.monotonic()
                             sink.online()
                             self.handle(frame, sink)
             finally:
@@ -104,6 +117,8 @@ class AprsDriver(Driver):
             packet = aprs.parse(frame)
         except ValueError:
             return
+        if self.internet and packet.sender == "X":  # involucro di Dire Wolf con un contenuto che non si capisce
+            return
         now = time.time()
         own = packet.sender == self.callsign
         sink.node(Node(self.board_id, packet.sender, name=packet.sender, last_seen=now, lat=packet.lat,
@@ -115,7 +130,7 @@ class AprsDriver(Driver):
         if packet.kind != "message" or own:
             return
         key = (packet.sender, packet.addressee, packet.text, packet.number)
-        self._seen = {k: t for k, t in self._seen.items() if now - t < REPEAT_SECONDS}
+        self._seen = {k: t for k, t in self._seen.items() if now - t < (RETRY_SECONDS if k[3] else REPEAT_SECONDS)}
         if key in self._seen:
             return
         self._seen[key] = now

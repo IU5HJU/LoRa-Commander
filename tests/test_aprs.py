@@ -34,6 +34,7 @@ class ParserTest(unittest.TestCase):
         for info in ("!4346.00N/01056.00E_220/004g005t077h50", "=/5L!!<*e7_7P[g005t077h50"):
             self.assertEqual(packet(info).symbol, "_", info)
         self.assertEqual(packet("!4346.00N/01056.00E-casa").symbol, "-")
+        self.assertEqual(packet("!4346.00N/01056.00E-LoRa APRS|\"4%_|").comment, "LoRa APRS")
 
     def test_messages_and_garbage(self):
         message = packet(":N0CALL-9 :ciao{12")

@@ -1,0 +1,23 @@
+# /etc/systemd/system/lora-commander-direwolf.service
+# Dire Wolf per LoRa-Commander: vedi docs/aprs.md. La configurazione si ricava da config.json.
+[Unit]
+Description=Dire Wolf (APRS) per LoRa-Commander
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=pi
+Group=pi
+WorkingDirectory=/home/pi/LoRa-Commander
+# Dire Wolf accetta comandi da tutta la rete: chi li manda potrebbe trasmettere con il nostro nominativo.
+# Questa regola lascia entrare solo i programmi del Raspberry.
+ExecStartPre=+/usr/sbin/nft "add table inet lora_direwolf; delete table inet lora_direwolf; add table inet lora_direwolf; add chain inet lora_direwolf input { type filter hook input priority 0; }; add rule inet lora_direwolf input iifname != lo tcp dport 8001 drop"
+ExecStart=/usr/bin/python3 -m lora_commander.direwolf config.json /usr/local/bin/direwolf
+ExecStopPost=+-/usr/sbin/nft delete table inet lora_direwolf
+Restart=on-failure
+RestartSec=30
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

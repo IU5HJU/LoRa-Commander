@@ -55,6 +55,7 @@
   let quakes = [], quakesOn = localStorage.getItem("mapQuakes") !== "no", chosenQuake = null;
   const quakeKey = q => q.radio && q.id !== null ? "r" + q.id : q.ts + "/" + q.mag + "/" + q.lat;
   // Conta il pulsante scelto, non lo sfondo: fuori dalla zona caricata anche "Zona" usa uno sfondo da Internet, ma i dati restano quelli via radio.
+  const here = item => !item.internet || mode === "osm";
   const quakesHere = () => quakes.filter(q => q.radio || mode === "osm");
   const quakeColor = q => q.drill ? "#6b7280" : now - q.ts < 3600 ? "#c4001a" : now - q.ts < 86400 ? "#d95f00" : "#8a6d00";
   const quakeName = q => (q.drill ? "ESERCITAZIONE · " : "") + "M " + num(q.mag, 1);
@@ -253,11 +254,18 @@
   // Operatore dell'evento: verde se si sente, rosso se non si sente più, grigio un suo apparato spento mentre un altro si sente.
   const pointColor = p => !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.silent ? "#b3261e" : now - p.last_seen > silentAfter ? "#6b7280" : "#1b7f3b";
   function pointName(p) {
-    const name = p.name || p.node_id;
+    const name = (p.name || p.node_id) + (p.internet ? " (Internet)" : "");
     if (!p.operator || p.own) return name;
     return (p.silent ? "⚠ " : "") + name + " · " + age(now - p.last_seen) + (p.located && p.last_seen - p.located > 600 ? " · posizione di " + age(now - p.located) : "");
   }
   function drawPoint(p, x, y) {
+    if (p.internet && !p.own && !p.operator) {  // da Internet: tante, quindi un punto piccolo e il nome solo da vicino
+      g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = "#7b4fa3"; g.fill(); g.lineWidth = 1.5; g.strokeStyle = "#fff"; g.stroke();
+      if (view.zoom < 10.5) return;
+      g.font = "500 11px system-ui, sans-serif"; g.textAlign = "left"; g.lineWidth = 3; g.lineJoin = "round";
+      g.strokeText(p.name || p.node_id, x + 8, y + 4); g.fillStyle = "#5b3480"; g.fillText(p.name || p.node_id, x + 8, y + 4);
+      return;
+    }
     const color = pointColor(p), strong = p.operator && !p.own;
     g.beginPath();
     if (p.own) g.rect(x - 7, y - 7, 14, 14); else g.arc(x, y, 7, 0, 7);
@@ -314,8 +322,9 @@
 
   function fit() {
     moved = false;
-    if (points.length) {
-      const lats = points.map(p => p.lat), lons = points.map(p => p.lon);
+    const near = points.filter(p => !p.internet);  // l'inquadratura la decidono le stazioni sentite via radio
+    if (near.length) {
+      const lats = near.map(p => p.lat), lons = near.map(p => p.lon);
       const w = canvas.clientWidth - 120, h = canvas.clientHeight - 80;
       let z = 13;
       while (z > 2 && (worldX(Math.max(...lons), z) - worldX(Math.min(...lons), z) > w ||
@@ -414,15 +423,15 @@
     showQuake(q) { chosenQuake = quakeKey(q); chosenVolcano = selected = null; quakesOn = true; quakeButton.setAttribute("aria-pressed", "true"); view = { lat: q.lat, lon: q.lon, zoom: Math.max(Math.min(view.zoom, 11), 9) }; moved = true; redraw(); },
     volcanoLines, volcanoesHere,
     showVolcano(v) { chosenVolcano = volcanoKey(v); chosenQuake = selected = null; volcanoesOn = true; volcanoButton.setAttribute("aria-pressed", "true"); view = { lat: v.lat, lon: v.lon, zoom: 9 }; moved = true; redraw(); },
-    age, longText, alertText, origin,
+    age, longText, alertText, origin, here,
     // onlyEvent: nella scheda Evento si vedono solo gli operatori e la nostra stazione.
     update(state, onlyEvent) {
       colors = Object.fromEntries(state.boards.map((b, i) => [b.id, COLORS[i % COLORS.length]]));
       const hadNone = !points.length;
-      now = state.now; weather = state.weather; quakes = state.quakes; volcanoes = state.volcanoes;
+      now = state.now; weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes;
       silentAfter = state.event ? state.event.silent_after : 0;
-      points = state.nodes.filter(n => n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own))
-        .sort((a, b) => (a.operator ? 1 : 0) - (b.operator ? 1 : 0) || (a.silent ? 1 : 0) - (b.silent ? 1 : 0));  // i più importanti sopra
+      points = state.nodes.filter(here).filter(n => n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own))
+        .sort((a, b) => (b.internet ? 1 : 0) - (a.internet ? 1 : 0) || (a.operator ? 1 : 0) - (b.operator ? 1 : 0) || (a.silent ? 1 : 0) - (b.silent ? 1 : 0));  // i più importanti sopra
       const entered = onlyEvent !== restricted && (onlyEvent || !moved);
       restricted = onlyEvent;
       if (entered && points.length) { fit(); return; }  // entrando nell'evento si inquadrano gli operatori

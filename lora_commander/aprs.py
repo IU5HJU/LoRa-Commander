@@ -9,6 +9,17 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 
+INTERNET_CHANNEL = 10  # canale KISS su cui Dire Wolf consegna i pacchetti di APRS-IS (non 12: 0xC0 è un separatore KISS)
+
+
+def passcode(callsign: str) -> int:
+    """Password di APRS-IS: si calcola dal nominativo senza SSID, con l'algoritmo pubblico usato da tutti i programmi APRS."""
+    call, code = callsign.upper().split("-")[0], 0x73E2
+    for i, char in enumerate(call):
+        code ^= ord(char) << (0 if i % 2 else 8)
+    return code & 0x7FFF
+
+
 @dataclass
 class Frame:
     source: str
@@ -97,7 +108,7 @@ def _parse_info(sender: str, destination: str, info: bytes, depth: int) -> Packe
         body, _, number = body.partition("{")
         return Packet("message", sender, addressee=addressee, text=body.rstrip(), number=number)
     if kind == "}" and depth == 0:  # traffico di terze parti (arrivato da un iGate)
-        match = re.match(r"\}([A-Z0-9-]+)>([A-Z0-9-]+)[^:]*:", text)
+        match = re.match(r"\}([^\s>:,]{1,9})>([^\s>:,]{1,9})[^:]*:", text)  # su Internet ci sono anche SSID con lettere
         if match:
             inner = info[len(match[0].encode("utf-8")):]
             return _parse_info(match[1], match[2], inner, depth=1)
@@ -135,6 +146,7 @@ def _position(sender: str, text: str) -> Optional[Packet]:
         return None
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
         return None
+    comment = re.sub(r"\|[!-{]{4,14}\|", "", comment)  # telemetria compressa, illeggibile
     return Packet("position", sender, lat=lat, lon=lon, comment=comment.strip(), symbol=symbol)
 
 

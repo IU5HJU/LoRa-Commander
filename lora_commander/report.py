@@ -11,7 +11,7 @@ from typing import Dict, Iterable, List, Tuple
 from xml.sax.saxutils import escape, quoteattr
 
 from .events import BEFORE, base
-from .quakes import INTERNET
+from .quakes import by_radio
 
 BAD = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # caratteri vietati in XML
 ACTIONS = {"open": "Evento aperto", "reopen": "Evento riaperto", "close": "Evento chiuso", "add": "Aggiunti",
@@ -90,7 +90,7 @@ def _natural(store, since: float, until: float, local, note) -> List[list]:
     """Terremoti e avvisi sui vulcani ricevuti via radio nel periodo, nell'ordine di arrivo."""
     rows = []
     for item in [*store.quakes_since(0), *store.volcanoes_since(0)]:
-        heard = sorted((o for o in item.origins if o["network"] != INTERNET and since <= o["ts"] <= until), key=lambda o: o["ts"])
+        heard = sorted((o for o in item.origins if by_radio(o) and since <= o["ts"] <= until), key=lambda o: o["ts"])
         if not heard:
             continue
         first, volcano = heard[0]["ts"], hasattr(item, "volcano")

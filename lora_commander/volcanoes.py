@@ -14,7 +14,7 @@ from datetime import datetime, timezone, tzinfo
 from typing import List, Optional
 
 from .places import plain
-from .quakes import DRILL, INTERNET, coordinates, when
+from .quakes import DRILL, INTERNET, by_radio, coordinates, when
 
 KEEP = 30 * 86400  # un avviso via radio si mostra per 30 giorni, se non ne arriva uno più recente
 EVERY = 600.0
@@ -55,7 +55,7 @@ class Notice:
 
     @property
     def radio(self) -> bool:
-        return any(o["network"] != INTERNET for o in self.origins)
+        return any(map(by_radio, self.origins))
 
 
 def _color(word: str) -> str:
@@ -117,7 +117,7 @@ def current(radio: List[Notice], internet: List[Notice]) -> List[Notice]:
     notices = list(radio)
     for notice in internet:
         for i, known in enumerate(notices):
-            if known.radio and same(known, notice):
+            if same(known, notice):
                 notices[i] = joined(known, notice)
                 break
         else:

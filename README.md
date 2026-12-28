@@ -113,6 +113,12 @@ Quando torna Internet: `sudo timedatectl set-ntp true`. Se all'apertura o alla c
 sincronizzata, lo dice anche il registro. Gli orari del registro sono quelli italiani; per un altro fuso si aggiunge
 `"timezone": "Europe/Vienna"` in `config.json`.
 
+## APRS da Internet
+
+Con Dire Wolf si ricevono stazioni, meteo e messaggi APRS della Toscana e dintorni **senza radio**. Nel `config.json` basta il
+proprio nominativo: la password di APRS-IS si calcola da sola. Questi dati si vedono solo con la mappa Internet, e non si
+trasmette nulla: [docs/aprs.md](docs/aprs.md).
+
 ## APRS a 144.800 con una radio
 
 Con Dire Wolf, Hamlib e una scheda audio (SCU-17 o simile) le posizioni APRS ricevute compaiono sulla mappa:

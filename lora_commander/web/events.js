@@ -20,7 +20,7 @@ window.EventPanel = function ($, el, changed) {
   // Un operatore per riga: ultimo contatto, posizione in mappa, tasto per toglierlo.
   function member(call, s) {
     const heard = event.contacts[call], silent = event.silent.includes(call);
-    const place = s.nodes.filter(n => n.lat !== null && n.node_id.toUpperCase().split("-")[0] === call).sort((a, b) => b.last_seen - a.last_seen)[0];
+    const place = s.nodes.filter(n => !n.internet && n.lat !== null && n.node_id.toUpperCase().split("-")[0] === call).sort((a, b) => b.last_seen - a.last_seen)[0];
     const show = button("", () => { if (place) LoRaMap.show(place); }, "member" + (silent ? " silent" : ""));
     show.append(el("strong", "", (silent ? "⚠ " : "") + call),
       el("span", "label", (heard ? "sentito " + LoRaMap.age(s.now - heard) : "mai sentito") +
