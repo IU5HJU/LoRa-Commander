@@ -47,6 +47,11 @@
   <label class="alarm-option"><input type="checkbox" id="radio-tx"> <span id="radio-tx-text"></span></label>
   <div id="radio-message" class="label" role="alert"></div>
   <div class="tools"><button type="button" id="radio-save">Salva la radio</button><button type="button" id="radio-test" class="quiet">Prova il PTT, 1 secondo</button></div>
+  <h3>Livello audio verso la radio</h3>
+  <div class="volume"><input type="range" id="volume" min="0" max="100" step="1" aria-label="Volume di uscita verso la radio"><output id="volume-text"></output></div>
+  <div class="label muted">Conta solo per trasmettere. Troppo basso: i ripetitori non decodificano; troppo alto: il suono si distorce. Il Raspberry non può misurarlo: parti basso, trasmetti la prova e alza poco per volta. Quando un ripetitore risponde, fermati. Se hai un'altra radio, ascolta: deve essere simile agli altri pacchetti, non più forte.</div>
+  <div id="volume-message" class="verdict" role="status" hidden></div>
+  <div class="tools"><button type="button" id="packet-test" class="quiet">Trasmetti un pacchetto di prova</button></div>
   <h3>CAT con Hamlib, se la radio ce l'ha</h3>
   <div id="cat-state" class="verdict" role="status"></div>
   <div class="cat">

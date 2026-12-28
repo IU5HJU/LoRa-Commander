@@ -4,7 +4,7 @@
   const box = $("tuning"), SCALE = 150;
   const judge = n => n < 5 ? ["bad", "troppo basso"] : n < 30 ? ["warn", "un po' basso"] : n <= 90 ? ["good", "giusto"] : n <= 110 ? ["warn", "un po' alto"] : ["bad", "troppo alto"];
   const ROLE = { cat: "porta CAT (Enhanced)", ptt: "porta Standard, di solito per il PTT" };
-  let radio = null, filled = false, busy = false, timer = 0;
+  let radio = null, filled = false, busy = false, timer = 0, moving = false;
 
   function meter(level, big) {
     const mark = el("i"), bar = el("div", big ? "meter big" : "meter", mark);
@@ -48,6 +48,7 @@
     if (!box.open) return;
     say("level-verdict", ...audio()); say("cat-state", ...cat()); say("radio-state", ...set());
     const a = radio.audio, fresh = a && radio.now - a.ts <= 6;
+    if (!moving) { const v = radio.volume; $("volume").disabled = !v; if (v) $("volume").value = v.percent; $("volume-text").textContent = v ? loud(v.percent, v.db) : "non regolabile da qui"; }
     put("level-live", fresh ? [meter(a.live, true)] : []);
     put("level-packets", fresh ? a.packets.slice().reverse().map(p => el("div", "packet", el("div", "label", p.call), meter(p.level), el("div", "label", p.level + " " + judge(p.level)[1]))) : []);
     put("ports", [...radio.cards.map(c => row("Audio: scheda " + c.card, c.board + (fresh ? " · " + a.rate.toFixed(1) + " kHz, " + a.errors + " errori" : " · ferma"))),
@@ -91,7 +92,9 @@
     } catch (e) { $(note).textContent = "Il programma non risponde."; return null; }
     finally { busy = false; buttons(); load(); }
   }
-  const buttons = () => { for (const id of ["cat-search", "cat-save", "cat-off", "radio-save", "radio-test"]) $(id).disabled = busy; };
+  const buttons = () => { for (const id of ["cat-search", "cat-save", "cat-off", "radio-save", "radio-test", "packet-test"]) $(id).disabled = busy; };
+  const result = (kind, text) => { $("volume-message").hidden = false; say("volume-message", kind, text); };
+  const loud = (p, db) => p + "%" + (db === null || db === undefined ? "" : " · " + db.toFixed(0) + " dB");
   $("radio-ptt").onchange = serial;
   $("radio-save").onclick = async () => {
     const tx = $("radio-tx").checked;
@@ -102,6 +105,20 @@
   $("radio-test").onclick = async () => {
     if (!confirm("La radio andrà IN TRASMISSIONE per circa 1 secondo, sulla frequenza su cui è adesso. Antenna collegata e frequenza libera? Continuare?")) return;
     if (await post({ action: "ptt_test" }, "Radio in trasmissione…", "radio-message")) $("radio-message").textContent = "Prova finita: la radio è tornata in ricezione? Se non è andata in trasmissione, prova l'altra linea o l'altra porta.";
+  };
+  $("volume").oninput = () => { moving = true; $("volume-text").textContent = loud($("volume").value); };
+  $("volume").onchange = async () => {
+    const done = await post({ action: "volume", percent: Number($("volume").value) }, "", "volume-text");
+    moving = false; if (done) $("volume-message").hidden = true;
+  };
+  $("packet-test").onclick = async () => {
+    const who = radio.cards.length ? radio.cards[0].callsign : "";
+    if (!confirm("La radio andrà IN TRASMISSIONE per circa 3 secondi, sulla frequenza su cui è adesso, con un pacchetto APRS a nome " + who + ". Antenna collegata e radio a 144.800? Continuare?")) return;
+    result("", "Trasmetto e aspetto i ripetitori, fino a 20 secondi…");
+    const reply = await post({ action: "packet_test" }, "", "radio-message");
+    if (!reply) { result("bad", $("radio-message").textContent); return; }
+    result(...(reply.found.length ? ["good", "Funziona: il pacchetto è stato ripetuto da " + reply.found.join(", ") + ". Il livello va bene."] :
+      ["warn", "Trasmesso, ma nessun ripetitore si è sentito. Alza un po' il volume e riprova; se non cambia, controlla PTT, frequenza e antenna."]));
   };
   $("cat-search").onclick = async () => {
     if (!confirm("La ricerca apre la porta seriale e per un attimo alza RTS e DTR: se il PTT è collegato lì, la radio può andare in trasmissione. Continuare?")) return;

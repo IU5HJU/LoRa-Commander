@@ -116,6 +116,10 @@ class Handler(BaseHTTPRequestHandler):
                     cat.configure(None)
                 elif action == "radio":
                     self.server.hub.change_radio(data)
+                elif action == "volume":
+                    self.server.hub.change_volume(data["percent"])
+                elif action == "packet_test":
+                    found = self.server.hub.test_packet()
                 elif action == "ptt_test":
                     self.server.hub.test_ptt()
                 elif action == "search":

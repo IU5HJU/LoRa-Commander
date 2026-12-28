@@ -130,6 +130,14 @@ entrambi, via CAT, scheda USB CM108 o VOX. Il CAT è facoltativo: senza, la freq
   scelta per il PTT non si può usare per il CAT.
 - La scelta sta nell'archivio e in `radio.json`, da cui Dire Wolf la rilegge: si riavvia da solo.
 
+**Livello audio verso la radio.** Dire Wolf esce sempre al massimo: il livello si decide con il cursore, che è il volume della scheda audio
+(`amixer`). Resta salvato e si reimposta all'avvio. Il Raspberry non può misurare la deviazione, quindi si procede così:
+
+1. PTT salvato e trasmissione **spenta** (da accesa la scheda audio è di Dire Wolf).
+2. Cursore basso, poi **Trasmetti un pacchetto di prova**: circa 2,5 secondi, con il nominativo della scheda, quando la frequenza è libera.
+   C'è per il PTT su RTS o DTR e per il VOX.
+3. Si alza poco per volta finché la finestra dice quale ripetitore l'ha ripetuto. Più su non serve: il suono si distorce.
+
 **Stato:** la configurazione è provata senza radio; PTT e trasmissione **non sono ancora provati con una radio vera**.
 
 **CAT con Hamlib.** Serve `sudo apt install libhamlib-utils`. Nella stessa finestra si scelgono porta, radio e velocità; **Cerca la radio**

@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from lora_commander import cat, direwolf, radio
+from lora_commander import afsk, aprs, cat, direwolf, radio
 from lora_commander.hub import Hub
 from lora_commander.server import Server
 from lora_commander.storage import Store
@@ -251,6 +251,56 @@ class RadioTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 hub.test_ptt()
             key.assert_not_called()
+
+    def test_volume(self):
+        text = ("Simple mixer control 'Mic',0\n  Capabilities: cvolume\n  Mono: Capture 3 [10%]\nSimple mixer control 'PCM',0\n"
+                "  Capabilities: pvolume pswitch\n  Front Left: Playback 56 [74%] [-20.00dB] [on]\n")
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(radio.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout=text)
+            hub = self.hub(folder)
+            self.assertEqual(hub.radio_state()["volume"], {"control": "PCM", "percent": 74, "db": -20.0})
+            hub.change_volume(40)
+            self.assertEqual(run.call_args[0][0], ["amixer", "-c", "CODEC", "sset", "PCM", "40%", "unmute"])
+            hub.change_radio({"ptt": "VOX"})
+            self.assertEqual(hub.radio["volume"], 40)  # cambiare PTT non lo perde
+            for bad in (-1, 101, "40", True, None):
+                with self.assertRaises(ValueError, msg=bad):
+                    hub.change_volume(bad)
+        self.assertTrue(direwolf.same_radio('{"tx": false, "volume": 1}', '{"tx": false, "volume": 9}'))
+        self.assertFalse(direwolf.same_radio('{"tx": false}', '{"tx": true}'))
+
+    def test_packet_and_who_repeated_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            hub, sent, log = self.hub(folder), [], []
+
+            def play(card, wav):
+                sent.append((card, wav))
+                log.extend(f"[0.3] N0ME-8>APZLRC,{path}:>LoRa-Commander {mark}" for path in ("IR5X*,WIDE2-1", "IR5X,IR5P*", "WIDE1-1"))
+                log.append("[0.3] N0ME-8>APZLRC,IR9OLD*:>LoRa-Commander prova vecchia")
+            mark = "prova abcd"
+            levels = lambda: {"live": 3, "log": log}
+            with mock.patch.object(radio, "play", play), mock.patch.object(direwolf, "levels", levels), mock.patch("lora_commander.hub.secrets.token_hex", lambda n: "abcd"), \
+                    mock.patch.object(radio, "key", side_effect=lambda port, method, action: action()) as key:
+                with self.assertRaises(ValueError):
+                    hub.test_packet()  # nessun PTT scelto
+                self.assertEqual(sent, [])
+                hub.change_radio({"ptt": "RTS", "port": "/dev/finta1"})
+                self.assertEqual(hub.test_packet(), ["IR5X", "IR5P"])
+                self.assertEqual((key.call_args[0][:2], sent[0][0]), (("/dev/finta1", "RTS"), "CODEC"))
+                hub.change_radio({"ptt": "RTS", "port": "/dev/finta1", "tx": True})
+                with self.assertRaises(ValueError):
+                    hub.test_packet()  # la scheda è di Dire Wolf
+                self.assertEqual(len(sent), 1)
+
+    @unittest.skipUnless(shutil.which("atest"), "manca Dire Wolf")
+    def test_direwolf_understands_the_packet(self):
+        frame = aprs.build_frame("N0ME-8", "APZLRC", ["WIDE1-1"], b">LoRa-Commander prova \x7f~~~")  # molti uno di fila
+        self.assertEqual(afsk.crc(b"123456789"), 0x906E)  # valore noto di CRC-16/X-25
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "p.wav"
+            path.write_bytes(afsk.sound(frame))
+            out = subprocess.run(["atest", "-B", "1200", str(path)], capture_output=True, text=True, errors="replace").stdout
+        self.assertIn("N0ME-8>APZLRC,WIDE1-1:>LoRa-Commander prova", out)
 
     def test_direwolf_restarts_with_the_new_radio(self):
         with tempfile.TemporaryDirectory() as folder:

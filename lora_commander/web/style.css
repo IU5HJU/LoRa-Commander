@@ -203,3 +203,4 @@ main.engine { display:block; max-width:1100px; margin:0 auto; padding:16px; }
 #cat-message:empty, #radio-message:empty { display:none; }
 #radio-log { max-height:220px; overflow:auto; background:var(--container-high); border-radius:8px; padding:10px 12px; font:12px/17px monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
 #tuning .tools { display:flex; flex-wrap:wrap; gap:8px; }
+.volume { display:grid; grid-template-columns:minmax(0, 1fr) 130px; gap:12px; align-items:center; } .volume input { width:100%; padding:0; border:0; accent-color:var(--primary); }

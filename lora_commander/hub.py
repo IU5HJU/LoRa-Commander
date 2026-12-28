@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import secrets
 import threading
 import time
@@ -15,12 +16,13 @@ from .drivers import DRIVERS, Driver
 from .model import Message, Node, Weather
 from .storage import Store
 from .cat import Cat
+from .drivers.aprs import DESTINATION
 from .clock import Clock
 from .events import Event, base, read_devices
 from .report import event_report
 from .filters import Filter
 from .multisend import MultiSend, recipients
-from . import backup, direwolf, points, quakes, radio, rivers, settings, volcanoes
+from . import afsk, aprs, backup, direwolf, points, quakes, radio, rivers, settings, volcanoes
 from .places import locator
 from .weather import alert, from_text
 
@@ -230,6 +232,12 @@ class Hub:
                 new.write_text(text, encoding="utf-8")
                 new.replace(self.radio_file)
 
+    def _volume(self) -> Optional[dict]:
+        try:
+            return radio.volume(self._radio_board()[1])
+        except ValueError:
+            return None
+
     def save_cat(self, config: Optional[dict]) -> None:
         if self.radio["ptt"] == "CAT":
             raise ValueError("il PTT passa dal CAT: prima scegli un altro PTT")
@@ -237,7 +245,7 @@ class Hub:
 
     def change_radio(self, data: dict) -> None:
         with self.lock:
-            new = radio.checked(data, self.cards(), self.cat.ports(), self.cat.config)
+            new = radio.checked({"volume": self.radio["volume"], **data}, self.cards(), self.cat.ports(), self.cat.config)
             old, self.radio = self.radio, new
             try:
                 self.apply_radio()
@@ -257,11 +265,68 @@ class Hub:
             except OSError as exc:
                 raise ValueError(f"prova non riuscita: {exc.strerror}")
 
+    def _radio_board(self) -> Tuple[Board, str]:
+        board = next((b for b in self.boards.values() if b.driver.options.get("audio")), None)
+        if board is None:
+            raise ValueError("nel config.json non c'è una radio con scheda audio")
+        return board, self.radio["audio"] or board.driver.options["audio"]
+
+    def change_volume(self, percent: int) -> None:
+        """Livello audio verso la radio."""
+        with self.lock:
+            radio.set_volume(self._radio_board()[1], percent)
+            self.radio = {**self.radio, "volume": percent}
+            self.apply_radio()
+            self.store.save_settings({"radio": self.radio})
+
+    def test_packet(self) -> List[str]:
+        """Trasmette due secondi di nota e un pacchetto con il nominativo; ritorna i ripetitori da cui lo si risente."""
+        with self.ptt_test:
+            board, card = self._radio_board()
+            method = self.radio["ptt"]
+            if self.radio["tx"]:
+                raise ValueError("con la trasmissione accesa la scheda audio è occupata: spegnila per la prova, poi riaccendila")
+            if method not in radio.SERIAL and method != "VOX":
+                raise ValueError("la prova c'è solo per il PTT su RTS o DTR e per il VOX: prima salva la radio")
+            mark = "prova " + secrets.token_hex(2)
+            wav = afsk.sound(aprs.build_frame(board.driver.callsign, DESTINATION, board.driver.path, f">LoRa-Commander {mark}".encode()))
+            limit = time.monotonic() + 6
+            while (direwolf.levels() or {}).get("live", 0) >= 20:  # frequenza occupata: si aspetta
+                if time.monotonic() > limit:
+                    raise ValueError("la frequenza è occupata: riprova fra poco")
+                time.sleep(0.5)
+            try:
+                if method == "VOX":
+                    radio.play(card, wav)
+                else:
+                    radio.key(self.radio["port"], method, lambda: radio.play(card, wav))
+            except OSError as exc:
+                raise ValueError(f"prova non riuscita: {exc.strerror}")
+            return self._repeated(board.driver.callsign, mark)
+
+    def _repeated(self, callsign: str, mark: str, seconds: float = 12.0) -> List[str]:
+        """Chi ha ripetuto il pacchetto di prova: nel percorso è segnato con un asterisco."""
+        found: List[str] = []
+        limit = time.monotonic() + seconds
+        while time.monotonic() < limit:
+            for line in (direwolf.levels() or {}).get("log", []):
+                heard = re.match(r"\[[\d.]+\] " + re.escape(callsign) + r">([^:]+):", line)
+                if heard and mark in line:
+                    for hop in heard[1].split(",")[1:]:
+                        call = hop.rstrip("*")
+                        if hop.endswith("*") and call not in found:
+                            found.append(call)
+            if found:
+                limit = min(limit, time.monotonic() + 3)  # ancora un momento per gli altri
+            if self._stop.wait(0.5):
+                break
+        return found
+
     def radio_state(self) -> dict:
         """Per la taratura nella pagina Motore: livelli audio, porte seriali e CAT."""
         cards = [{"board": b.name, "callsign": b.driver.callsign, "card": self.radio["audio"] or b.driver.options["audio"], "status": b.status} for b in self.boards.values() if b.driver.options.get("audio")]
         return {"now": time.time(), "cards": cards, "audio": direwolf.levels() if cards else None, "ports": self.cat.ports(), "cat": self.cat.state(),
-                "radio": self.radio, "inputs": [c["id"] for c in self.cards()]}
+                "volume": self._volume(), "radio": self.radio, "inputs": [c["id"] for c in self.cards()]}
 
     def start(self) -> None:
         self.cat.start()

@@ -118,6 +118,16 @@ def levels(path: Path = LEVELS) -> Optional[dict]:
         return None
 
 
+def same_radio(a: str, b: str) -> bool:
+    """Il volume si cambia mentre si ascolta: non serve riavviare."""
+    def clean(text):
+        try:
+            return {**json.loads(text or "{}"), "volume": None}
+        except (ValueError, TypeError):
+            return text
+    return clean(a) == clean(b)
+
+
 def main(path: str, program: str = "direwolf", kind: str = "internet") -> int:
     chosen_file = Path(path).with_name("radio.json")  # la scrive il programma quando si cambia radio nella pagina Motore
 
@@ -141,8 +151,13 @@ def main(path: str, program: str = "direwolf", kind: str = "internet") -> int:
         except (OSError, ValueError, KeyError, AttributeError, TypeError) as error:
             print(f"Dire Wolf non avviato: {error}", file=sys.stderr)
             return 2
-        code = _run(text, program, kind, current, lambda: chosen() != now)
-        if current["stop"] or chosen() == now:
+        if kind == "radio" and json.loads(now or "{}").get("volume") is not None:  # dopo un'accensione la scheda può averlo dimenticato
+            try:
+                radio.set_volume(json.loads(now).get("audio") or radio_board(config)["audio"], json.loads(now)["volume"])
+            except ValueError as error:
+                print(f"volume verso la radio non impostato: {error}", file=sys.stderr)
+        code = _run(text, program, kind, current, lambda: not same_radio(chosen(), now))
+        if current["stop"] or same_radio(chosen(), now):
             return 0 if code in (0, -signal.SIGTERM) else 1
         print("radio cambiata nella pagina Motore: riavvio", flush=True)
 
