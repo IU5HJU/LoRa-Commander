@@ -312,6 +312,29 @@ class Hub:
             self.store.save_point(point)
             self.store.event_step(event_id, "point_" + action, [points.describe(point)])
 
+    def change_rivers(self, action: str, event_id: int, codes: List[str]) -> None:
+        """Idrometri seguiti nell'evento: add, remove. Si mandano solo le differenze: due postazioni possono scegliere insieme."""
+        with self.lock:
+            if not self.event or self.event.id != event_id:
+                raise ValueError("questo evento non è più aperto")
+            present, unknown = self.store.event_rivers(event_id), []
+            if action == "add":
+                known = {r.code: (r.river + " · " if r.river else "") + r.name for r in self.rivers.get() if r.first is not None or r.second is not None}
+                if not known:
+                    raise ValueError("i livelli dei fiumi non sono ancora arrivati: riprova fra poco")
+                names = {c: known[c] for c in codes if c in known and c not in present}
+                unknown = [c for c in codes if c not in known and c not in present]
+                self.store.add_rivers(event_id, names)
+            elif action == "remove":
+                names = {c: present[c] for c in codes if c in present}
+                self.store.remove_rivers(event_id, names)
+            else:
+                raise ValueError("azione sconosciuta")
+            if names:
+                self.store.event_step(event_id, "river_" + action, [", ".join(sorted(names.values()))])
+            if unknown:
+                raise ValueError("stazioni senza soglie o sconosciute, non aggiunte: " + ", ".join(unknown[:5]))
+
     def change_settings(self, changes: dict) -> None:
         with self.lock:
             new = settings.checked(self.settings, changes)
@@ -391,7 +414,8 @@ class Hub:
                         known[call.upper()] = {"id": call.upper(), "ts": ts, "internet": net}
             info = {**asdict(event), "heard": {c: sorted(d.values(), key=lambda x: x["id"]) for c, d in devices.items()}, "pending": found["pending"], "contacts": contacts, "online": via_net, "levels": levels,
                     "recipients": self.recipients(event, everyone),
-                    "points": [asdict(p) for p in self.store.event_points(event.id) if p.removed is None]}
+                    "points": [asdict(p) for p in self.store.event_points(event.id) if p.removed is None],
+                    "rivers": self.store.event_rivers(event.id)}
             for n in nodes + far:
                 n["operator"] = event.follows(n["node_id"])
                 n["level"] = levels[base(n["node_id"])] if n["operator"] else ""
@@ -408,6 +432,7 @@ class Hub:
                 newer = n.get("operator") and not twin["own"] and n["located"] - (twin["located"] or 0) > NEWER
                 (twin if newer else n)["double"] = True
         shaken = quakes.merged(shaken, [*shaken_online, *(q for q in self.feed.get() if q.ts > now - quakes.SHOWN)] if internet else [])
+        watch_rivers = watch_rivers or bool(info and info["rivers"])  # quelli dell'evento valgono per tutte le postazioni
         levels_now = self.rivers.get() if internet or watch_rivers else []
         with self.lock:  # None = non si sa ancora: gli avvisi già dati restano
             river_alarms = rivers.alarms(levels_now, self.river_held) if levels_now else None

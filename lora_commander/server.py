@@ -79,7 +79,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._authorized():
             return
-        if self.path not in ("/api/send", "/api/sending", "/api/point", "/api/event", "/api/settings"):
+        if self.path not in ("/api/send", "/api/sending", "/api/point", "/api/rivers", "/api/event", "/api/settings"):
             return self._json(404, {"error": "non trovato"})
         # Solo JSON: un modulo di un altro sito non può far trasmettere la scheda.
         if self.headers.get_content_type() != "application/json":
@@ -104,6 +104,12 @@ class Handler(BaseHTTPRequestHandler):
                 if type(data["event"]) is not int or type(number) not in (int, type(None)):
                     raise TypeError
                 self.server.hub.change_point(data["action"], data["event"], number, data)
+                return self._json(200, {"ok": True})
+            if self.path == "/api/rivers":
+                codes = data["codes"]
+                if type(data["event"]) is not int or not isinstance(codes, list) or not all(isinstance(c, str) for c in codes):
+                    raise TypeError
+                self.server.hub.change_rivers(data["action"], data["event"], codes)
                 return self._json(200, {"ok": True})
             if self.path == "/api/sending":
                 self._sending(data)

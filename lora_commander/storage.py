@@ -51,6 +51,7 @@ class Store:
                              " lon REAL, PRIMARY KEY (event_id, station, ts))")
             self._db.execute("CREATE TABLE IF NOT EXISTS event_points (id INTEGER PRIMARY KEY, event_id INTEGER, kind TEXT, name TEXT,"
                              " lat REAL, lon REAL, note TEXT, created REAL, changed REAL, removed REAL)")
+            self._db.execute("CREATE TABLE IF NOT EXISTS event_rivers (event_id INTEGER, code TEXT, name TEXT, PRIMARY KEY (event_id, code))")
             self._db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS quakes (id INTEGER PRIMARY KEY, ts REAL, data TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS volcanoes (id INTEGER PRIMARY KEY, ts REAL, data TEXT)")
@@ -231,6 +232,19 @@ class Store:
         """Anche quelli tolti dalla mappa."""
         with self._lock:
             return [Point(**dict(r)) for r in self._db.execute("SELECT * FROM event_points WHERE event_id = ? ORDER BY id", (event_id,))]
+
+    def event_rivers(self, event_id: int) -> Dict[str, str]:
+        """Idrometri seguiti da tutte le postazioni: codice e nome."""
+        with self._lock:
+            return {r["code"]: r["name"] for r in self._db.execute("SELECT code, name FROM event_rivers WHERE event_id = ? ORDER BY name, code", (event_id,))}
+
+    def add_rivers(self, event_id: int, names: Dict[str, str]) -> None:
+        with self._lock, self._db:
+            self._db.executemany("INSERT OR IGNORE INTO event_rivers VALUES (?, ?, ?)", [(event_id, code, name) for code, name in names.items()])
+
+    def remove_rivers(self, event_id: int, codes: Iterable[str]) -> None:
+        with self._lock, self._db:
+            self._db.executemany("DELETE FROM event_rivers WHERE event_id = ? AND code = ?", [(event_id, code) for code in codes])
 
     def event_messages(self, senders: List[str], own: List[str], since: float, until: float) -> List[dict]:
         """Per il registro: senza limite di numero e con i diretti a noi di chiunque, anche bloccato."""

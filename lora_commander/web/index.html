@@ -325,6 +325,9 @@
     <section id="river-section"><h2>Fiumi</h2>
       <div class="label muted" id="river-note"></div>
       <div class="label" id="river-follow"></div>
+      <div id="river-carry" hidden><div class="label late" id="river-carry-text"></div>
+        <button type="button" class="label" id="river-carry-add">Aggiungile all'evento</button> <button type="button" class="label" id="river-carry-skip">Lasciale fuori</button></div>
+      <div class="label late" id="river-error" role="alert"></div>
       <div id="river-tools" hidden>
         <input id="river-search" type="search" placeholder="Cerca fiume, stazione, zona o provincia" aria-label="Cerca una stazione" autocomplete="off">
         <select id="river-show" aria-label="Quali stazioni"><option value="all">Tutte le stazioni</option><option value="mine">Solo quelle spuntate</option><option value="watch">Oltre soglia o in salita</option></select>
@@ -485,6 +488,7 @@ function show(s) {
   $("map-online").textContent = "Posizione più recente solo sulla mappa Internet: " + away.join(", ");
   showClock(s);
   filters.update(s);
+  rivers.follow(s);
   alarm.update(s);
   // Un avviso che non può suonare va detto: qui i dati vengono da Internet, che in emergenza può mancare.
   const stuck = rivers.trouble(s);
@@ -565,7 +569,7 @@ let lost = false, asked = 0;
 async function refresh() {
   const turn = ++asked;
   try {
-    const r = await fetch("api/state?" + filters.query() + (LoRaMap.internet ? "&internet=1" : "") + (rivers.active() ? "&rivers=1" : ""));
+    const r = await fetch("api/state?" + filters.query() + (LoRaMap.internet ? "&internet=1" : "") + (rivers.needed() ? "&rivers=1" : ""));
     if (!r.ok) throw new Error();
     const state = await r.json();
     if (turn !== asked) return;  // nel frattempo i filtri sono cambiati: vale la richiesta più recente

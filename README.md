@@ -278,8 +278,12 @@ La freccia dice se il livello è salito o sceso di almeno 3 cm nell'ultima ora. 
 **Seguire una stazione.** Nell'elenco **Fiumi**, con la mappa Internet, c'è una spunta accanto a ogni stazione, a ogni fiume e a ogni zona di
 allerta. Se ne possono scegliere quante si vuole, anche lontane tra loro; la ricerca trova fiume, stazione, zona o provincia. Quando una
 stazione spuntata supera una soglia la pagina avvisa con suono e riquadro, una volta per la soglia 1 e una per la 2, con **qualunque
-mappa** aperta. L'avviso finisce quando il livello scende 5 cm sotto la soglia. La scelta vale per il solo browser in cui si fa. Le
+mappa** aperta. L'avviso finisce quando il livello scende 5 cm sotto la soglia. Le
 stazioni senza soglie non si possono spuntare. Se i dati si fermano, anche per una sola stazione seguita, una scritta sulla mappa lo dice.
+
+Con un **evento aperto** le stazioni scelte sono dell'evento: tutte le postazioni seguono le stesse, da qualunque si mettano o tolgano le
+spunte. Restano dopo un riavvio, e il registro riporta quali sono state aggiunte o tolte e quando. Le scelte fatte prima in un browser non entrano
+da sole: la pagina chiede se aggiungerle. **Senza evento** la scelta vale per il solo browser in cui si fa.
 
 Sono dati **non validati** e **non sostituiscono le allerte ufficiali**. Si leggono da una pagina web: se la Regione ne cambia le
 colonne, lo strato si ferma e lo dice, senza mostrare numeri sbagliati. Posizioni degli idrometri: Regione Toscana, licenza CC BY-SA.

@@ -1,13 +1,20 @@
 """Livello dei fiumi: tabella con la forma di quella del Centro Funzionale della Toscana."""
+import io
+import json
+import threading
 import unittest
+import urllib.error
+import urllib.request
+import zipfile
 from datetime import datetime
 
 from lora_commander.hub import Hub
 from lora_commander.quakes import Feed
 from lora_commander.rivers import CET, HEADINGS, alarms, places, read_page
+from lora_commander.server import Server
 from lora_commander.storage import Store
 
-from .test_hub import wait_for
+from .test_hub import AUTH, wait_for
 
 HEAD = "html += '<th>Livelli</th>" + "".join(f"<th>{h}</th>" for h in HEADINGS) + "<th>Stato</th>';"
 NOW = datetime(2026, 12, 28, 13, 20, tzinfo=CET).timestamp()
@@ -94,6 +101,69 @@ class RiverTest(unittest.TestCase):
         wait_for(lambda: hub.rivers.failed)
         s = hub.snapshot(watch_rivers=True)
         self.assertEqual((s["river_alarms"], s["river_feed"], s["river_times"]), (None, {"time": None, "failed": True}, {}))
+
+
+class EventRiversTest(unittest.TestCase):
+    def setUp(self):
+        self.hub = Hub([{"id": "a", "driver": "simulator", "options": {}}], Store())
+        self.hub.clock.state = lambda: {"ok": True}
+        self.hub.feed = self.hub.vona = Feed(lambda: [])
+        self.hub.rivers = Feed(lambda: read(row("A", level="4"), row("B", "Era", "Capannoli"), row("C", "Mare", "Porto", first="", second="")))
+        self.hub.change_event("open", name="Piena", calls="N1OP")
+        self.event = self.hub.event.id
+
+    def ready(self):
+        self.hub.rivers.get()
+        wait_for(lambda: self.hub.rivers.time)
+
+    def test_shared_by_every_page(self):
+        with self.assertRaisesRegex(ValueError, "non sono ancora arrivati"):
+            self.hub.change_rivers("add", self.event, ["A"])
+        self.ready()
+        self.assertIsNone(self.hub.snapshot()["river_alarms"])  # nessuno le segue ancora
+        self.hub.change_rivers("add", self.event, ["A"])
+        self.hub.change_rivers("add", self.event, ["A", "B"])  # da un'altra postazione: non si perde niente
+        s = self.hub.snapshot()  # mappa Zona, la pagina non chiede i fiumi
+        self.assertEqual((s["event"]["rivers"], s["rivers"], [a["code"] for a in s["river_alarms"]]), ({"A": "Arno · Ponte", "B": "Era · Capannoli"}, [], ["A"]))
+        self.assertEqual(Hub([], self.hub.store).snapshot()["event"]["rivers"], s["event"]["rivers"])  # resta dopo un riavvio
+        self.hub.change_rivers("remove", self.event, ["B", "Z"])
+        self.assertEqual(list(self.hub.snapshot()["event"]["rivers"]), ["A"])
+        self.assertEqual([(x["action"], x["calls"]) for x in self.hub.store.event_steps(self.event) if x["action"].startswith("river")],
+                         [("river_add", "Arno · Ponte"), ("river_add", "Era · Capannoli"), ("river_remove", "Era · Capannoli")])
+        steps = zipfile.ZipFile(io.BytesIO(self.hub.report(self.event)[1])).read("xl/worksheets/sheet6.xml").decode()
+        self.assertIn("Idrometri seguiti, tolti", steps)
+        self.hub.change_event("close", self.event)
+        with self.assertRaisesRegex(ValueError, "non è più aperto"):
+            self.hub.change_rivers("add", self.event, ["B"])
+        self.hub.change_event("open", name="Altro", calls="N1OP")
+        self.assertEqual(self.hub.snapshot()["event"]["rivers"], {})
+
+    def test_refused(self):
+        self.ready()
+        with self.assertRaisesRegex(ValueError, "non aggiunte: C, Z"):
+            self.hub.change_rivers("add", self.event, ["A", "C", "Z"])
+        self.assertEqual(list(self.hub.snapshot()["event"]["rivers"]), ["A"])
+        with self.assertRaises(ValueError):
+            self.hub.change_rivers("x", self.event, ["A"])
+
+    def test_http(self):
+        self.ready()
+        server = Server(("127.0.0.1", 0), self.hub)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def post(data):
+            try:
+                return urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{server.server_port}/api/rivers", json.dumps(data).encode(),
+                                                                     {**AUTH, "Content-Type": "application/json"})).status
+            except urllib.error.HTTPError as exc:
+                exc.close()
+                return exc.code
+        good = {"action": "add", "event": self.event, "codes": ["A"]}
+        self.assertEqual([post(good), post({**good, "codes": "A"}), post({**good, "codes": [1]}), post({**good, "event": "1"}), post([]), post({**good, "event": 99}), post({**good, "codes": ["TOS01004679"] * 200})],
+                         [200, 400, 400, 400, 400, 400, 400])
+        self.assertLess(len(json.dumps({**good, "codes": ["TOS01004679"] * 200})), 4096)  # tutte insieme ci stanno
 
 
 if __name__ == "__main__":
