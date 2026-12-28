@@ -11,7 +11,7 @@ from typing import Dict, Iterable, Optional, Tuple
 from .drivers import DRIVERS, Driver
 from .model import Message, Node, Weather
 from .storage import Store
-from .events import Event
+from .events import SILENT, Event, base
 from .filters import Filter
 from .weather import alert, from_text
 
@@ -40,6 +40,7 @@ class Board:
         with self.hub.lock:
             key = (node.board_id, node.node_id)
             previous = self.hub.nodes.get(key)
+            node.located = node.last_seen if node.lat is not None else None
             if previous:  # un messaggio non porta la posizione: si tiene quella già nota
                 for f in fields(Node):
                     if getattr(node, f.name) is None:
@@ -216,6 +217,19 @@ class Hub:
                    "error": b.error, "last_contact": b.last_contact, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
         found = self.store.filtered(chosen, calls, now - 86400, event=event)
+        info = None
+        if event:
+            contacts = {call: None for call in event.members}
+            heard = [(n["node_id"], n["last_seen"]) for n in nodes] + [(w["station"], w["ts"]) for w in weather]
+            for call, ts in [*heard, *found["contacts"].items()]:
+                call = base(call)
+                if call in contacts:
+                    contacts[call] = max(ts, contacts[call] or 0)
+            silent = event.silent(contacts, {base(c) for c in calls}, now)
+            info = {**asdict(event), "pending": found["pending"], "contacts": contacts, "silent": silent,
+                    "silent_after": SILENT}
+            for n in nodes:
+                n["operator"], n["silent"] = base(n["node_id"]) in contacts, base(n["node_id"]) in silent
         return {"now": now, "boards": boards, "nodes": nodes, "weather": weather,
-                "event": {**asdict(event), "pending": found["pending"]} if event else None, "past_events": past,
+                "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

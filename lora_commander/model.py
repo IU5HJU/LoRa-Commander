@@ -18,6 +18,7 @@ class Node:
     snr: Optional[float] = None
     battery: Optional[int] = None  # percentuale
     comment: Optional[str] = None
+    located: Optional[float] = None  # quando è arrivata la posizione: può essere più vecchia di last_seen
     own: bool = False  # è la scheda collegata stessa, non una stazione ascoltata
 
 

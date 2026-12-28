@@ -58,6 +58,12 @@
   .msg.rx { cursor:pointer; }
   .ask { margin-top:8px; padding-top:8px; border-top:1px solid var(--outline-variant); display:grid; gap:8px; }
   .picks button.yes { background:var(--primary); color:var(--on-primary); border-color:transparent; }
+  #event-members { display:grid; gap:8px; }
+  .member-row { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px; }
+  .member-row button { min-height:48px; padding:4px 14px; border-radius:8px; background:var(--container-high); color:var(--on-surface); font-weight:400; }
+  .member-row .member { display:grid; justify-items:start; text-align:left; border-left:6px solid #1b7f3b; }
+  .member-row .member.silent { border-left-color:#b3261e; background:var(--error-container); color:var(--on-error-container); }
+  #map-silent { background:#b3261e; color:#fff; border-radius:8px; padding:8px 12px; font-weight:600; box-shadow:0 1px 4px #0005; }
   #event-active, #event-open { padding:16px; display:grid; gap:12px; }
   #event-active form, #event-open form { padding:0; border:0; }
   #event-form input { grid-column:1 / -1; }
@@ -143,6 +149,7 @@
       <select id="layer" class="label" aria-label="Strato meteo da Internet" hidden></select>
     </div>
     <div class="map-bottom">
+      <div id="map-silent" role="alert" hidden></div>
       <div id="map-info" hidden></div>
       <div id="map-legend" class="label" hidden></div>
       <div id="map-note" class="label"></div>
@@ -165,7 +172,7 @@
       </div>
       <div class="panel" id="event-active" hidden>
         <div><div class="title" id="event-title"></div><div class="label muted" id="event-since"></div></div>
-        <div class="picks" id="event-members" role="group" aria-label="Operatori nell'evento"></div>
+        <div id="event-members" role="group" aria-label="Operatori nell'evento"></div>
         <form id="member-form">
           <input id="member-new" placeholder="Altro operatore" aria-label="Nominativo da aggiungere" required autocomplete="off" autocapitalize="characters">
           <button>Aggiungi</button>
@@ -282,7 +289,8 @@ function show(s) {
   const now = JSON.stringify([messages, s.event && [s.event.id, s.event.name], names, s.hidden > 0, filters.view]);
   if (now !== drawnMessages) { drawnMessages = now; showMessages(messages, names, s.hidden); }  // non si ridisegna sotto le dita
 
-  const nodes = s.nodes.map(n => {
+  const inEvent = filters.view === "event" && Boolean(s.event);
+  const nodes = s.nodes.filter(n => !inEvent || n.operator || n.own).map(n => {
     const details = [...signal(n)];
     if (n.battery !== null) details.push("batteria " + n.battery + "%");
     if (n.lat !== null) details.push(n.lat.toFixed(4) + ", " + n.lon.toFixed(4));
@@ -300,7 +308,7 @@ function show(s) {
     if (n.lat !== null) row.onclick = () => LoRaMap.show(n);
     return row;
   });
-  LoRaMap.update(s);
+  LoRaMap.update(s, inEvent);
   filters.update(s);
   alarm.update(s);
   // Senza una posizione il dato non serve sulla mappa: resta in archivio e compare appena la posizione arriva.

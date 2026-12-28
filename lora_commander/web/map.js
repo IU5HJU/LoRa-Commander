@@ -8,6 +8,7 @@
   const COLORS = ["#00639b", "#b3261e", "#2e7d32", "#7b4fa8", "#a15c00", "#006a6a"];
   let pack = null, ready = false, mode = localStorage.getItem("mapMode") || "auto";
   let view = { lat: 42.5, lon: 12.5, zoom: 5 }, moved = false;
+  let restricted = false, silentAfter = 0;
   let points = [], colors = {}, ok = 0, failed = 0, queued = false;
   const cache = new Map();
 
@@ -188,15 +189,22 @@
     g.textBaseline = "alphabetic";
   }
 
+  // Operatore dell'evento: verde se si sente, rosso se non si sente più, grigio un suo apparato spento mentre un altro si sente.
+  const pointColor = p => !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.silent ? "#b3261e" : now - p.last_seen > silentAfter ? "#6b7280" : "#1b7f3b";
+  function pointName(p) {
+    const name = p.name || p.node_id;
+    if (!p.operator || p.own) return name;
+    return (p.silent ? "⚠ " : "") + name + " · " + age(now - p.last_seen) + (p.located && p.last_seen - p.located > 600 ? " · posizione di " + age(now - p.located) : "");
+  }
   function drawPoint(p, x, y) {
-    const color = colors[p.board_id] || COLORS[0];
+    const color = pointColor(p), strong = p.operator && !p.own;
     g.beginPath();
     if (p.own) g.rect(x - 7, y - 7, 14, 14); else g.arc(x, y, 7, 0, 7);
     g.fillStyle = color; g.fill(); g.lineWidth = 2; g.strokeStyle = "#fff"; g.stroke();
-    g.font = "500 12px system-ui, sans-serif"; g.textAlign = "left";
-    const name = p.name || p.node_id, width = g.measureText(name).width;
-    g.fillStyle = "rgba(255,255,255,.9)"; g.fillRect(x + 10, y - 9, width + 8, 18);
-    g.fillStyle = "#191c20"; g.fillText(name, x + 14, y + 4);
+    g.font = (strong ? "600" : "500") + " 12px system-ui, sans-serif"; g.textAlign = "left";
+    const name = pointName(p), width = g.measureText(name).width;
+    g.fillStyle = strong ? color : "rgba(255,255,255,.9)"; g.fillRect(x + 10, y - 9, width + 8, 18);
+    g.fillStyle = strong ? "#fff" : "#191c20"; g.fillText(name, x + 14, y + 4);
   }
 
   const vector = VectorMap(() => redraw());
@@ -315,12 +323,18 @@
     .finally(() => { ready = true; if (!moved) fit(); else redraw(); });
 
   window.LoRaMap = {
-    colors: COLORS, longText, alertText, origin,
-    update(state) {
+    colors: COLORS, age, longText, alertText, origin,
+    // onlyEvent: nella scheda Evento si vedono solo gli operatori e la nostra stazione.
+    update(state, onlyEvent) {
       colors = Object.fromEntries(state.boards.map((b, i) => [b.id, COLORS[i % COLORS.length]]));
       const hadNone = !points.length;
       now = state.now; weather = state.weather;
-      points = state.nodes.filter(n => n.lat !== null && n.lon !== null);
+      silentAfter = state.event ? state.event.silent_after : 0;
+      points = state.nodes.filter(n => n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own))
+        .sort((a, b) => (a.operator ? 1 : 0) - (b.operator ? 1 : 0) || (a.silent ? 1 : 0) - (b.silent ? 1 : 0));  // i più importanti sopra
+      const entered = onlyEvent !== restricted && (onlyEvent || !moved);
+      restricted = onlyEvent;
+      if (entered && points.length) { fit(); return; }  // entrando nell'evento si inquadrano gli operatori
       if (hadNone && points.length && !moved) fit(); else redraw();
     },
     show(node) { view = { lat: node.lat, lon: node.lon, zoom: Math.max(view.zoom, 13) }; moved = true; redraw(); },

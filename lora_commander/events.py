@@ -11,6 +11,7 @@ from .filters import DIRECT
 CALL = re.compile(r"(?=[A-Z0-9]*[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{3,10}")
 BEFORE = 86400  # spesso l'evento si apre a cose iniziate: si vedono anche i messaggi del giorno prima
 MAX_CALLS = 200
+SILENT = 1800  # un operatore che non si sente da più tempo va cercato
 SENDER = "substr(upper(sender) || '-', 1, instr(upper(sender) || '-', '-') - 1)"
 RECIPIENT = SENDER.replace("sender", "recipient")
 
@@ -66,6 +67,10 @@ class Event:
         if len(members) + len(blocked) > MAX_CALLS:
             raise ValueError(f"troppi nominativi (massimo {MAX_CALLS})")
         self.members, self.blocked = members, blocked
+
+    def silent(self, contacts: dict, own: Iterable[str], now: float) -> List[str]:
+        """Operatori che non si sentono da troppo tempo; chi non si è mai sentito conta dall'apertura."""
+        return [c for c in self.members if c not in own and now - (contacts.get(c) or self.opened) > SILENT]
 
     def pending(self, own: List[str]) -> Tuple[str, list]:
         """Diretti a noi da chi non è né nell'evento né bloccato: c'è da decidere."""

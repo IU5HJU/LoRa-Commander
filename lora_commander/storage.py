@@ -8,7 +8,7 @@ import time
 from dataclasses import asdict, fields
 from typing import Iterable, List, Optional
 
-from .events import Event, base as base_call
+from .events import SENDER, Event, base as base_call, places
 from .filters import TO_GROUP, Filter
 from .model import DELIVERY, Message, Node, Weather
 
@@ -89,11 +89,14 @@ class Store:
                                       (since, *args)).fetchone()[0]
             groups = self._db.execute(f"SELECT recipient FROM {recent} WHERE {TO_GROUP} GROUP BY recipient"
                                       " ORDER BY count(*) DESC LIMIT 30").fetchall()
+            contacts = dict(self._db.execute(f"SELECT {SENDER} AS call, max(ts) FROM {recent} WHERE call IN"
+                                             f" {places(event.members)} GROUP BY call", event.members)) if event else {}
             senders = self._db.execute(f"SELECT DISTINCT sender FROM {recent} WHERE {ask}", ask_args).fetchall()
         messages = [dict(r) for r in reversed(rows)]
         for m in messages:
             m["ask"] = bool(m["ask"])
         return {"messages": messages, "hidden": hidden, "pending": len({base_call(r[0]) for r in senders}),
+                "contacts": contacts,
                 "groups": [r[0] for r in groups]}
 
     def save_event(self, event: Event) -> None:
@@ -138,7 +141,7 @@ class Store:
     def stations_since(self, ts: float) -> List[Node]:
         with self._lock:
             rows = self._db.execute("SELECT * FROM stations WHERE last_seen >= ?", (ts,)).fetchall()
-        return [Node(**{**dict(r), "own": bool(r["own"])}) for r in rows]
+        return [Node(**{**dict(r), "own": bool(r["own"]), "located": r["last_seen"]}) for r in rows]
 
     def close(self) -> None:
         with self._lock:

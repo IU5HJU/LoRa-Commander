@@ -11,7 +11,7 @@ from pathlib import Path
 from lora_commander.events import read_calls
 from lora_commander.filters import Filter
 from lora_commander.hub import Hub
-from lora_commander.model import Message
+from lora_commander.model import Message, Node
 from lora_commander.server import Server
 from lora_commander.storage import Store
 
@@ -61,6 +61,28 @@ class EventTest(unittest.TestCase):
         self.assertEqual((self.hub.event.members, self.hub.event.blocked), (["N1OP", "N2OP", "N8EX", "N7EX"], []))
         self.hub.change_event("remove", number, calls="N7EX")
         self.assertEqual(self.see()[1], 1)
+
+    def test_contacts_and_silence(self):
+        now = time.time()
+        board = self.hub.boards["a"]
+        self.hub.change_event("open", name="X", calls="N1OP N2OP N3OP N4OP N0ME")
+        board.node(Node("a", "N1OP-7", last_seen=now - 4000, lat=43.7, lon=10.9))
+        board.node(Node("a", "N1OP-7", last_seen=now - 60))  # un messaggio: la posizione resta quella di prima
+        board.node(Node("a", "N1OP-9", last_seen=now - 9000, lat=43.7, lon=10.9))
+        self.rx("N2OP-1", "222", "eccomi", now - 1700)
+        board.node(Node("a", "N2OP-1", last_seen=now - 5000, lat=43.7, lon=10.9))
+        board.node(Node("a", "N3OP", last_seen=now - 1900, lat=43.7, lon=10.9))
+        board.node(Node("a", "N7EX", last_seen=now, lat=43.7, lon=10.9))
+        s = self.hub.snapshot(EVENT)
+        self.assertEqual({c: ts and round(now - ts) for c, ts in s["event"]["contacts"].items()},
+                         {"N1OP": 60, "N2OP": 1700, "N3OP": 1900, "N4OP": None, "N0ME": None})
+        self.assertEqual(s["event"]["silent"], ["N3OP"])  # N4OP: l'evento è appena aperto
+        nodes = {n["node_id"]: n for n in s["nodes"]}
+        self.assertEqual({c for c, n in nodes.items() if n["operator"]}, {"N1OP-7", "N1OP-9", "N2OP-1", "N3OP"})
+        self.assertEqual([c for c, n in nodes.items() if n["silent"]], ["N3OP"])
+        self.assertEqual(round(now - nodes["N1OP-7"]["located"]), 4000)
+        self.hub.event.opened -= 1900
+        self.assertEqual(self.hub.snapshot()["event"]["silent"], ["N3OP", "N4OP"])  # noi mai
 
     def test_errors(self):
         self.assertEqual(read_calls(" iz5iof-11,IW5EIV;iu5kzg\nIZ5IOF "), ["IZ5IOF", "IW5EIV", "IU5KZG"])

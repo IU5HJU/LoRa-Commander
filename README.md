@@ -64,6 +64,19 @@ l'evento è aperto, la scheda **Evento** mostra solo:
 - i messaggi **diretti a noi**, da chiunque arrivino. Se chi scrive non è nell'evento, sotto il messaggio si sceglie
   **Aggiungi all'evento** o **Blocca**; il numero sulla scheda dice quanti nominativi aspettano una decisione.
 
+Anche la **mappa** e l'elenco delle stazioni seguono la scheda: in **Evento** ci sono solo gli operatori e la nostra stazione;
+nelle altre schede ci sono tutti. Le etichette del meteo restano, si tolgono con il pulsante **Meteo**.
+
+| In mappa | Significato |
+|---|---|
+| Verde | operatore sentito negli ultimi 30 minuti |
+| Rosso con ⚠ | non si sente da oltre 30 minuti: c'è anche un avviso sulla mappa, in ogni scheda |
+| Grigio | un suo apparato che non si sente, mentre un altro sì |
+
+Accanto al nome c'è l'ultimo contatto (messaggio, posizione o misura) e, se è più vecchia, l'età della posizione. **Un nodo
+MeshCom di fabbrica manda la posizione ogni 30 minuti**: se l'operatore non scrive, l'avviso può scattare anche se va tutto
+bene. Conviene accorciare quell'intervallo sugli apparati in campo, per esempio `--postime 600` (10 minuti; il minimo è 300).
+
 Regole:
 
 - L'evento è sul Raspberry ed è **uguale per tutte le postazioni**: quando uno lo apre, le altre passano alla scheda
