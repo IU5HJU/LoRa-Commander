@@ -322,8 +322,8 @@ function show(s) {
   // Copia su chiavetta: se manca si dice soltanto; in evidenza solo un errore o copie ferme da più di due giorni.
   const copy = s.backup, last = copy && (copy.time ? "ultima copia dell'archivio " + LoRaMap.age(s.now - copy.time) : "ancora nessuna copia dell'archivio");
   $("backup").hidden = !copy;
-  $("backup").className = copy && (copy.result === "error" || (copy.time && s.now - copy.time > 2 * 86400)) ? "label late" : "label muted";
-  $("backup").textContent = !copy ? "" : "Chiavetta USB: " + last + (copy.result === "ok" ? "" : " · " + copy.message);
+  $("backup").className = copy && (copy.result === "error" || (copy.result === "ok" && copy.message) || (copy.time && s.now - copy.time > 2 * 86400)) ? "label late" : "label muted";
+  $("backup").textContent = !copy ? "" : "Chiavetta USB: " + last + (copy.message ? " · " + copy.message : "");
 
   const ids = s.boards.map(b => b.id).join("\n");
   if ($("board").dataset.ids !== ids) {

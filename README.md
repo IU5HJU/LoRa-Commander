@@ -308,6 +308,8 @@ sudo systemctl enable --now lora-commander-copia.timer
   adesso» la chiavetta si può togliere: fuori dalla copia non è mai in uso.
 - Va bene una chiavetta comune (FAT32, exFAT, NTFS, ext4). **Non viene formattata** e i suoi file non si toccano: le copie
   stanno nella cartella `LoRa-Commander-copie`, con le istruzioni per il ripristino. Restano gli ultimi 14 giorni.
+- Nella sottocartella `registri` c'è il **registro Excel di ogni evento**, aperto o chiuso, da leggere su qualunque PC. I registri
+  si riscrivono a ogni copia (per aggiungere appunti, salvarli con un altro nome) e non si cancellano mai da soli.
 - La prima chiavetta inserita diventa quella delle copie. Le altre si ignorano, così i dati non finiscono sulla chiavetta di
   un ospite; per usarne un'altra basta crearci la cartella `LoRa-Commander-copie`.
 - Le copie **non sono cifrate** e contengono nominativi, testi e posizioni: la chiavetta va custodita. `config.json`, che

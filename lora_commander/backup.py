@@ -1,8 +1,9 @@
-"""Copia dell'archivio su una chiavetta USB: `python3 -m lora_commander.backup lora-commander.db`, da root.
+"""Copia dell'archivio su una chiavetta USB: `python3 -m lora_commander.backup lora-commander.db config.json`, da root.
 
 Lo avviano systemd (ogni notte) e udev (appena si inserisce la chiavetta): vedi README. È separato dal programma: se la
 chiavetta manca o è guasta, LoRa-Commander non se ne accorge. L'archivio contiene tutta la storia, quindi una copia sola
 recupera anche i giorni in cui la chiavetta non c'era. Non formatta e non tocca i file altrui: scrive solo in FOLDER.
+Con le copie ci sono i registri Excel di tutti gli eventi, da leggere su qualunque PC.
 """
 from __future__ import annotations
 
@@ -19,10 +20,11 @@ import time
 from contextlib import closing
 from datetime import datetime, tzinfo
 from pathlib import Path
-from typing import List, Optional
+from typing import Iterable, List, Optional
 from zoneinfo import ZoneInfo
 
 FOLDER = "LoRa-Commander-copie"
+REPORTS = "registri"
 DAYS = 14
 STATE = Path("/var/lib/lora-commander/copia.json")  # lo legge anche la pagina
 SYSTEMS = {"vfat": "vfat", "exfat": "exfat", "ntfs": "ntfs3", "ext4": "ext4", "ext3": "ext4", "ext2": "ext4"}
@@ -35,6 +37,9 @@ Ogni file .db è completo: di solito basta il più recente. Per ripristinarlo su
   cp lora-commander-DATA-ORA.db /home/pi/LoRa-Commander/lora-commander.db
   sudo systemctl start lora-commander
 Se la cartella di destinazione ha già un lora-commander.db, metterlo prima da parte.
+
+La cartella "registri" contiene un file Excel per ogni evento, da aprire su qualunque PC. Vengono riscritti a ogni copia:
+per aggiungere appunti, salvarli con un altro nome. I registri non si cancellano mai da soli.
 """
 
 
@@ -86,15 +91,26 @@ def surplus(folder: Path) -> List[Path]:
     return [path for paths in days.values() for path in paths if path not in keep]
 
 
-def store_copy(source: Path, root: Path, moment: datetime) -> Path:
-    """Scrive la copia, la rilegge per confronto e solo dopo toglie quelle in più."""
-    folder = root / FOLDER
-    folder.mkdir(exist_ok=True)
-    for left in folder.glob("*.db.parziale"):  # chiavetta tolta a metà copia
-        left.unlink()
-    if shutil.disk_usage(folder).free < source.stat().st_size + 1_000_000:
-        raise Failure("chiavetta piena")
-    final = folder / f"lora-commander-{moment:%Y-%m-%d-%H%M%S}.db"
+def reports(fresh: Path, folder: Path, config: Path) -> None:
+    """Registri di tutti gli eventi, uguali a quelli della pagina. Si lavora su una seconda copia: la prima resta intatta."""
+    from .hub import Hub  # qui, perché anche Hub usa questo modulo
+    from .storage import Store
+    settings = json.loads(config.read_text(encoding="utf-8"))
+    work = folder.with_suffix(".db")
+    shutil.copyfile(fresh, work)
+    store = Store(str(work))
+    try:
+        # mai avviato: le schede non vengono contattate
+        hub = Hub(settings["boards"], store, positions=settings.get("positions"), zone=settings.get("timezone", "Europe/Rome"))
+        for event in hub.events:
+            name, data = hub.report(event.id)
+            (folder / f"{Path(name).stem}-n{event.id}.xlsx").write_bytes(data)  # il numero distingue eventi con lo stesso nome
+    finally:
+        store.close()
+
+
+def _write(source: Path, final: Path) -> None:
+    """Il file compare con il suo nome solo dopo essere stato scritto e riletto dalla chiavetta."""
     partial = final.with_name(final.name + ".parziale")
     with open(source, "rb") as src, open(partial, "wb") as dst:
         shutil.copyfileobj(src, dst)
@@ -104,8 +120,24 @@ def store_copy(source: Path, root: Path, moment: datetime) -> Path:
         partial.unlink()
         raise Failure("la chiavetta non restituisce i dati scritti: probabilmente è guasta")
     partial.replace(final)
-    if not (folder / "LEGGIMI.txt").exists():
-        (folder / "LEGGIMI.txt").write_text(GUIDE, encoding="utf-8")
+
+
+def store_copy(source: Path, root: Path, moment: datetime, books: Iterable[Path] = ()) -> Path:
+    """Scrive la copia, la rilegge per confronto e solo dopo toglie quelle in più."""
+    folder = root / FOLDER
+    folder.mkdir(exist_ok=True)
+    for left in folder.rglob("*.parziale"):  # chiavetta tolta a metà copia
+        left.unlink()
+    if shutil.disk_usage(folder).free < sum(p.stat().st_size for p in (source, *books)) + 1_000_000:
+        raise Failure("chiavetta piena")
+    final = folder / f"lora-commander-{moment:%Y-%m-%d-%H%M%S}.db"
+    _write(source, final)
+    for book in books:
+        (folder / REPORTS).mkdir(exist_ok=True)
+        _write(book, folder / REPORTS / book.name)
+    guide = folder / "LEGGIMI.txt"
+    if not guide.exists() or guide.read_text(encoding="utf-8", errors="replace") != GUIDE:
+        guide.write_text(GUIDE, encoding="utf-8")
     for path in surplus(folder):
         path.unlink()
     os.sync()
@@ -139,16 +171,22 @@ def sticks() -> List[dict]:
     return out
 
 
-def copy_all(database: Path, known: Optional[str], zone: tzinfo) -> tuple:
+def copy_all(database: Path, config: Path, known: Optional[str], zone: tzinfo) -> tuple:
     """Esito, spiegazione e identificativo della chiavetta usata."""
     found = sticks()
     if not found:
         return "missing", "chiavetta non inserita", known
-    errors, used = [], None
+    errors, used, warning = [], None, ""
     with tempfile.TemporaryDirectory(prefix="lora-copia-") as work:
         fresh, root = Path(work) / "archivio.db", Path(work) / "chiavetta"
         root.mkdir()
         snapshot(database, fresh)
+        books = Path(work) / "registri"
+        books.mkdir()
+        try:
+            reports(fresh, books, config)
+        except Exception as error:  # qualunque cosa succeda ai registri, l'archivio va copiato lo stesso
+            warning = f"registri Excel non aggiornati: {error}"
         for device in found:
             try:
                 _run("mount", "-t", SYSTEMS[device["fstype"]], "-o", "nosuid,nodev,noexec", device["path"], str(root))
@@ -157,7 +195,7 @@ def copy_all(database: Path, known: Optional[str], zone: tzinfo) -> tuple:
                     if known and device["uuid"] != known and not (root / FOLDER).is_dir():
                         errors.append(f"chiavetta diversa dal solito, non usata: per usarla creare la cartella {FOLDER}")
                         continue
-                    store_copy(fresh, root, datetime.now(zone))
+                    store_copy(fresh, root, datetime.now(zone), sorted(books.glob("*.xlsx")))
                     used = used or device["uuid"] or "senza-identificativo"
                 finally:
                     _run("umount", str(root))
@@ -165,17 +203,17 @@ def copy_all(database: Path, known: Optional[str], zone: tzinfo) -> tuple:
                 used = None
                 errors.append(str(error))
     if used:
-        return "ok", "", used
+        return "ok", warning, used
     return "error", "; ".join(errors), known
 
 
-def main(database: str) -> int:
+def main(database: str, config: str) -> int:
     try:
         old = json.loads(STATE.read_text())
     except (OSError, ValueError):
         old = {}
     try:
-        result, message, stick = copy_all(Path(database), old.get("stick"), ZoneInfo("Europe/Rome"))
+        result, message, stick = copy_all(Path(database), Path(config), old.get("stick"), ZoneInfo("Europe/Rome"))
     except (Failure, OSError, ValueError, sqlite3.Error, subprocess.TimeoutExpired) as error:
         result, message, stick = "error", str(error), old.get("stick")
     new = {"time": time.time() if result == "ok" else old.get("time"), "result": result, "message": message, "stick": stick}
@@ -189,4 +227,4 @@ def main(database: str) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    sys.exit(main(*sys.argv[1:3]))

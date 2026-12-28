@@ -1,13 +1,16 @@
 """Copia su chiavetta: qui la parte senza privilegi; montaggio e udev si provano a mano con un disco finto."""
+import json
 import sqlite3
 import tempfile
 import unittest
+import zipfile
 from contextlib import closing
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
 from lora_commander import backup
+from lora_commander.hub import Hub
 from lora_commander.model import Message
 from lora_commander.storage import Store
 
@@ -67,14 +70,44 @@ class BackupTest(unittest.TestCase):
             backup.store_copy(source, self.root, DAY + timedelta(days=1))
         self.assertEqual(self.names(), ["lora-commander-2026-12-28-031500.db"])
 
+    def test_reports_of_all_events(self):
+        database, config, books = self.work / "l.db", self.work / "config.json", self.work / "libri"
+        boards = [{"id": "a", "driver": "simulator", "options": {"callsign": "N0ME-11"}}]
+        config.write_text(json.dumps({"boards": boards}))
+        books.mkdir()
+        store = Store(str(database))
+        hub = Hub(boards, store)
+        for _ in range(2):  # stesso nome, stesso giorno: due file
+            hub.change_event("open", name="Piena", calls="N1OP")
+            hub.change_event("close", hub.events[0].id)
+        store.close()
+        before = database.read_bytes()
+        backup.reports(database, books, config)
+        found = sorted(books.iterdir())
+        self.assertEqual([p.name[-8:] for p in found], ["-n1.xlsx", "-n2.xlsx"])
+        self.assertEqual(database.read_bytes(), before)
+        for _ in range(2):  # la seconda volta si riscrivono
+            backup.store_copy(database, self.root, DAY, found)
+        self.assertEqual(sorted(p.name for p in (self.folder / backup.REPORTS).iterdir()), [p.name for p in found])
+        self.assertTrue(zipfile.is_zipfile(self.folder / backup.REPORTS / found[0].name))
+
+    def test_broken_reports_do_not_stop_the_copy(self):
+        Store(str(self.work / "l.db")).close()
+        stick = {"path": "/dev/finta", "fstype": "vfat", "uuid": "U"}
+        with mock.patch.object(backup, "sticks", return_value=[stick]), mock.patch.object(backup, "_run"), \
+                mock.patch.object(backup, "store_copy") as written:
+            result = backup.copy_all(self.work / "l.db", self.work / "manca.json", None, timezone.utc)
+        self.assertEqual((result[0], result[2], written.call_count), ("ok", "U", 1))
+        self.assertIn("registri Excel non aggiornati", result[1])
+
     def test_state_without_stick(self):
         with mock.patch.object(backup, "STATE", self.work / "stato" / "copia.json"):
             self.assertIsNone(backup.state())
             with mock.patch.object(backup, "sticks", return_value=[]):
-                self.assertEqual(backup.main("manca.db"), 0)
+                self.assertEqual(backup.main("manca.db", "manca.json"), 0)
             self.assertEqual(backup.state(), {"time": None, "result": "missing", "message": "chiavetta non inserita"})
             with mock.patch.object(backup, "sticks", side_effect=backup.Failure("rotto")):
-                self.assertEqual(backup.main("manca.db"), 0)
+                self.assertEqual(backup.main("manca.db", "manca.json"), 0)
             self.assertEqual(backup.state()["result"], "error")
 
 

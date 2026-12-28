@@ -7,7 +7,7 @@ Description=Copia dell'archivio di LoRa-Commander su chiavetta USB
 Type=oneshot
 WorkingDirectory=/home/pi/LoRa-Commander
 StateDirectory=lora-commander
-ExecStart=/usr/bin/python3 -B -m lora_commander.backup lora-commander.db
+ExecStart=/usr/bin/python3 -B -m lora_commander.backup lora-commander.db config.json
 # La chiavetta è collegata solo durante la copia e solo per questo servizio: poi si può togliere.
 PrivateMounts=yes
 NoNewPrivileges=yes
