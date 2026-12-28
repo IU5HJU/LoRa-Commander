@@ -74,7 +74,7 @@
   #event-form input { grid-column:1 / -1; }
   #event-close { background:transparent; color:var(--error); border:1px solid var(--outline); justify-self:start; }
   #event-error:not(:empty) { background:var(--error-container); color:var(--on-error-container); border-radius:12px; padding:12px 16px; margin-bottom:12px; }
-  #quake-note { margin-bottom:12px; }
+  #quake-note, #volcano-note { margin-bottom:12px; }
   #hidden-note { margin-bottom:12px; }
   #group-note { margin-bottom:8px; }
   #filters form { padding:8px 0 0; border:0; }
@@ -154,6 +154,7 @@
     <div class="overlay weather">
       <button type="button" class="label" id="weather">Meteo</button>
       <button type="button" class="label" id="quakes">Terremoti</button>
+      <button type="button" class="label" id="volcanoes">Vulcani</button>
       <select id="layer" class="label" aria-label="Strato meteo da Internet" hidden></select>
     </div>
     <div class="map-bottom">
@@ -226,6 +227,10 @@
     <section><h2>Terremoti</h2>
       <div class="label muted" id="quake-note"></div>
       <div class="panel rows" id="quake-list"></div>
+    </section>
+    <section><h2>Vulcani</h2>
+      <div class="label muted" id="volcano-note"></div>
+      <div class="panel rows" id="volcano-list"></div>
     </section>
     <section><h2>Stazioni ascoltate</h2><div class="panel rows" id="nodes"></div></section>
   </div>
@@ -360,16 +365,20 @@ function show(s) {
   if (!readings.length) readings.push(el("div", "empty", "Ancora nessun dato meteo con una posizione."));
   if (waiting.length) readings.push(el("div", "label muted", el("div", "body", "In attesa di posizione: " + waiting.join(", "))));
   $("weather-list").replaceChildren(...readings);
-  const shaken = LoRaMap.quakesHere(), feed = LoRaMap.internet ? s.quake_feed : null;
-  $("quake-note").textContent = "Ultimi 3 giorni, " + (LoRaMap.internet ? "via radio e dall'INGV (Italia e dintorni, da M 2)" + (!feed ? "" : feed.failed ?
-    ": INGV non raggiungibile" + (feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : "") : feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : ": scarico…")
-    : "solo quelli ricevuti via radio. Sulla mappa Internet ci sono anche quelli dell'INGV") + ".";
-  $("quake-list").replaceChildren(...(shaken.length ? shaken.slice(0, 20).map(q => {
-    const [title, ...rest] = LoRaMap.quakeLines(q);
+  // Terremoti e vulcani: stato dello scaricamento dall'INGV e righe da toccare per vederli in mappa.
+  const feedNote = feed => !LoRaMap.internet || !feed ? "" : feed.failed ? ": INGV non raggiungibile" + (feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : "")
+    : feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : ": scarico…";
+  const natural = (items, lines, show, none) => items.length ? items.slice(0, 20).map(q => {
+    const [title, ...rest] = lines(q);
     const row = el("div", q.lat === null ? "" : "located", el("div", "body", el("div", "title", title), ...rest.map(t => el("div", "label muted", t))));
-    if (q.lat !== null) row.onclick = () => LoRaMap.showQuake(q);
+    if (q.lat !== null) row.onclick = () => show(q);
     return row;
-  }) : [el("div", "empty", "Nessun terremoto.")]));
+  }) : [el("div", "empty", none)];
+  const onlyRadio = "solo quelli ricevuti via radio. Sulla mappa Internet ci sono anche quelli dell'INGV";
+  $("quake-note").textContent = "Ultimi 3 giorni, " + (LoRaMap.internet ? "via radio e dall'INGV (Italia e dintorni, da M 2)" + feedNote(s.quake_feed) : onlyRadio) + ".";
+  $("quake-list").replaceChildren(...natural(LoRaMap.quakesHere(), LoRaMap.quakeLines, LoRaMap.showQuake, "Nessun terremoto."));
+  $("volcano-note").textContent = "Ultimo avviso per ogni vulcano, " + (LoRaMap.internet ? "via radio e dall'INGV" + feedNote(s.volcano_feed) : onlyRadio) + ".";
+  $("volcano-list").replaceChildren(...natural(LoRaMap.volcanoesHere(), LoRaMap.volcanoLines, LoRaMap.showVolcano, "Nessun avviso."));
   $("nodes").replaceChildren(...(nodes.length ? nodes : [el("div", "empty", "Ancora nessuna stazione.")]));
 }
 

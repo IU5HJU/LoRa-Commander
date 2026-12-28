@@ -188,7 +188,21 @@ ora, arancione nel primo giorno, poi ocra. Toccandolo si vedono luogo, orario, p
 
 I comuni vengono da [GeoNames](https://www.geonames.org) (CC BY 4.0); `tools/comuni.py` rifà l'elenco.
 
-**Altre reti.** Meteo e terremoti si riconoscono nel nucleo, quindi valgono per ogni driver, presente e futuro. Il nome della
+## I vulcani
+
+Il pulsante **Vulcani** mostra un triangolo per vulcano, del colore dell'ultimo avviso: verde, giallo, arancione o rosso.
+
+- **Il colore di un VONA è il codice per l'aviazione** (rischio di cenere in volo), **non l'allerta per la popolazione**
+  della Protezione Civile. I due livelli possono essere diversi e restano separati, ognuno con la sua scritta.
+- **Via radio, su ogni mappa:** messaggi come `VULCANI: STROMBOLI [ARANCIONE] 21/12/2026 20:22 ora ITA - … - INGV VONA`.
+  Restano 30 giorni, o fino a un avviso più recente. Se l'avviso successivo non è stato ricevuto, il colore può essere superato:
+  guardare sempre la data.
+- **Da Internet, solo sulla mappa Internet:** l'elenco dei
+  [comunicati VONA dell'INGV](https://www.ct.ingv.it/index.php/monitoraggio-e-sorveglianza/prodotti-del-monitoraggio/comunicati-vona),
+  riletto ogni dieci minuti. È una pagina web, non un servizio per programmi: se cambia, la pagina scrive «INGV non raggiungibile».
+- Provenienze, esercitazioni e luoghi sconosciuti funzionano come per i terremoti.
+
+**Altre reti.** Meteo, terremoti e vulcani si riconoscono nel nucleo, quindi valgono per ogni driver, presente e futuro. Il nome della
 rete viene dal driver (`network`) e si può cambiare per una scheda in `config.json`, per esempio `"network": "LoRa APRS"`.
 
 ## Collegare una scheda MeshCom in Wi-Fi

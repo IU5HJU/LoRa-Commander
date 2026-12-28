@@ -16,7 +16,7 @@ from .clock import Clock
 from .events import SILENT, Event, base, read_calls
 from .report import event_report
 from .filters import Filter
-from . import quakes
+from . import quakes, volcanoes
 from .places import locator
 from .weather import alert, from_text
 
@@ -73,16 +73,24 @@ class Board:
             quake = quakes.from_text(self.driver.network, message.sender, message.text, message.ts, self.hub.zone)
             if quake:
                 self.quake(quake)
+            for notice in volcanoes.from_text(self.driver.network, message.sender, message.text, message.ts, self.hub.zone):
+                self.volcano(notice)
 
     def quake(self, quake: quakes.Quake) -> None:
+        self._natural(quakes, self.hub.quakes, quake, self.hub.store.save_quake)
+
+    def volcano(self, notice: volcanoes.Notice) -> None:
+        self._natural(volcanoes, self.hub.volcanoes, notice, self.hub.store.save_volcano)
+
+    def _natural(self, kind, items: list, item, save) -> None:
         with self.hub.lock:
-            for i, known in enumerate(self.hub.quakes):
-                if quakes.same(known, quake):  # già segnalato: si aggiunge solo la provenienza
-                    quake = self.hub.quakes[i] = quakes.joined(known, quake)
+            for i, known in enumerate(items):
+                if kind.same(known, item):  # già segnalato: si aggiunge solo la provenienza
+                    item = items[i] = kind.joined(known, item)
                     break
             else:
-                self.hub.quakes.append(quake)
-            self.hub.store.save_quake(quake)
+                items.append(item)
+            save(item)
 
     def network_time(self, ts: float) -> None:
         self.hub.clock.network_time(ts)
@@ -95,7 +103,7 @@ class Board:
         if reading.ts - self.hub.cleaned > 86400:
             self.hub.cleaned = reading.ts
             self.hub.store.forget_weather(reading.ts - WEATHER_KEEP)
-            self.hub.store.forget_quakes(reading.ts - quakes.KEEP)
+            self.hub.store.forget_natural(reading.ts - quakes.KEEP)
 
     def delivery(self, radio_id: str, status: str, by: Optional[str] = None, new_id: Optional[str] = None) -> None:
         with self.sending:
@@ -143,6 +151,8 @@ class Hub:
         self.clock = Clock()
         self.quakes = store.quakes_since(time.time() - quakes.SHOWN)
         self.feed = quakes.Feed()
+        self.volcanoes = store.volcanoes_since(time.time() - volcanoes.KEEP)
+        self.vona = quakes.Feed(volcanoes.download, volcanoes.EVERY)
         self.zone = ZoneInfo(zone)  # per gli orari del registro: quella del Raspberry può essere un'altra
         self._delays = (first_delay, max_delay)
         self._stop = threading.Event()
@@ -259,6 +269,8 @@ class Hub:
                              key=lambda w: -w["ts"])
             self.quakes = [q for q in self.quakes if q.ts > now - quakes.SHOWN]
             shaken = list(self.quakes)
+            self.volcanoes = [n for n in self.volcanoes if n.ts > now - volcanoes.KEEP]
+            notices = list(self.volcanoes)
         for n in nodes:
             if n["lat"] is None and n["node_id"].upper() in self.positions:
                 n["lat"], n["lon"] = self.positions[n["node_id"].upper()]
@@ -288,7 +300,9 @@ class Hub:
                 n["operator"], n["silent"] = base(n["node_id"]) in contacts, base(n["node_id"]) in silent
         shaken = quakes.merged(shaken, [q for q in self.feed.get() if q.ts > now - quakes.SHOWN] if internet else [])
         return {"quakes": [{**asdict(q), "radio": q.radio} for q in shaken],
-                "quake_feed": {"time": self.feed.time, "failed": self.feed.failed} if internet else None,
+                "quake_feed": self.feed.state() if internet else None,
+                "volcanoes": [{**asdict(n), "radio": n.radio} for n in volcanoes.current(notices, self.vona.get() if internet else [])],
+                "volcano_feed": self.vona.state() if internet else None,
                 "now": now, "clock": self.clock.state(), "boards": boards, "nodes": nodes, "weather": weather,
                 "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

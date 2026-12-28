@@ -29,7 +29,7 @@
   if (!LAYERS[layer] && layer !== "") layer = "sri";
 
   const num = (v, d = 0) => v.toLocaleString("it-IT", { maximumFractionDigits: d });
-  const age = s => s < 60 ? "adesso" : s < 3600 ? Math.floor(s / 60) + " min fa" : Math.floor(s / 3600) + " h fa";
+  const age = s => s < 60 ? "adesso" : s < 3600 ? Math.floor(s / 60) + " min fa" : s < 172800 ? Math.floor(s / 3600) + " h fa" : Math.floor(s / 86400) + " giorni fa";
   const has = v => v !== null && v !== undefined;
   function shortText(w) {
     const parts = [], over = w.alert.fields;
@@ -54,16 +54,18 @@
   const quakeButton = document.getElementById("quakes");
   let quakes = [], quakesOn = localStorage.getItem("mapQuakes") !== "no", chosenQuake = null;
   const quakeKey = q => q.radio && q.id !== null ? "r" + q.id : q.ts + "/" + q.mag + "/" + q.lat;
-  const quakesHere = () => quakes.filter(q => q.radio || canvas.dataset.background === "osm");
+  // Conta il pulsante scelto, non lo sfondo: fuori dalla zona caricata anche "Zona" usa uno sfondo da Internet, ma i dati restano quelli via radio.
+  const quakesHere = () => quakes.filter(q => q.radio || mode === "osm");
   const quakeColor = q => q.drill ? "#6b7280" : now - q.ts < 3600 ? "#c4001a" : now - q.ts < 86400 ? "#d95f00" : "#8a6d00";
   const quakeName = q => (q.drill ? "ESERCITAZIONE · " : "") + "M " + num(q.mag, 1);
+  const sources = q => ["Da: " + q.origins.map(o => o.network + (o.station ? " " + o.station + ", ricevuto " + age(now - o.ts) : "")).join("; "),
+    ...(q.text ? ["«" + q.text + "»"] : [])];
   function quakeLines(q) {
     const when = new Date(q.ts * 1000).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
     return [quakeName(q) + (q.place ? " · " + q.place : ""),
       (q.time_known ? when + " · " + age(now - q.ts) : "orario non indicato, ricevuto " + age(now - q.ts)) + (has(q.depth) ? " · profondità " + num(q.depth) + " km" : ""),
       ...(q.lat === null ? ["posizione sconosciuta"] : q.approx ? ["posizione ricavata dal nome del luogo"] : []),
-      "Da: " + q.origins.map(o => o.network + (o.station ? " " + o.station + ", ricevuto " + age(now - o.ts) : "")).join("; "),
-      ...(q.text ? ["«" + q.text + "»"] : [])];
+      ...sources(q)];
   }
   function drawQuake(q, x, y) {
     const r = 6 + 4 * q.mag, color = quakeColor(q);
@@ -76,6 +78,31 @@
     g.font = "700 12px system-ui, sans-serif"; g.textAlign = "center";
     const text = quakeName(q);
     g.lineWidth = 4; g.strokeStyle = "#fff"; g.lineJoin = "round"; g.strokeText(text, x, y - r - 5); g.fillStyle = color; g.fillText(text, x, y - r - 5);
+  }
+
+  // Vulcani: un triangolo del colore dell'avviso. Il codice VONA è per l'aviazione, non è l'allerta per la popolazione.
+  const VOLCANO = { green: ["verde", "#1a7f37"], yellow: ["giallo", "#f2c200"], orange: ["arancione", "#e87500"], red: ["rosso", "#c4001a"] };
+  const KINDS = { aviation: "codice aviazione", civil: "allerta Protezione Civile", "": "allerta, tipo non indicato" };
+  const volcanoButton = document.getElementById("volcanoes");
+  let volcanoes = [], volcanoesOn = localStorage.getItem("mapVolcanoes") !== "no", chosenVolcano = null;
+  const volcanoKey = v => [v.volcano, v.kind, v.drill].join("/");
+  const volcanoesHere = () => volcanoes.filter(v => v.radio || mode === "osm");
+  const volcanoName = v => (v.drill ? "ESERCITAZIONE · " : "") + v.volcano + " · " + VOLCANO[v.color][0];
+  function volcanoLines(v) {
+    const when = new Date(v.ts * 1000).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    return [volcanoName(v), KINDS[v.kind] + (v.kind === "aviation" ? " (VONA): non è l'allerta per la popolazione" : ""),
+      v.time_known ? "avviso del " + when + " · " + age(now - v.ts) : "orario non indicato, ricevuto " + age(now - v.ts),
+      ...(v.lat === null ? ["posizione sconosciuta"] : []), ...sources(v)];
+  }
+  function drawVolcano(v, x, y, label) {
+    const color = v.drill ? "#6b7280" : VOLCANO[v.color][1];
+    v.at = [x, y, 18];
+    g.beginPath(); g.moveTo(x, y - 14); g.lineTo(x + 15, y + 11); g.lineTo(x - 15, y + 11); g.closePath();
+    g.lineJoin = "round"; g.lineWidth = 5; g.strokeStyle = "#fff"; g.stroke();
+    g.fillStyle = color; g.fill(); g.lineWidth = 2; g.strokeStyle = "#191c20"; g.stroke();
+    if (view.zoom < 6 && v.color === "green") return;
+    g.font = "700 12px system-ui, sans-serif"; g.textAlign = "center";
+    g.lineWidth = 4; g.strokeStyle = "#fff"; g.strokeText(volcanoName(v), x, y + label); g.fillStyle = "#191c20"; g.fillText(volcanoName(v), x, y + label);
   }
 
   async function checkLayer() {
@@ -130,9 +157,10 @@
   function drawInfo() {
     const list = weatherOn && selected ? weather.filter(w => w.station === selected) : [];
     const shaken = quakesOn && chosenQuake ? quakesHere().find(q => quakeKey(q) === chosenQuake) : null;
-    infoBox.hidden = !list.length && !shaken;
-    if (shaken) {
-      infoBox.replaceChildren(...["Terremoto", ...quakeLines(shaken)].map((text, i) => { const e = document.createElement("div"); e.className = i ? "" : "title"; e.textContent = text; return e; }));
+    const volcano = volcanoesOn && chosenVolcano ? volcanoesHere().find(v => volcanoKey(v) === chosenVolcano) : null;
+    infoBox.hidden = !list.length && !shaken && !volcano;
+    if (shaken || volcano) {
+      infoBox.replaceChildren(...(volcano ? ["Vulcano", ...volcanoLines(volcano)] : ["Terremoto", ...quakeLines(shaken)]).map((text, i) => { const e = document.createElement("div"); e.className = i ? "" : "title"; e.textContent = text; return e; }));
       return;
     }
     infoBox.replaceChildren(...list.flatMap((w, i) => [[i ? "" : w.station, "title"], [w.place, ""], [alertText(w), "alert" + w.alert.level], [longText(w), ""], [origin(w), now - w.ts > STALE ? "late" : "muted"]]
@@ -252,14 +280,22 @@
     if (bg.kind === "grid") drawGrid(w, h, left, top);
     else if (bg.kind === "zone" && pack.vector) vector.draw(g, pack, view.zoom, w, h, left, top, dpr);
     else drawTiles(bg.kind, w, h, left, top);
-    if (bg.kind === "osm" && weatherOn && layer) {
+    if (mode === "osm" && weatherOn && layer) {
       if (Date.now() - layerChecked > LAYER_CHECK) checkLayer();
       if (layerTime) { g.globalAlpha = .6; drawTiles("layer", w, h, left, top); g.globalAlpha = 1; }
     }
-    drawLegend(bg.kind === "osm");
+    drawLegend(mode === "osm");
     canvas.dataset.background = bg.kind;
     for (const q of quakes) q.at = null;
     if (quakesOn) for (const q of quakesHere().filter(q => q.lat !== null).sort((a, b) => b.mag - a.mag)) drawQuake(q, worldX(q.lon, view.zoom) - left, worldY(q.lat, view.zoom) - top);
+    for (const v of volcanoes) v.at = null;
+    if (volcanoesOn) {
+      const beside = {};  // più avvisi sullo stesso vulcano: uno accanto all'altro
+      for (const v of volcanoesHere().filter(v => v.lat !== null)) {
+        const n = beside[v.volcano] = (beside[v.volcano] ?? -1) + 1;
+        drawVolcano(v, worldX(v.lon, view.zoom) - left + 36 * n, worldY(v.lat, view.zoom) - top, [26, -20, 42][n] ?? 58);
+      }
+    }
     for (const p of points) drawPoint(p, worldX(p.lon, view.zoom) - left, worldY(p.lat, view.zoom) - top);
     // Una sola etichetta per stazione: la misura fresca più grave, altrimenti la più recente. Le più gravi si disegnano sopra.
     const urgency = w => now - w.ts > STALE ? -1 : w.alert.level, labels = new Map();
@@ -273,7 +309,7 @@
       drawWeather(item, worldX(item.lon, view.zoom) - left, worldY(item.lat, view.zoom) - top);
     drawInfo();
     noteBox.textContent = bg.note;
-    credit.textContent = bg.kind === "zone" ? pack.attribution : bg.kind === "osm" ? "© OpenStreetMap contributors" + (legendBox.hidden ? "" : " · meteo: Radar-DPC, Protezione Civile (CC BY-SA)") + (quakesOn ? " · terremoti: INGV (CC BY 4.0)" : "") : "";
+    credit.textContent = bg.kind === "zone" ? pack.attribution : bg.kind === "osm" ? "© OpenStreetMap contributors" + (legendBox.hidden ? "" : " · meteo: Radar-DPC, Protezione Civile (CC BY-SA)") + (mode === "osm" && (quakesOn || volcanoesOn) ? " · " + [quakesOn && "terremoti", volcanoesOn && "vulcani"].filter(Boolean).join(" e ") + ": INGV (CC BY 4.0)" : "") : "";
   }
 
   function fit() {
@@ -309,7 +345,10 @@
     if (!pressed || Math.hypot(p.x - pressed.x, p.y - pressed.y) > 6) return;
     const hit = weather.slice().sort((a, b) => a.alert.level - b.alert.level).filter(w => w.box && p.x >= w.box[0] && p.x <= w.box[2] && p.y >= w.box[1] && p.y <= w.box[3]).pop();
     selected = hit ? hit.station : null;
-    const shaken = hit || !quakesOn ? null : quakes.filter(q => q.at && Math.hypot(p.x - q.at[0], p.y - q.at[1]) <= q.at[2]).sort((a, b) => a.mag - b.mag)[0];
+    const near = v => v.at && Math.hypot(p.x - v.at[0], p.y - v.at[1]) <= v.at[2];
+    const volcano = hit || !volcanoesOn ? null : volcanoes.filter(near).pop();
+    chosenVolcano = volcano ? volcanoKey(volcano) : null;
+    const shaken = hit || volcano || !quakesOn ? null : quakes.filter(near).sort((a, b) => a.mag - b.mag)[0];
     chosenQuake = shaken ? quakeKey(shaken) : null; redraw();
   });
   canvas.addEventListener("pointermove", e => {
@@ -351,6 +390,11 @@
     quakesOn = !quakesOn; localStorage.setItem("mapQuakes", quakesOn ? "si" : "no");
     quakeButton.setAttribute("aria-pressed", String(quakesOn)); redraw();
   };
+  volcanoButton.setAttribute("aria-pressed", String(volcanoesOn));
+  volcanoButton.onclick = () => {
+    volcanoesOn = !volcanoesOn; localStorage.setItem("mapVolcanoes", volcanoesOn ? "si" : "no");
+    volcanoButton.setAttribute("aria-pressed", String(volcanoesOn)); redraw();
+  };
   layerSelect.replaceChildren(...Object.entries(LAYERS).map(([id, l]) => new Option(l.name, id)), new Option("Solo dati radio", ""));
   layerSelect.value = layer;
   layerSelect.onchange = () => {
@@ -366,14 +410,16 @@
 
   window.LoRaMap = {
     colors: COLORS, quakeLines, quakesHere,
-    get internet() { return canvas.dataset.background === "osm"; },
-    showQuake(q) { chosenQuake = quakeKey(q); selected = null; quakesOn = true; quakeButton.setAttribute("aria-pressed", "true"); view = { lat: q.lat, lon: q.lon, zoom: Math.max(Math.min(view.zoom, 11), 9) }; moved = true; redraw(); },
+    get internet() { return mode === "osm"; },
+    showQuake(q) { chosenQuake = quakeKey(q); chosenVolcano = selected = null; quakesOn = true; quakeButton.setAttribute("aria-pressed", "true"); view = { lat: q.lat, lon: q.lon, zoom: Math.max(Math.min(view.zoom, 11), 9) }; moved = true; redraw(); },
+    volcanoLines, volcanoesHere,
+    showVolcano(v) { chosenVolcano = volcanoKey(v); chosenQuake = selected = null; volcanoesOn = true; volcanoButton.setAttribute("aria-pressed", "true"); view = { lat: v.lat, lon: v.lon, zoom: 9 }; moved = true; redraw(); },
     age, longText, alertText, origin,
     // onlyEvent: nella scheda Evento si vedono solo gli operatori e la nostra stazione.
     update(state, onlyEvent) {
       colors = Object.fromEntries(state.boards.map((b, i) => [b.id, COLORS[i % COLORS.length]]));
       const hadNone = !points.length;
-      now = state.now; weather = state.weather; quakes = state.quakes;
+      now = state.now; weather = state.weather; quakes = state.quakes; volcanoes = state.volcanoes;
       silentAfter = state.event ? state.event.silent_after : 0;
       points = state.nodes.filter(n => n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own))
         .sort((a, b) => (a.operator ? 1 : 0) - (b.operator ? 1 : 0) || (a.silent ? 1 : 0) - (b.silent ? 1 : 0));  // i più importanti sopra

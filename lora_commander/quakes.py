@@ -62,7 +62,7 @@ def _number(text: str) -> float:
     return float(text.replace(",", "."))
 
 
-def _when(text: str, received: float, zone: tzinfo) -> tuple:
+def when(text: str, received: float, zone: tzinfo) -> tuple:
     """Orario scritto nel testo e se c'era. Senza indicazione vale l'ora italiana."""
     for pattern, order in ((YEAR_FIRST, (0, 1, 2)), (DAY_FIRST, (2, 1, 0)), (TIME_ONLY, None)):
         match = pattern.search(text)
@@ -86,7 +86,7 @@ def _when(text: str, received: float, zone: tzinfo) -> tuple:
     return received, False
 
 
-def _coordinates(text: str) -> Optional[tuple]:
+def coordinates(text: str) -> Optional[tuple]:
     for pattern in (NAMED, PAIR):
         match = pattern.search(text)
         if match:
@@ -102,18 +102,18 @@ def from_text(network: str, station: str, text: str, received: float, zone: tzin
     """Terremoto descritto da un messaggio. Serve una parola chiave, la magnitudo e almeno dove, quando o a che profondità."""
     if not WORDS.search(text):
         return None
-    coordinates, depth = _coordinates(text), DEPTH.search(text)
+    position, depth = coordinates(text), DEPTH.search(text)
     magnitude = MAGNITUDE.search(text)
     if not magnitude or not 0 < _number(magnitude[1]) <= 10:
         return None
     quake = Quake(received, _number(magnitude[1]), text=text[:300], drill=bool(DRILL.search(text)),
                   origins=[{"network": network, "station": station, "ts": received}])
-    quake.ts, quake.time_known = _when(text, received, zone)
+    quake.ts, quake.time_known = when(text, received, zone)
     quake.depth = _number(depth[1] or depth[2]) if depth else None
     place = find_town(text)
     quake.place = place.text if place else ""
-    if coordinates:
-        quake.lat, quake.lon = coordinates
+    if position:
+        quake.lat, quake.lon = position
     elif place:  # un locatore no: potrebbe essere quello di chi scrive
         quake.lat, quake.lon, quake.approx = round(place.lat, 4), round(place.lon, 4), True
     if quake.lat is None and quake.depth is None and not quake.time_known:
@@ -193,29 +193,32 @@ def download() -> List[Quake]:
 
 
 class Feed:
-    """Ultimi dati INGV. Si scaricano solo se qualcuno guarda la mappa Internet, al massimo ogni due minuti."""
-    EVERY = 120.0
+    """Ultimi dati INGV. Si scaricano solo se qualcuno guarda la mappa Internet, al massimo ogni `every` secondi."""
 
-    def __init__(self, read=download):
+    def __init__(self, read=download, every: float = 120.0):
+        self.every = every
         self._read, self._lock, self._next, self._busy = read, threading.Lock(), 0.0, False
-        self.quakes: List[Quake] = []
+        self.items: list = []
         self.time: Optional[float] = None
         self.failed = False
 
-    def get(self) -> List[Quake]:
+    def get(self) -> list:
         """Risponde subito con quello che ha; l'aggiornamento avviene a parte."""
         with self._lock:
             if not self._busy and time.monotonic() >= self._next:
                 self._busy = True
                 threading.Thread(target=self._update, name="ingv", daemon=True).start()
-            return self.quakes
+            return self.items
+
+    def state(self) -> dict:
+        return {"time": self.time, "failed": self.failed}
 
     def _update(self) -> None:
         try:
-            quakes, failed = self._read(), False
+            items, failed = self._read(), False
         except (OSError, ValueError):
-            quakes, failed = None, True
+            items, failed = None, True
         with self._lock:
-            if quakes is not None:
-                self.quakes, self.time = quakes, time.time()
-            self.failed, self._busy, self._next = failed, False, time.monotonic() + self.EVERY
+            if items is not None:
+                self.items, self.time = items, time.time()
+            self.failed, self._busy, self._next = failed, False, time.monotonic() + self.every

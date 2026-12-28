@@ -81,6 +81,7 @@ class HubQuakeTest(unittest.TestCase):
             hub = Hub(BOARDS, store)
             hub.feed = Feed(lambda: read_ingv(f"1|{when:%Y-%m-%dT%H:%M:%S}|42.7643|13.4498|17.7|S||||ML|3.2|--|3 km E Acquasanta Terme (AP)|earthquake\n"
                                               f"2|{when:%Y-%m-%dT%H:%M:%S}|38.5|14.18|9|S||||ML|2.7|--|Tirreno Meridionale [Mare]|earthquake"))
+            hub.vona = Feed(lambda: [])  # nelle prove niente Internet
             found = hub.snapshot()
             self.assertIsNone(found["quake_feed"])
             real, drill = sorted(found["quakes"], key=lambda q: q["drill"])
