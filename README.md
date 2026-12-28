@@ -70,9 +70,12 @@ nelle altre schede ci sono tutti. Le etichette del meteo restano, si tolgono con
 | In mappa | Significato |
 |---|---|
 | Verde | operatore sentito di recente |
-| Giallo con ⚠ | **preallarme**: non si sente da oltre 30 minuti |
-| Rosso con ⚠ | **allarme**: non si sente da oltre un'ora |
+| Giallo con ⚠ | **preallarme**: non si sente da oltre 45 minuti |
+| Rosso con ⚠ | **allarme**: non si sente da oltre 75 minuti |
 | Grigio | un suo apparato che non si sente, mentre un altro sì |
+
+MeshCom di fabbrica manda la posizione ogni 30 minuti: a 45 ne è mancata una, a 75 due di fila. Se gli apparati in campo trasmettono più
+spesso si possono abbassare, ma mai sotto il loro intervallo: anche chi sta bene diventerebbe giallo.
 
 Preallarme e allarme hanno anche un avviso sulla mappa, in ogni scheda. I minuti si scrivono in **⚙ Impostazioni**, in alto a destra:
 valgono per tutte le postazioni e restano dopo un riavvio; se un evento è aperto, il cambio finisce nel registro. Chi non si è
@@ -90,8 +93,8 @@ posizioni nel registro seguono **solo quell'apparato** (anche più d'uno: `N0CAL
 tutti, ma quelli scritti da un altro apparato non contano come contatto. L'avviso vale così anche per un proprio apparato in campo.
 
 Accanto al nome c'è l'ultimo contatto (messaggio, posizione o misura) e, se è più vecchia, l'età della posizione. **Un nodo
-MeshCom di fabbrica manda la posizione ogni 30 minuti**: se l'operatore non scrive, l'avviso può scattare anche se va tutto
-bene. Conviene accorciare quell'intervallo sugli apparati in campo, per esempio `--postime 600` (10 minuti; il minimo è 300).
+MeshCom di fabbrica manda la posizione ogni 30 minuti**: per questo il preallarme parte da 45.
+Per accorgersi prima di un silenzio conviene accorciare quell'intervallo sugli apparati in campo, per esempio `--postime 600` (10 minuti; il minimo è 300).
 
 **Scrivere a tutti gli operatori.** MeshCom non ha un invio riservato a un elenco di nominativi: un gruppo lo legge chiunque l'abbia
 impostato, e nessuno conferma. Il programma manda invece un **messaggio diretto a ognuno**, e ogni destinatario conferma.

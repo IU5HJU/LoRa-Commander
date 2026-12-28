@@ -1,7 +1,7 @@
 """Impostazioni che si cambiano dalla pagina (menu Impostazioni): stanno nell'archivio e valgono per tutte le postazioni."""
 from __future__ import annotations
 
-DEFAULTS = {"silence_warn": 30, "silence_alarm": 60}  # minuti senza notizie di un operatore: preallarme e allarme
+DEFAULTS = {"silence_warn": 45, "silence_alarm": 75}  # minuti senza notizie di un operatore. MeshCom manda la posizione ogni 30: ne mancano una, due
 MAX_MINUTES = 1440
 
 

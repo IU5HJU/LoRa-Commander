@@ -81,19 +81,19 @@ class EventTest(unittest.TestCase):
         board.node(Node("a", "N1OP-9", last_seen=now - 9000, lat=43.7, lon=10.9))
         self.rx("N2OP-1", "222", "eccomi", now - 1700)
         board.node(Node("a", "N2OP-1", last_seen=now - 5000, lat=43.7, lon=10.9))
-        board.node(Node("a", "N3OP", last_seen=now - 1900, lat=43.7, lon=10.9))
+        board.node(Node("a", "N3OP", last_seen=now - 2900, lat=43.7, lon=10.9))
         board.node(Node("a", "N7EX", last_seen=now, lat=43.7, lon=10.9))
         self.assertEqual(quiet(self.hub.snapshot()), [])  # il silenzio di prima dell'evento non conta
         self.hub.event.joined = {c: now - 7200 for c in self.hub.event.members}
         s = self.hub.snapshot(EVENT)
         self.assertEqual({c: ts and round(now - ts) for c, ts in s["event"]["contacts"].items()},
-                         {"N1OP": 60, "N2OP": 1700, "N3OP": 1900, "N4OP": None, "N0ME": None})
+                         {"N1OP": 60, "N2OP": 1700, "N3OP": 2900, "N4OP": None, "N0ME": None})
         self.assertEqual(quiet(s), ["N3OP"])  # N4OP: l'evento è appena aperto
         nodes = {n["node_id"]: n for n in s["nodes"]}
         self.assertEqual({c for c, n in nodes.items() if n["operator"]}, {"N1OP-7", "N1OP-9", "N2OP-1", "N3OP"})
         self.assertEqual([c for c, n in nodes.items() if n["level"] in ("warn", "alarm")], ["N3OP"])
         self.assertEqual(round(now - nodes["N1OP-7"]["located"]), 4000)
-        self.hub.event.added = {c: now - 1900 for c in self.hub.event.members}
+        self.hub.event.added = {c: now - 2900 for c in self.hub.event.members}
         self.assertEqual(quiet(self.hub.snapshot()), ["N3OP", "N4OP"])  # noi mai
 
     def test_report(self):
@@ -218,11 +218,11 @@ class EventTest(unittest.TestCase):
 
         def levels():
             return self.hub.snapshot()["event"]["levels"]
-        for call, minutes in (("N1OP", 29), ("N2OP", 31), ("N3OP", 61)):
+        for call, minutes in (("N1OP", 44), ("N2OP", 46), ("N3OP", 76)):
             self.hub.boards["a"].node(Node("a", call, last_seen=now - minutes * 60))
         self.hub.change_event("add", event.id, calls="N4OP N1OP")  # appena aggiunto: non è già in ritardo
         self.assertEqual(levels(), {"N1OP": "ok", "N2OP": "warn", "N3OP": "alarm", "N4OP": "wait"})
-        event.added["N4OP"] -= 1860
+        event.added["N4OP"] -= 2760
         self.assertEqual(levels()["N4OP"], "warn")
         event.added["N4OP"] -= 1860
         self.assertEqual(levels()["N4OP"], "alarm")
@@ -233,24 +233,24 @@ class EventTest(unittest.TestCase):
         self.assertAlmostEqual(again["N1OP"], now - 7200, delta=5)
 
         # sentito l'ultima volta molto prima di essere aggiunto: il tempo parte dall'aggiunta
-        self.hub.boards["a"].node(Node("a", "N5OP", last_seen=now - 64 * 60))
+        self.hub.boards["a"].node(Node("a", "N5OP", last_seen=now - 90 * 60))
         self.hub.boards["a"].node(Node("a", "N6OP", last_seen=now - 5 * 60))
         self.hub.change_event("add", event.id, calls="N5OP N6OP")
         self.assertEqual([levels()[c] for c in ("N5OP", "N6OP")], ["wait", "ok"])
-        event.joined["N5OP"] -= 3660
+        event.joined["N5OP"] -= 4560
         self.assertEqual(levels()["N5OP"], "alarm")
         self.hub.change_event("remove", event.id, calls="N5OP")
         self.hub.change_event("remove", event.id, calls="N6OP")
 
-        self.hub.change_settings({"silence_warn": 5, "silence_alarm": 30})
+        self.hub.change_settings({"silence_warn": 5, "silence_alarm": 45})
         self.assertEqual([levels()[c] for c in ("N1OP", "N2OP")], ["warn", "alarm"])
-        self.assertEqual(Hub(BOARD, self.store).settings, {"silence_warn": 5, "silence_alarm": 30})
-        self.assertEqual((self.store.event_steps(event.id)[-1]["action"], self.store.event_steps(event.id)[-1]["calls"]), ("limits", "5 30"))
-        for bad in ({"silence_warn": 30}, {"silence_warn": 0}, {"silence_alarm": 1441}, {"silence_warn": 2.5}, {"silence_warn": True},
+        self.assertEqual(Hub(BOARD, self.store).settings, {"silence_warn": 5, "silence_alarm": 45})
+        self.assertEqual((self.store.event_steps(event.id)[-1]["action"], self.store.event_steps(event.id)[-1]["calls"]), ("limits", "5 45"))
+        for bad in ({"silence_warn": 45}, {"silence_warn": 0}, {"silence_alarm": 1441}, {"silence_warn": 2.5}, {"silence_warn": True},
                     {"silence_warn": None}, {"altro": 1}, [], "x"):
             with self.assertRaises(ValueError, msg=bad):
                 self.hub.change_settings(bad)
-        self.assertEqual(self.hub.settings, {"silence_warn": 5, "silence_alarm": 30})
+        self.assertEqual(self.hub.settings, {"silence_warn": 5, "silence_alarm": 45})
         self.hub.change_event("close", event.id)
         self.hub.change_settings({"silence_warn": 6})  # senza evento non c'è registro in cui scriverlo
         event.added["N4OP"] -= 9000
