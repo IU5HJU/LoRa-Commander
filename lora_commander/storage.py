@@ -14,9 +14,9 @@ from .model import DELIVERY, Message, Node, Weather
 from .quakes import Quake
 from .volcanoes import Notice
 
-FIELDS = ("board_id", "direction", "sender", "recipient", "text", "ts", "rssi", "snr", "radio_id", "status", "status_by", "internet")
-WEATHER_FIELDS = tuple(f.name for f in fields(Weather) if f.name != "internet")
-STATION_FIELDS = ("board_id", "node_id", "name", "last_seen", "lat", "lon", "battery", "own")
+FIELDS = ("board_id", "direction", "sender", "recipient", "text", "ts", "rssi", "snr", "radio_id", "status", "status_by", "internet", "network")
+WEATHER_FIELDS = tuple(f.name for f in fields(Weather) if f.name not in ("internet", "network"))
+STATION_FIELDS = ("board_id", "node_id", "name", "last_seen", "lat", "lon", "battery", "own", "network")
 STATUS_AGE = 2 * 86400  # i codici delle schede si ripetono: una conferma non riguarda messaggi più vecchi
 
 NET = " (Internet)"  # si aggiunge alla scheda delle stazioni che non arrivano via radio
@@ -55,6 +55,9 @@ class Store:
                     self._db.execute(f"ALTER TABLE messages ADD COLUMN {column} TEXT")
             if "internet" not in present:
                 self._db.execute("ALTER TABLE messages ADD COLUMN internet INTEGER")
+            for table in ("messages", "stations"):
+                if "network" not in {row["name"] for row in self._db.execute(f"PRAGMA table_info({table})")}:
+                    self._db.execute(f"ALTER TABLE {table} ADD COLUMN network TEXT")
             if "network" not in {row["name"] for row in self._db.execute("PRAGMA table_info(event_positions)")}:
                 self._db.execute("ALTER TABLE event_positions ADD COLUMN network TEXT")  # manca nei registri più vecchi
             if "devices" not in {row["name"] for row in self._db.execute("PRAGMA table_info(events)")}:

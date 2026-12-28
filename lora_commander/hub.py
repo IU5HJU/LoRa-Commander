@@ -38,8 +38,9 @@ class Board:
         self.last_contact: Optional[float] = None
         self.sending = threading.Lock()  # la conferma può arrivare prima che il messaggio sia nell'archivio
 
-    def network(self, internet: bool) -> str:
-        return self.driver.network + (" (Internet)" if internet and not self.driver.internet else "")
+    def network(self, internet: bool, name: Optional[str] = None) -> str:
+        """Provenienza da mostrare; name è la rete di chi trasmette, se il dato la dice."""
+        return (name or self.driver.network) + (" (Internet)" if internet and (name or not self.driver.internet) else "")
 
     # Sink usato dal driver
     def online(self) -> None:
@@ -75,12 +76,12 @@ class Board:
     def message(self, message: Message) -> None:
         message.ts = message.ts or time.time()
         message.internet = bool(message.internet or self.driver.internet)
-        network = self.network(message.internet)
+        network = self.network(message.internet, message.network)
         self.hub.store.add(message)
         if message.direction == "rx":
             reading = from_text(message.board_id, message.sender, message.text, message.ts)
             if reading:
-                reading.internet = message.internet
+                reading.internet, reading.network = message.internet, message.network
                 self.weather(reading)
             quake = quakes.from_text(network, message.sender, message.text, message.ts, self.hub.zone)
             if quake:
@@ -176,6 +177,8 @@ class Hub:
         self._stop = threading.Event()
         self._threads = []
         for cfg in boards:
+            if cfg.get("enabled") is False:  # preparata nel config ma non ancora in uso
+                continue
             board_id = str(cfg.get("id", ""))
             if not board_id or board_id in self.boards:
                 raise ValueError(f"id di scheda mancante o ripetuto: {board_id!r}")
@@ -278,7 +281,7 @@ class Hub:
 
     def keep_position(self, event: Event, node: Node) -> None:
         self.store.event_position(event.id, node.node_id, node.located or node.last_seen, node.lat, node.lon,
-                                  self.boards[node.board_id].network(node.internet))
+                                  self.boards[node.board_id].network(node.internet, node.network))
 
     def report(self, event_id: int) -> Optional[Tuple[str, bytes]]:
         with self.lock:
@@ -317,7 +320,7 @@ class Hub:
             place = spots.get(call) if w["internet"] else self.located.get(call) or self.positions.get(call)
             w["approx"] = not place and bool(locator(w["place"]))  # in mancanza d'altro, il locatore scritto nel testo
             w["lat"], w["lon"] = place or (locator(w["place"]) or (None, None))[:2]
-            w["network"] = self.boards[w["board_id"]].network(w["internet"])
+            w["network"] = self.boards[w["board_id"]].network(w["internet"], w["network"])
         boards = [{"id": b.id, "name": b.name, "firmware": b.driver.firmware, "status": b.status,
                    "error": b.error, "last_contact": b.last_contact, "internet": b.driver.internet, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]

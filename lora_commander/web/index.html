@@ -294,7 +294,7 @@ function el(tag, cls, ...children) {
 }
 const clock = ts => new Date(ts * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
 const ago = s => s < 60 ? "pochi secondi fa" : s < 3600 ? Math.floor(s / 60) + " min fa" : Math.floor(s / 3600) + " h fa";
-const from = (names, x) => { const name = names[x.board_id] || x.board_id; return x.internet && !name.includes("Internet") ? name + " (Internet)" : name; };
+const from = (names, x) => { const name = (names[x.board_id] || x.board_id) + (x.network ? " · " + x.network : ""); return x.internet && !name.includes("Internet") ? name + " (Internet)" : name; };
 const signal = x => x.rssi === null ? [] : ["RSSI " + x.rssi + " dBm", "SNR " + x.snr + " dB"];
 // Un messaggio diretto aspetta la conferma del destinatario; a un gruppo o a tutti non risponde nessuno.
 function delivery(m) {

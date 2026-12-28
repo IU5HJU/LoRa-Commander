@@ -70,6 +70,11 @@ class AprsDriver(Driver):
     def run(self, sink: Sink, stop: threading.Event) -> None:
         with socket.create_connection((self.host, self.port), 5) as sock:
             sock.settimeout(0.2)
+            # Una scheda Wi-Fi che si spegne non chiude il collegamento: senza controllo risulterebbe sempre online.
+            for level, option, value in ((socket.SOL_SOCKET, "SO_KEEPALIVE", 1), (socket.IPPROTO_TCP, "TCP_KEEPIDLE", 20),
+                                         (socket.IPPROTO_TCP, "TCP_KEEPINTVL", 10), (socket.IPPROTO_TCP, "TCP_KEEPCNT", 3)):
+                if hasattr(socket, option):
+                    sock.setsockopt(level, getattr(socket, option), value)
             tuned, next_rig, buffer = False, 0.0, b""
             self._sock = sock
             try:
@@ -121,11 +126,15 @@ class AprsDriver(Driver):
             return
         now = time.time()
         own = packet.sender == self.callsign
+        # Un iGate LoRa con APRS-IS acceso manda anche ciò che prende da Internet: si riconosce dal percorso.
+        internet = self.internet or any(p.startswith(("qA", "TCPIP", "TCPXX")) for p in frame.path)
+        network = aprs.device_network(packet.device) if internet else None  # via radio la rete è quella della scheda
         sink.node(Node(self.board_id, packet.sender, name=packet.sender, last_seen=now, lat=packet.lat,
-                       lon=packet.lon, comment=packet.comment or None, own=own))
+                       lon=packet.lon, comment=packet.comment or None, own=own and not internet, internet=internet, network=network))
         if packet.symbol == "_":
             reading = from_aprs(self.board_id, packet.sender, packet.comment, now)
             if reading:
+                reading.internet, reading.network = internet, network
                 sink.weather(reading)
         if packet.kind != "message" or own:
             return
@@ -135,7 +144,7 @@ class AprsDriver(Driver):
             return
         self._seen[key] = now
         recipient = None if packet.addressee.startswith("BLN") else packet.addressee
-        sink.message(Message(self.board_id, "rx", packet.sender, packet.text, recipient=recipient, ts=now))
+        sink.message(Message(self.board_id, "rx", packet.sender, packet.text, recipient=recipient, ts=now, internet=internet, network=network))
 
     def send_text(self, text: str, to: Optional[str] = None, ref: str = "") -> str:
         if not self.tx:

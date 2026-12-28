@@ -1,8 +1,9 @@
 # APRS
 
-Due strade, separate, che si possono usare insieme:
+Tre strade, separate, che si possono usare insieme:
 
 - **da Internet** (rete APRS-IS), senza radio: qui sotto. Provata sulla rete vera, in sola ricezione;
+- **LoRa APRS via radio** a 433.775 MHz, con una scheda in Wi-Fi: [qui](#lora-aprs-a-433775-mhz);
 - **via radio** a 144.800 MHz: [più avanti](#aprs-a-144800-mhz-con-una-radio-analogica).
 
 ## APRS da Internet
@@ -45,12 +46,37 @@ e `"server"` fra le opzioni.
 - **Gli operatori dell'evento aperto:** anche la loro posizione APRS si vede **solo sulla mappa Internet**. Entra però nel registro,
   e nel pannello Evento il contatto vale contro l'avviso di silenzio, con scritto «Internet». Sulle mappe Zona e Quadrati un
   avviso elenca chi ha una posizione più recente da Internet.
+- La sigla dell'apparato dice da che rete arriva la stazione: «LoRa APRS», «MeshCom» o «VoLoRa», sempre con «Internet».
 - Non fanno suonare gli avvisi.
 - I messaggi APRS stanno con gli altri, con scritto «APRS da Internet».
 - Le altre stazioni si tengono tre ore, solo in memoria, per non consumare la SD. I messaggi vanno in archivio.
 
 **Non si trasmette nulla:** niente posizione propria, niente risposte, niente ricevute (chi scrive a noi ripeterà il messaggio
 qualche volta: se ne vede uno solo), e nulla passa da Internet alla radio.
+
+## LoRa APRS a 433.775 MHz
+
+```
+antenna ── scheda LoRa 433 MHz (firmware iGate CA2RXU) ── Wi-Fi, KISS 8001 ── LoRa-Commander
+```
+
+**Stato:** provato con una scheda finta che codifica i pacchetti come il firmware 4.0.4. **Non ancora con una scheda vera.**
+
+1. Caricare sulla scheda [LoRa APRS iGate](https://github.com/richonguzman/LoRa_APRS_iGate) dal
+   [browser](https://richonguzman.github.io/lora-igate-web-flasher/installer.html).
+2. Nella sua pagina: nominativo con un SSID libero, Wi-Fi di casa, 433.775 MHz, SF12, 125 kHz, CR 4/5.
+3. **TNC server acceso**, protocollo **KISS**.
+4. **APRS-IS spento** e **trasmissione LoRa spenta**. Con APRS-IS acceso la scheda manda anche ciò che prende da Internet: il
+   programma lo riconosce dal percorso e lo segna «(Internet)», ma è meglio non averlo.
+5. Nel `config.json`, con l'indirizzo della scheda:
+
+```
+{"id": "lora-aprs", "name": "LoRa APRS", "driver": "aprs", "network": "LoRa APRS",
+ "options": {"host": "192.168.1.60", "callsign": "N0CALL-7"}}
+```
+
+La scheda non comunica RSSI e SNR. Con la trasmissione accesa, chiunque sia nella rete di casa può trasmettere dalla porta 8001.
+Una scheda già scritta nel `config.json` ma non ancora in uso si lascia ferma con `"enabled": false`.
 
 ## APRS a 144.800 MHz con una radio analogica
 

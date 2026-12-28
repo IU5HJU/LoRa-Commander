@@ -145,7 +145,7 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
     for m in messages:
         result = STATUS.get(m["status"] or "", "") + (f" ({m['status_by']})" if m["status_by"] else "")
         log.append([local(m["ts"]), "inviato" if m["direction"] == "tx" else "ricevuto", m["sender"], m["recipient"] or "tutti",
-                    m["text"], role(base(m["sender"])), result, boards.get(m["board_id"], m["board_id"]) + (" (Internet)" if m["internet"] else ""), m["rssi"], m["snr"],
+                    m["text"], role(base(m["sender"])), result, boards.get(m["board_id"], m["board_id"]) + (" · " + m["network"] if m["network"] else "") + (" (Internet)" if m["internet"] else ""), m["rssi"], m["snr"],
                     note(m["ts"])])
     track = [["Orario", "Stazione", "Latitudine", "Longitudine", "Provenienza", "Nota"]]
     track += [[local(p["ts"]), p["station"], p["lat"], p["lon"], p["network"], note(p["ts"])] for p in positions]

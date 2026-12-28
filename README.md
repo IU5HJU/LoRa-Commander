@@ -134,6 +134,11 @@ Con Dire Wolf si ricevono stazioni, meteo e messaggi APRS della Toscana e dintor
 proprio nominativo: la password di APRS-IS si calcola da sola. Questi dati si vedono solo con la mappa Internet, e non si
 trasmette nulla: [docs/aprs.md](docs/aprs.md).
 
+## LoRa APRS
+
+Una scheda LoRa a 433 MHz con il firmware iGate CA2RXU, collegata in Wi-Fi, porta sulla mappa le stazioni LoRa APRS sentite via
+radio: [docs/aprs.md](docs/aprs.md#lora-aprs-a-433775-mhz).
+
 ## APRS a 144.800 con una radio
 
 Con Dire Wolf, Hamlib e una scheda audio (SCU-17 o simile) le posizioni APRS ricevute compaiono sulla mappa:

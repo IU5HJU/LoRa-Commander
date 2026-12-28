@@ -254,7 +254,7 @@
   // Operatore dell'evento: verde se si sente, rosso se non si sente più, grigio un suo apparato spento mentre un altro si sente.
   const pointColor = p => !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.level === "alarm" ? "#b3261e" : p.level === "warn" ? "#f2c200" : now - p.last_seen > silentAfter ? "#6b7280" : "#1b7f3b";
   function pointName(p) {
-    const name = (p.name || p.node_id) + (p.internet ? " (Internet)" : "");
+    const name = (p.name || p.node_id) + (p.internet ? " (" + (p.network ? p.network + ", " : "") + "Internet)" : "");
     if (!p.operator || p.own) return name;
     return (p.level === "alarm" || p.level === "warn" ? "⚠ " : "") + name + " · " + age(now - p.last_seen) + (p.located && p.last_seen - p.located > 600 ? " · posizione di " + age(now - p.located) : "");
   }

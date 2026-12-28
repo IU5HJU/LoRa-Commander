@@ -12,6 +12,23 @@ from typing import List, Optional
 INTERNET_CHANNEL = 10  # canale KISS su cui Dire Wolf consegna i pacchetti di APRS-IS (non 12: 0xC0 è un separatore KISS)
 
 
+# Sigle degli apparati LoRa APRS ("?" = un carattere qualsiasi), dall'elenco https://github.com/aprsorg/aprs-deviceid
+LORA_DEVICES = (
+    "APEP?? APJMF2 APLAB0 APLDAG APLDG? APLDH? APLDI? APLDL1 APLDM? APLER? APLEST APLESW APLFG? APLFL? APLG?? APLHB9 "
+    "APLHI? APLHM? APLHT1 APLHT2 APLIF? APLJRA APLJRT APLLT? APLO?? APLP1? APLPIK APLPS? APLRF? APLRG? APLRM? APLRS? "
+    "APLRT? APLT?? APLU0? APLU1? APLULD APLULT APLVGL APLXY1 APLZA? APLZX? APRFGB APRFGI APRFGL APRFGT APRFGW APSFLG "
+    "APSFTL"
+).split()
+DEVICES = {"APRSMC": "MeshCom", "APZVLR": "VoLoRa"}  # reti che passano i loro nodi ad APRS-IS
+_LORA = re.compile("|".join(t.replace("?", ".") for t in LORA_DEVICES))
+
+
+def device_network(tocall: str) -> Optional[str]:
+    """La rete radio di chi trasmette, dalla sigla del suo apparato; None se non lo dice."""
+    tocall = tocall.split("-")[0]
+    return DEVICES.get(tocall) or ("LoRa APRS" if _LORA.fullmatch(tocall) else None)
+
+
 def passcode(callsign: str) -> int:
     """Password di APRS-IS: si calcola dal nominativo senza SSID, con l'algoritmo pubblico usato da tutti i programmi APRS."""
     call, code = callsign.upper().split("-")[0], 0x73E2
@@ -39,6 +56,7 @@ class Packet:
     addressee: str = ""
     text: str = ""
     number: str = ""
+    device: str = ""  # sigla dell'apparato (indirizzo di destinazione), se la porta
 
 
 def _address(raw: bytes) -> str:
@@ -85,6 +103,14 @@ def parse(frame: Frame) -> Packet:
 
 
 def _parse_info(sender: str, destination: str, info: bytes, depth: int) -> Packet:
+    packet = _content(sender, destination, info, depth)
+    # Un oggetto non è chi lo annuncia, e in Mic-E la destinazione contiene la latitudine.
+    if not packet.device and packet.sender == sender and info[:1] not in (b"`", b"'", b"\x1c", b"\x1d", b"}"):
+        packet.device = destination
+    return packet
+
+
+def _content(sender: str, destination: str, info: bytes, depth: int) -> Packet:
     other = Packet("other", sender)
     if not info:
         return other
