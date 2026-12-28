@@ -24,6 +24,7 @@ class Packet:
     lat: Optional[float] = None
     lon: Optional[float] = None
     comment: str = ""
+    symbol: str = ""  # codice del simbolo: "_" è una stazione meteo
     addressee: str = ""
     text: str = ""
     number: str = ""
@@ -123,18 +124,18 @@ def _position(sender: str, text: str) -> Optional[Packet]:
             lat = int(match[1]) + float(match[2].replace(" ", "0")) / 60
             lon = int(match[4]) + float(match[5].replace(" ", "0")) / 60
             lat, lon = (-lat if match[3] == "S" else lat), (-lon if match[6] == "W" else lon)
-            comment = text[match.end():]
+            comment, symbol = text[match.end():], text[match.end() - 1]
         else:  # formato compresso
             if len(text) < 13 or not re.match(r"[/\\A-Za-j]", text):
                 return None
             lat = 90 - _base91(text[1:5]) / 380926
             lon = -180 + _base91(text[5:9]) / 190463
-            comment = text[13:]
+            comment, symbol = text[13:], text[9]
     except ValueError:
         return None
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
         return None
-    return Packet("position", sender, lat=lat, lon=lon, comment=comment.strip())
+    return Packet("position", sender, lat=lat, lon=lon, comment=comment.strip(), symbol=symbol)
 
 
 def _mic_e(sender: str, destination: str, info: bytes) -> Optional[Packet]:

@@ -16,6 +16,8 @@ from .clock import Clock
 from .events import SILENT, Event, base, read_calls
 from .report import event_report
 from .filters import Filter
+from . import quakes
+from .places import locator
 from .weather import alert, from_text
 
 STATION_AGE = 7 * 86400  # stazioni che si ritrovano dopo un riavvio
@@ -68,6 +70,19 @@ class Board:
             reading = from_text(message.board_id, message.sender, message.text, message.ts)
             if reading:
                 self.weather(reading)
+            quake = quakes.from_text(self.driver.network, message.sender, message.text, message.ts, self.hub.zone)
+            if quake:
+                self.quake(quake)
+
+    def quake(self, quake: quakes.Quake) -> None:
+        with self.hub.lock:
+            for i, known in enumerate(self.hub.quakes):
+                if quakes.same(known, quake):  # già segnalato: si aggiunge solo la provenienza
+                    quake = self.hub.quakes[i] = quakes.joined(known, quake)
+                    break
+            else:
+                self.hub.quakes.append(quake)
+            self.hub.store.save_quake(quake)
 
     def network_time(self, ts: float) -> None:
         self.hub.clock.network_time(ts)
@@ -80,6 +95,7 @@ class Board:
         if reading.ts - self.hub.cleaned > 86400:
             self.hub.cleaned = reading.ts
             self.hub.store.forget_weather(reading.ts - WEATHER_KEEP)
+            self.hub.store.forget_quakes(reading.ts - quakes.KEEP)
 
     def delivery(self, radio_id: str, status: str, by: Optional[str] = None, new_id: Optional[str] = None) -> None:
         with self.sending:
@@ -125,6 +141,8 @@ class Hub:
             self.positions[call.upper()] = (lat, lon)
         self.events = store.events()
         self.clock = Clock()
+        self.quakes = store.quakes_since(time.time() - quakes.SHOWN)
+        self.feed = quakes.Feed()
         self.zone = ZoneInfo(zone)  # per gli orari del registro: quella del Raspberry può essere un'altra
         self._delays = (first_delay, max_delay)
         self._stop = threading.Event()
@@ -136,6 +154,8 @@ class Hub:
             if cfg.get("driver") not in DRIVERS:
                 raise ValueError(f"scheda {board_id}: driver sconosciuto {cfg.get('driver')!r}")
             driver = DRIVERS[cfg["driver"]](board_id, cfg.get("options", {}))
+            if cfg.get("network"):  # per esempio "LoRa APRS" per una scheda collegata con lo stesso driver
+                driver.network = str(cfg["network"])
             self.boards[board_id] = Board(self, board_id, str(cfg.get("name", board_id)), driver)
         now = time.time()
         for node in sorted(store.stations_since(now - POSITION_KEEP), key=lambda n: n.last_seen):
@@ -228,7 +248,8 @@ class Hub:
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
         return event_report(self.store, event, calls, {b.id: b.name for b in self.boards.values()}, self.zone)
 
-    def snapshot(self, chosen: Filter = Filter()) -> dict:
+    def snapshot(self, chosen: Filter = Filter(), internet: bool = False) -> dict:
+        """internet: la pagina mostra la mappa Internet, quindi si aggiungono i terremoti presi dalla rete."""
         now = time.time()
         with self.lock:
             event = replace(self.event) if self.event else None  # una copia: un'altra postazione può cambiarlo
@@ -236,13 +257,18 @@ class Hub:
             nodes = sorted((asdict(n) for n in self.nodes.values()), key=lambda n: -n["last_seen"])
             weather = sorted((asdict(w) for w in self.weather.values() if now - w.ts < WEATHER_AGE),
                              key=lambda w: -w["ts"])
+            self.quakes = [q for q in self.quakes if q.ts > now - quakes.SHOWN]
+            shaken = list(self.quakes)
         for n in nodes:
             if n["lat"] is None and n["node_id"].upper() in self.positions:
                 n["lat"], n["lon"] = self.positions[n["node_id"].upper()]
         for w in weather:  # il meteo vale solo con una posizione: quella trasmessa o, se manca, quella del config
             call = w["station"].upper()
             w["alert"] = alert(w)
-            w["lat"], w["lon"] = self.located.get(call) or self.positions.get(call) or (None, None)
+            place = self.located.get(call) or self.positions.get(call)
+            w["approx"] = not place and bool(locator(w["place"]))  # in mancanza d'altro, il locatore scritto nel testo
+            w["lat"], w["lon"] = place or (locator(w["place"]) or (None, None))[:2]
+            w["network"] = self.boards[w["board_id"]].driver.network
         boards = [{"id": b.id, "name": b.name, "firmware": b.driver.firmware, "status": b.status,
                    "error": b.error, "last_contact": b.last_contact, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
@@ -260,6 +286,9 @@ class Hub:
                     "silent_after": SILENT}
             for n in nodes:
                 n["operator"], n["silent"] = base(n["node_id"]) in contacts, base(n["node_id"]) in silent
-        return {"now": now, "clock": self.clock.state(), "boards": boards, "nodes": nodes, "weather": weather,
+        shaken = quakes.merged(shaken, [q for q in self.feed.get() if q.ts > now - quakes.SHOWN] if internet else [])
+        return {"quakes": [{**asdict(q), "radio": q.radio} for q in shaken],
+                "quake_feed": {"time": self.feed.time, "failed": self.feed.failed} if internet else None,
+                "now": now, "clock": self.clock.state(), "boards": boards, "nodes": nodes, "weather": weather,
                 "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

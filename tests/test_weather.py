@@ -8,7 +8,7 @@ from lora_commander.hub import Hub
 from lora_commander.model import Message, Node, Weather
 from lora_commander.radar import HALF, LayerTimes, random_tile
 from lora_commander.storage import Store
-from lora_commander.weather import alert, from_meshcom, from_text
+from lora_commander.weather import alert, from_aprs, from_meshcom, from_text
 
 # Testo vero, ricevuto il 27/12/2026 sul gruppo 22299.
 REAL = ("METEO Bientina(Pi) - Temp: 7°C Umid: 91% Pioggia: 0.0mm Da mezzanotte: 0.0mm Vento: 0Km/h "
@@ -27,6 +27,20 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(from_text("a", "N0CALL-1", text, 5.0), Weather(
             "a", "N0CALL-1", "text", 5.0, place="FIRENZE JN53os", temp=10, humidity=68, rain=0, wind=2,
             pressure=1015.92))
+
+    def test_real_wx_text(self):
+        w = from_text("a", "N0CALL-10", "WX N0CALL-10 Montecarelli (FI) JN53pb TEMP: 4.6C HUM: 87% PRESS: 937.6hPa VENTO: 15.6km/h 29deg PIOGGIA: 0.00mm METEO: Nuvoloso", 5.0)
+        self.assertEqual(w, Weather("a", "N0CALL-10", "text", 5.0, place="Montecarelli (FI) JN53pb", temp=4.6, humidity=87, rain=0,
+                                    wind=15.6, pressure_local=937.6))
+        w = from_text("a", "X", "WX N0CALL-10 Livorno (LI) JN53dn - Temp: 4.0C Umid: 86% Press: 1020.0hPa Vento: 6.0km/h 52deg", 5.0)
+        self.assertEqual((w.place, w.humidity, w.pressure), ("Livorno (LI) JN53dn", 86, 1020))
+
+    def test_aprs_weather(self):
+        w = from_aprs("a", "X", "220/010g020t077r010p000P050h50b09900 stazione", 5.0)
+        self.assertEqual(w, Weather("a", "X", "sensor", 5.0, temp=25, humidity=50, rain=2.5, rain_day=12.7, wind=16.1, gust=32.2, pressure=990))
+        self.assertEqual(from_aprs("a", "X", ".../...g...t023h00", 5.0).humidity, 100)
+        for comment in ("", "casa", "088/036", ".../...g...t..."):
+            self.assertIsNone(from_aprs("a", "X", comment, 5.0), comment)
 
     def test_negative_comma_and_gust(self):
         w = from_text("a", "X", "Meteo Abetone: Temp -3,5°C Vento 40 km/h Raffica: 72 Km/h", 5.0)

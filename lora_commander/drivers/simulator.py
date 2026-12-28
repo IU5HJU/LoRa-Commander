@@ -17,6 +17,7 @@ class SimulatorDriver(Driver):
 
     def __init__(self, board_id: str, options: dict):
         super().__init__(board_id, options)
+        self.network = "Simulatore"
         self.firmware = "simulatore " + str(options.get("imitates", "generico"))
         self.callsign = str(options.get("callsign", "SIM-" + board_id.upper()))
         self.interval = float(options.get("interval", 5.0))

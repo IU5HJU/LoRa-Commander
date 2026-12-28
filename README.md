@@ -167,6 +167,30 @@ appena la posizione arriva, da qualunque scheda; le posizioni si ricordano per 9
 [Radar-DPC](https://dpc-radar.readthedocs.io) della Protezione Civile. La legenda dice di quando sono i dati e avvisa
 se non sono aggiornati. Sono dati informativi, non convalidati, e non sostituiscono i bollettini di allerta.
 
+Ogni dato dice **da quale rete arriva** (MeshCom, APRS / packet AX.25…). Si leggono i testi che cominciano con `METEO` o `WX` e
+i pacchetti meteo APRS. Se la stazione non manda la posizione ma nel testo c'è un locatore (`JN53os`), si usa quello.
+
+## I terremoti
+
+Il pulsante **Terremoti** sulla mappa mostra gli ultimi 3 giorni. Il cerchio cresce con la magnitudo ed è rosso nella prima
+ora, arancione nel primo giorno, poi ocra. Toccandolo si vedono luogo, orario, profondità e **tutte le provenienze**.
+
+- **Via radio, su ogni mappa:** i messaggi di qualunque rete che parlano di un terremoto e ne danno la magnitudo, per esempio
+  `TERREMOTO M 3.1 - 3 km E Acquasanta Terme (AP) - 28/12/2026 01:35 ora ITA - Prof. 17 km`. L'ordine non conta. Un orario
+  senza indicazioni vale come ora italiana.
+- **Da Internet, solo sulla mappa Internet:** quelli dell'[INGV](https://terremoti.ingv.it), da magnitudo 2, per l'Italia e
+  dintorni (licenza CC BY 4.0), aggiornati ogni due minuti mentre la si guarda.
+- Lo stesso terremoto segnalato da più reti o stazioni è uno solo, con l'elenco di chi l'ha segnalato.
+- Se il messaggio dà solo il nome del luogo, la posizione si ricava **senza Internet** da un elenco dei comuni italiani e il
+  bordo è tratteggiato. Se il luogo non è certo il terremoto resta nell'elenco, senza punto in mappa.
+- I testi con «esercitazione», «test» o «prova» sono grigi e marcati ESERCITAZIONE.
+- Un messaggio radio non è un dato ufficiale: chiunque può trasmetterlo.
+
+I comuni vengono da [GeoNames](https://www.geonames.org) (CC BY 4.0); `tools/comuni.py` rifà l'elenco.
+
+**Altre reti.** Meteo e terremoti si riconoscono nel nucleo, quindi valgono per ogni driver, presente e futuro. Il nome della
+rete viene dal driver (`network`) e si può cambiare per una scheda in `config.json`, per esempio `"network": "LoRa APRS"`.
+
 ## Collegare una scheda MeshCom in Wi-Fi
 
 Pi e scheda devono stare nella stessa rete, meglio se con indirizzi fissi (prenotati sul router).

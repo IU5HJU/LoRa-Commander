@@ -11,6 +11,7 @@ from typing import Iterable, List, Optional
 from .events import RECIPIENT, SENDER, Event, base as base_call, places
 from .filters import DIRECT, TO_GROUP, Filter
 from .model import DELIVERY, Message, Node, Weather
+from .quakes import Quake
 
 FIELDS = ("board_id", "direction", "sender", "recipient", "text", "ts", "rssi", "snr", "radio_id", "status", "status_by")
 WEATHER_FIELDS = tuple(f.name for f in fields(Weather))
@@ -43,6 +44,7 @@ class Store:
                              " action TEXT, calls TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS event_positions (event_id INTEGER, station TEXT, ts REAL, lat REAL,"
                              " lon REAL, PRIMARY KEY (event_id, station, ts))")
+            self._db.execute("CREATE TABLE IF NOT EXISTS quakes (id INTEGER PRIMARY KEY, ts REAL, data TEXT)")
             present = {row["name"] for row in self._db.execute("PRAGMA table_info(messages)")}
             for column in ("radio_id", "status", "status_by"):  # archivi creati prima delle conferme
                 if column not in present:
@@ -102,6 +104,24 @@ class Store:
         return {"messages": messages, "hidden": hidden, "pending": len({base_call(r[0]) for r in senders}),
                 "contacts": contacts,
                 "groups": [r[0] for r in groups]}
+
+    def save_quake(self, quake: Quake) -> None:
+        data = asdict(quake)
+        number = data.pop("id")
+        with self._lock, self._db:
+            if number is None:
+                quake.id = self._db.execute("INSERT INTO quakes (ts, data) VALUES (?, ?)", (quake.ts, json.dumps(data))).lastrowid
+            else:
+                self._db.execute("UPDATE quakes SET ts = ?, data = ? WHERE id = ?", (quake.ts, json.dumps(data), number))
+
+    def quakes_since(self, ts: float) -> List[Quake]:
+        with self._lock:
+            rows = self._db.execute("SELECT * FROM quakes WHERE ts >= ? ORDER BY ts", (ts,)).fetchall()
+        return [Quake(**json.loads(r["data"]), id=r["id"]) for r in rows]
+
+    def forget_quakes(self, before: float) -> None:
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM quakes WHERE ts < ?", (before,))
 
     def save_event(self, event: Event) -> None:
         values = (event.name, event.opened, event.closed, json.dumps(event.members), json.dumps(event.blocked))

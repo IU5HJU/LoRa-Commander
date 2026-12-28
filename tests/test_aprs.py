@@ -30,6 +30,11 @@ class ParserTest(unittest.TestCase):
             self.assertAlmostEqual(result.lat, lat, 3, info)
             self.assertAlmostEqual(result.lon, lon, 3, info)
 
+    def test_weather_symbol(self):
+        for info in ("!4346.00N/01056.00E_220/004g005t077h50", "=/5L!!<*e7_7P[g005t077h50"):
+            self.assertEqual(packet(info).symbol, "_", info)
+        self.assertEqual(packet("!4346.00N/01056.00E-casa").symbol, "-")
+
     def test_messages_and_garbage(self):
         message = packet(":N0CALL-9 :ciao{12")
         self.assertEqual((message.addressee, message.text, message.number), ("N0CALL-9", "ciao", "12"))

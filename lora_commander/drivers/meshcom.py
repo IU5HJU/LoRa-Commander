@@ -98,6 +98,7 @@ class _Listener:
 class MeshComBase(Driver):
     """Quello che non dipende da come il nodo è collegato (rete o Bluetooth)."""
     firmware = "MeshCom"
+    network = "MeshCom"
     max_text_bytes = 150
 
     def __init__(self, board_id: str, options: dict):

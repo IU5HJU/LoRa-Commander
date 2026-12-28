@@ -13,6 +13,7 @@ from typing import Optional
 
 from .. import aprs
 from ..model import Message, Node
+from ..weather import from_aprs
 from ..rig import Rig
 from .base import Driver, NotConnected, Sink
 
@@ -37,6 +38,7 @@ def kiss_decode(chunk: bytes) -> Optional[bytes]:
 
 class AprsDriver(Driver):
     firmware = "APRS"
+    network = "APRS / packet AX.25"
 
     def __init__(self, board_id: str, options: dict):
         super().__init__(board_id, options)
@@ -106,6 +108,10 @@ class AprsDriver(Driver):
         own = packet.sender == self.callsign
         sink.node(Node(self.board_id, packet.sender, name=packet.sender, last_seen=now, lat=packet.lat,
                        lon=packet.lon, comment=packet.comment or None, own=own))
+        if packet.symbol == "_":
+            reading = from_aprs(self.board_id, packet.sender, packet.comment, now)
+            if reading:
+                sink.weather(reading)
         if packet.kind != "message" or own:
             return
         key = (packet.sender, packet.addressee, packet.text, packet.number)
