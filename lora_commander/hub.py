@@ -5,12 +5,13 @@ import logging
 import secrets
 import threading
 import time
-from dataclasses import asdict, fields
+from dataclasses import asdict, fields, replace
 from typing import Dict, Iterable, Optional, Tuple
 
 from .drivers import DRIVERS, Driver
 from .model import Message, Node, Weather
 from .storage import Store
+from .events import Event
 from .filters import Filter
 from .weather import alert, from_text
 
@@ -112,6 +113,7 @@ class Hub:
             if not (-90 <= lat <= 90 and -180 <= lon <= 180):
                 raise ValueError(f"posizione di {call} non valida")
             self.positions[call.upper()] = (lat, lon)
+        self.events = store.events()
         self._delays = (first_delay, max_delay)
         self._stop = threading.Event()
         self._threads = []
@@ -163,9 +165,43 @@ class Hub:
             self.store.add(message)
         return message
 
+    @property
+    def event(self) -> Optional[Event]:
+        """L'evento aperto: uno solo alla volta."""
+        return next((e for e in self.events if e.closed is None), None)
+
+    def change_event(self, action: str, event_id: Optional[int] = None, name: str = "", calls: str = "") -> None:
+        with self.lock:
+            active = self.event
+            if action in ("open", "reopen"):
+                if active:
+                    raise ValueError(f"c'è già un evento aperto: {active.name}")
+                if action == "open":
+                    event = Event.create(name, calls)
+                else:
+                    event = next((e for e in self.events if e.id == event_id), None)
+                    if event is None:
+                        raise ValueError("evento sconosciuto")
+                    event.closed = None
+            elif not active or active.id != event_id:  # chiuso o cambiato da un'altra postazione
+                raise ValueError("questo evento non è più aperto")
+            elif action == "close":
+                event = active
+                event.closed = time.time()
+            elif action in ("add", "block", "remove"):
+                event = active
+                event.change(action, calls)
+            else:
+                raise ValueError("azione sconosciuta")
+            self.store.save_event(event)
+            if action == "open":
+                self.events.insert(0, event)
+
     def snapshot(self, chosen: Filter = Filter()) -> dict:
         now = time.time()
         with self.lock:
+            event = replace(self.event) if self.event else None  # una copia: un'altra postazione può cambiarlo
+            past = [{"id": e.id, "name": e.name, "opened": e.opened} for e in self.events if e.closed is not None][:5]
             nodes = sorted((asdict(n) for n in self.nodes.values()), key=lambda n: -n["last_seen"])
             weather = sorted((asdict(w) for w in self.weather.values() if now - w.ts < WEATHER_AGE),
                              key=lambda w: -w["ts"])
@@ -179,6 +215,7 @@ class Hub:
         boards = [{"id": b.id, "name": b.name, "firmware": b.driver.firmware, "status": b.status,
                    "error": b.error, "last_contact": b.last_contact, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
-        found = self.store.filtered(chosen, calls, now - 86400)
+        found = self.store.filtered(chosen, calls, now - 86400, event=event)
         return {"now": now, "boards": boards, "nodes": nodes, "weather": weather,
-                "messages": [asdict(m) for m in found["messages"]], "hidden": found["hidden"], "groups": found["groups"]}
+                "event": {**asdict(event), "pending": found["pending"]} if event else None, "past_events": past,
+                "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

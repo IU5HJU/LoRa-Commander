@@ -1,0 +1,121 @@
+"""Evento di protezione civile: operatori, diretti da decidere, blocchi."""
+import json
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from lora_commander.events import read_calls
+from lora_commander.filters import Filter
+from lora_commander.hub import Hub
+from lora_commander.model import Message
+from lora_commander.server import Server
+from lora_commander.storage import Store
+
+from .test_hub import AUTH
+
+BOARD = [{"id": "a", "driver": "simulator", "options": {"callsign": "N0ME-11"}}]
+EVENT = Filter(view="event")
+
+
+class EventTest(unittest.TestCase):
+    def setUp(self):
+        self.store = Store()
+        self.hub = Hub(BOARD, self.store)
+
+    def rx(self, sender, to, text, ts=None):
+        self.store.add(Message("a", "rx", sender, text, recipient=to, ts=ts or time.time()))
+
+    def see(self, chosen=EVENT):
+        s = self.hub.snapshot(chosen)
+        return [(m["text"], m["ask"]) for m in s["messages"]], s["event"]["pending"], s["hidden"]
+
+    def test_who_is_seen(self):
+        self.rx("N1OP-1", "222", "vecchissimo", time.time() - 3 * 86400)
+        self.hub.change_event("open", name="Alluvione  Empoli", calls="n1op, N2OP-7")
+        for sender, to, text in (("N1OP-12", None, "op a tutti"), ("N2OP-1", "22298", "op a gruppo"),
+                                 ("N1OP-1", "N9XX", "op ad altri"), ("N1OPX-1", None, "nome simile"),
+                                 ("N7EX-1", "222", "estraneo"), ("N7EX-1", "N9XX", "estraneo ad altri"),
+                                 ("N7EX-1", "N0ME-11", "estraneo a noi"), ("N7EX-2", "N0ME", "ancora"),
+                                 ("N8EX", "N0ME-7", "altro"), ("N0ME-7", "222", "nostro portatile")):
+            self.rx(sender, to, text)
+        self.store.add(Message("a", "tx", "N0ME-11", "inviato", ts=time.time()))
+        operators = [("op a tutti", False), ("op a gruppo", False), ("op ad altri", False)]
+        ours = [("nostro portatile", False), ("inviato", False)]
+        strangers = [("estraneo a noi", True), ("ancora", True), ("altro", True)]
+        self.assertEqual(self.see(), (operators + strangers + ours, 2, 3))
+        self.assertIn(("altro", True), self.see(Filter())[0])  # si può decidere anche da «Tutto»
+        # gli altri filtri della postazione non nascondono gli operatori
+        self.assertEqual(self.see(Filter(all=False, group=False, others=False, view="event"))[0], operators + strangers + ours)
+
+        number = self.hub.event.id
+        self.hub.change_event("block", number, calls="N7EX-1")
+        self.assertEqual(self.see(), (operators + strangers[2:] + ours, 1, 5))
+        self.hub.change_event("add", number, calls="N8EX")
+        self.assertEqual(self.see()[:2], (operators + [("altro", False)] + ours, 0))
+        self.assertIn(("estraneo a noi", False), self.see(Filter())[0])  # bloccato, ma non perso
+        self.hub.change_event("add", number, calls="N7EX")  # ci si ripensa
+        self.assertEqual((self.hub.event.members, self.hub.event.blocked), (["N1OP", "N2OP", "N8EX", "N7EX"], []))
+        self.hub.change_event("remove", number, calls="N7EX")
+        self.assertEqual(self.see()[1], 1)
+
+    def test_errors(self):
+        self.assertEqual(read_calls(" iz5iof-11,IW5EIV;iu5kzg\nIZ5IOF "), ["IZ5IOF", "IW5EIV", "IU5KZG"])
+        for name, calls in (("", "N1OP"), ("x" * 61, "N1OP"), ("X", ""), ("X", "ABC"), ("X", "12345"), ("X", "N1<b>")):
+            with self.assertRaises(ValueError, msg=(name, calls)):
+                self.hub.change_event("open", name=name, calls=calls)
+        self.assertIsNone(self.hub.event)
+        self.hub.change_event("open", name="X", calls="N1OP")
+        number = self.hub.event.id
+        for args in (("open", None, "Y", "N1OP"), ("add", number + 1, "", "N2OP"), ("add", number, "", ""), ("boh", number)):
+            with self.assertRaises(ValueError, msg=args):
+                self.hub.change_event(*args)
+        self.assertEqual(self.hub.event.members, ["N1OP"])
+
+    def test_survives_restart_close_and_reopen(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / "e.db")
+            store = Store(path)
+            hub = Hub(BOARD, store)
+            hub.change_event("open", name="Primo", calls="N1OP")
+            hub.change_event("block", hub.event.id, calls="N7EX")
+            store.close()
+            store = Store(path)
+            hub = Hub(BOARD, store)
+            event = hub.snapshot()["event"]
+            self.assertEqual((event["name"], event["members"], event["blocked"]), ("Primo", ["N1OP"], ["N7EX"]))
+            hub.change_event("close", event["id"])
+            self.assertIsNone(hub.snapshot(EVENT)["event"])
+            self.assertEqual(hub.snapshot()["past_events"][0]["name"], "Primo")
+            hub.change_event("reopen", event["id"])
+            self.assertEqual(hub.event.members, ["N1OP"])
+            store.close()
+
+    def test_http(self):
+        server = Server(("127.0.0.1", 0), self.hub)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        def post(data, kind="application/json"):
+            request = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/api/event",
+                                             json.dumps(data).encode(), {**AUTH, "Content-Type": kind})
+            try:
+                with urllib.request.urlopen(request) as response:
+                    return response.status
+            except urllib.error.HTTPError as error:
+                error.close()
+                return error.code
+        try:
+            opening = {"action": "open", "name": "X", "calls": "N1OP"}
+            self.assertEqual([post(opening, "text/plain"), post({**opening, "calls": ["N1OP"]}), post([]), post(opening),
+                              post(opening)], [415, 400, 400, 200, 400])
+            self.assertEqual(self.hub.event.name, "X")
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()

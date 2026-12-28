@@ -52,6 +52,28 @@ scelgono dei gruppi si vedono solo quelli; se non se ne sceglie nessuno si vedon
 - In Wi-Fi la scheda passa al programma tutti i messaggi. In Bluetooth passa solo quelli ammessi dai gruppi impostati
   nella scheda stessa (`--setgrc`, `--nomsgall`).
 
+Toccando un messaggio ricevuto si risponde a chi l'ha scritto. Dalla scheda **Diretti** non si può inviare senza
+destinatario, per non scrivere a tutti per sbaglio.
+
+## Evento di protezione civile
+
+Nel riquadro **Evento** si scrivono il nome (per esempio «Alluvione Empoli») e i nominativi degli operatori in campo. Finché
+l'evento è aperto, la scheda **Evento** mostra solo:
+
+- i messaggi degli operatori, a chiunque siano diretti, e quelli inviati da qui;
+- i messaggi **diretti a noi**, da chiunque arrivino. Se chi scrive non è nell'evento, sotto il messaggio si sceglie
+  **Aggiungi all'evento** o **Blocca**; il numero sulla scheda dice quanti nominativi aspettano una decisione.
+
+Regole:
+
+- L'evento è sul Raspberry ed è **uguale per tutte le postazioni**: quando uno lo apre, le altre passano alla scheda
+  Evento. Se ne può aprire uno alla volta; chiuso, si può riaprire con i suoi operatori.
+- Il nominativo vale per tutti gli apparati: `N0CALL` comprende `N0CALL-7` e `N0CALL-11`.
+- Si vedono anche i messaggi delle 24 ore prima dell'apertura, perché spesso si apre a cose iniziate.
+- Chi è bloccato sparisce solo dalla scheda Evento. Nulla si cancella: il resto si trova in **Tutto**, e una riga dice
+  quanti messaggi sono fuori dall'evento.
+- Il nominativo che arriva via radio non è verificato: chiunque può trasmettere con un nominativo altrui.
+
 ## APRS a 144.800 con una radio
 
 Con Dire Wolf, Hamlib e una scheda audio (SCU-17 o simile) le posizioni APRS ricevute compaiono sulla mappa:

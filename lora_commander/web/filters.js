@@ -3,33 +3,36 @@
 "use strict";
 window.MessageFilters = function ($, el, changed) {
   const KINDS = ["all", "direct", "others", "group"];
-  const state = { all: true, direct: true, others: true, group: true, groups: [], view: "" };
-  let heard = [], drawn = "";
+  const state = { all: true, direct: true, others: true, group: true, groups: [], view: "", event: null };
+  let heard = [], drawn = "", event = null;
   try {
     const saved = JSON.parse(localStorage.getItem("messageFilters") || "{}");
     for (const kind of KINDS) if (saved[kind] === false) state[kind] = false;
     if (Array.isArray(saved.groups)) state.groups = saved.groups.filter(g => /^\d{1,6}$/.test(g));
+    if (Number.isInteger(saved.event)) state.event = saved.event;
     if (typeof saved.view === "string") state.view = saved.view;
   } catch (e) { /* filtri spenti */ }
 
   const boxes = [...document.querySelectorAll("[data-filter]")];
   const shown = () => !state.group ? [] : state.groups.length ? state.groups : heard;  // gruppi che hanno una scheda
   function tabs() {
-    return [["", "Tutto"], ...(state.direct || state.others ? [["direct", "Diretti"]] : []), ...(state.all ? [["all", "A tutti"]] : []),
+    return [...(event ? [["event", "Evento" + (event.pending ? " (" + event.pending + ")" : "")]] : []), ["", "Tutto"], ...(state.direct || state.others ? [["direct", "Diretti"]] : []), ...(state.all ? [["all", "A tutti"]] : []),
       ...shown().map(g => [g, g])];
   }
   // Nella scheda di un gruppo si scrive a quel gruppo. Un destinatario scritto a mano non si tocca.
   let filled = "", addressed = "";
-  function address() {
+  function address(automatic) {
     if (state.view === addressed) return;
     addressed = state.view;
+    // La scheda è cambiata da sola mentre si scrive: il destinatario di quel testo non si tocca.
+    if (automatic && $("text").value.trim()) { filled = ""; return; }
     const to = $("to"), group = /^\d+$/.test(state.view) ? state.view : "";
     if (["", filled].includes(to.value.trim())) to.value = filled = group; else filled = "";
   }
-  function change() {
+  function change(automatic) {
     if (!tabs().some(([id]) => id === state.view)) state.view = "";
     localStorage.setItem("messageFilters", JSON.stringify(state));
-    address(); draw(); changed();
+    address(automatic); draw(); changed();
   }
   function button(text, pressed, action) {
     const b = el("button", "label", text);
@@ -38,7 +41,7 @@ window.MessageFilters = function ($, el, changed) {
   }
   function draw() {
     const open = !$("filters").hidden, limited = KINDS.some(k => !state[k]) || state.groups.length;
-    const now = JSON.stringify([state, heard, open]);
+    const now = JSON.stringify([state, heard, open, event && event.pending]);
     if (now === drawn) return;  // non si ridisegna sotto le dita ogni due secondi
     drawn = now;
     const settings = button("Filtri" + (limited ? " ●" : ""), false, () => { $("filters").hidden = open; draw(); });
@@ -75,8 +78,11 @@ window.MessageFilters = function ($, el, changed) {
     update(s) {
       heard = s.groups.sort((a, b) => a - b);  // ordine fisso: le schede non si spostano col traffico
       $("hidden-note").hidden = !s.hidden;
-      $("hidden-note").textContent = s.hidden === 1 ? "1 messaggio delle ultime 24 ore nascosto dai filtri." : s.hidden + " messaggi delle ultime 24 ore nascosti dai filtri.";
-      if (!tabs().some(([id]) => id === state.view)) change(); else draw();
+      $("hidden-note").textContent = state.view === "event" ? s.hidden + " messaggi delle ultime 24 ore fuori dall'evento: sono in «Tutto»." : s.hidden === 1 ? "1 messaggio delle ultime 24 ore nascosto dai filtri." : s.hidden + " messaggi delle ultime 24 ore nascosti dai filtri.";
+      event = s.event;
+      if (!event && state.event !== null) { state.event = null; localStorage.setItem("messageFilters", JSON.stringify(state)); }  // se si riapre, ci si torna
+      if (event && event.id !== state.event) { state.event = event.id; state.view = "event"; change(true); return; }  // appena aperto: si passa lì
+      if (!tabs().some(([id]) => id === state.view)) change(true); else draw();
     },
   };
 };

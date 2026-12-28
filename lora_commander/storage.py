@@ -1,12 +1,14 @@
 """Archivio su SQLite: messaggi, misure meteo e ultima posizione delle stazioni."""
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
 from dataclasses import asdict, fields
 from typing import Iterable, List, Optional
 
+from .events import Event, base as base_call
 from .filters import TO_GROUP, Filter
 from .model import DELIVERY, Message, Node, Weather
 
@@ -34,6 +36,9 @@ class Store:
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS stations (board_id TEXT, node_id TEXT, name TEXT, last_seen REAL,"
                 " lat REAL, lon REAL, battery INTEGER, own INTEGER, PRIMARY KEY (board_id, node_id))")
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, name TEXT, opened REAL, closed REAL,"
+                " members TEXT, blocked TEXT)")
             present = {row["name"] for row in self._db.execute("PRAGMA table_info(messages)")}
             for column in ("radio_id", "status", "status_by"):  # archivi creati prima delle conferme
                 if column not in present:
@@ -68,19 +73,45 @@ class Store:
             rows = self._db.execute("SELECT * FROM messages ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [Message(**dict(r)) for r in reversed(rows)]
 
-    def filtered(self, chosen: Filter, calls: Iterable[str], since: float, limit: int = 100) -> dict:
+    def filtered(self, chosen: Filter, calls: Iterable[str], since: float, limit: int = 100,
+                 event: Optional[Event] = None) -> dict:
         """Ultimi messaggi ammessi dai filtri, quanti ne nascondono da `since` e i gruppi sentiti di recente."""
-        base, args, view, view_args = chosen.sql(calls)
+        own = sorted({base_call(call) for call in calls if call})
+        base, args, view, view_args = chosen.sql(own)
+        if event and chosen.view == "event":  # qui valgono gli operatori dell'evento, non gli altri filtri
+            base, args = event.sql(own)
+        ask, ask_args = event.pending(own) if event else ("0", [])
         recent = f"(SELECT * FROM messages ORDER BY id DESC LIMIT {SEARCHED})"
         with self._lock:
-            rows = self._db.execute(f"SELECT * FROM {recent} WHERE {base} AND {view} ORDER BY id DESC LIMIT ?",
-                                    (*args, *view_args, limit)).fetchall()
+            rows = self._db.execute(f"SELECT *, {ask} AS ask FROM {recent} WHERE {base} AND {view} ORDER BY id DESC"
+                                    " LIMIT ?", (*ask_args, *args, *view_args, limit)).fetchall()
             hidden = self._db.execute(f"SELECT count(*) FROM {recent} WHERE ts >= ? AND NOT {base}",
                                       (since, *args)).fetchone()[0]
             groups = self._db.execute(f"SELECT recipient FROM {recent} WHERE {TO_GROUP} GROUP BY recipient"
                                       " ORDER BY count(*) DESC LIMIT 30").fetchall()
-        return {"messages": [Message(**dict(r)) for r in reversed(rows)], "hidden": hidden,
+            senders = self._db.execute(f"SELECT DISTINCT sender FROM {recent} WHERE {ask}", ask_args).fetchall()
+        messages = [dict(r) for r in reversed(rows)]
+        for m in messages:
+            m["ask"] = bool(m["ask"])
+        return {"messages": messages, "hidden": hidden, "pending": len({base_call(r[0]) for r in senders}),
                 "groups": [r[0] for r in groups]}
+
+    def save_event(self, event: Event) -> None:
+        values = (event.name, event.opened, event.closed, json.dumps(event.members), json.dumps(event.blocked))
+        with self._lock, self._db:
+            if event.id is None:
+                event.id = self._db.execute("INSERT INTO events (name, opened, closed, members, blocked)"
+                                            " VALUES (?, ?, ?, ?, ?)", values).lastrowid
+            else:
+                self._db.execute("UPDATE events SET name = ?, opened = ?, closed = ?, members = ?, blocked = ?"
+                                 " WHERE id = ?", (*values, event.id))
+
+    def events(self) -> List[Event]:
+        """Tutti gli eventi, dal più recente."""
+        with self._lock:
+            rows = self._db.execute("SELECT * FROM events ORDER BY id DESC").fetchall()
+        return [Event(**{**dict(r), "members": json.loads(r["members"]), "blocked": json.loads(r["blocked"])})
+                for r in rows]
 
     def add_weather(self, reading: Weather) -> None:
         data = asdict(reading)

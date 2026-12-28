@@ -55,6 +55,14 @@
   .tabs button, .picks button { min-height:40px; padding:0 14px; border-radius:8px; background:transparent; color:var(--on-surface); border:1px solid var(--outline); }
   .tabs button[aria-pressed="true"], .picks button[aria-pressed="true"], .tabs button[aria-expanded="true"] { background:var(--primary-container); color:var(--on-primary-container); border-color:transparent; }
   #filters { padding:8px 16px 16px; margin-bottom:12px; display:grid; gap:4px; }
+  .msg.rx { cursor:pointer; }
+  .ask { margin-top:8px; padding-top:8px; border-top:1px solid var(--outline-variant); display:grid; gap:8px; }
+  .picks button.yes { background:var(--primary); color:var(--on-primary); border-color:transparent; }
+  #event-active, #event-open { padding:16px; display:grid; gap:12px; }
+  #event-active form, #event-open form { padding:0; border:0; }
+  #event-form input { grid-column:1 / -1; }
+  #event-close { background:transparent; color:var(--error); border:1px solid var(--outline); justify-self:start; }
+  #event-error:not(:empty) { background:var(--error-container); color:var(--on-error-container); border-radius:12px; padding:12px 16px; margin-bottom:12px; }
   #hidden-note { margin-bottom:12px; }
   #group-note { margin-bottom:8px; }
   #filters form { padding:8px 0 0; border:0; }
@@ -145,6 +153,28 @@
     <div id="alert" role="alert"></div>
     <section><h2>Schede</h2><div id="boards" class="boards"></div></section>
     <section>
+      <h2>Evento</h2>
+      <div id="event-error" role="alert"></div>
+      <div class="panel" id="event-open">
+        <form id="event-form">
+          <input id="event-name" placeholder="Nome, per esempio Alluvione Empoli" aria-label="Nome dell'evento" maxlength="60" required autocomplete="off">
+          <input id="event-calls" placeholder="Operatori: N0CALL, N1CALL" aria-label="Nominativi degli operatori" required autocomplete="off" autocapitalize="characters">
+          <button>Apri evento</button>
+        </form>
+        <div class="picks" id="event-past"></div>
+      </div>
+      <div class="panel" id="event-active" hidden>
+        <div><div class="title" id="event-title"></div><div class="label muted" id="event-since"></div></div>
+        <div class="picks" id="event-members" role="group" aria-label="Operatori nell'evento"></div>
+        <form id="member-form">
+          <input id="member-new" placeholder="Altro operatore" aria-label="Nominativo da aggiungere" required autocomplete="off" autocapitalize="characters">
+          <button>Aggiungi</button>
+        </form>
+        <div id="event-blocked-box" hidden><div class="label muted">Bloccati</div><div class="picks" id="event-blocked" role="group" aria-label="Nominativi bloccati"></div></div>
+        <button type="button" class="label" id="event-close">Chiudi evento</button>
+      </div>
+    </section>
+    <section>
       <h2>Messaggi</h2>
       <div class="tabs" id="tabs" role="group" aria-label="Messaggi da vedere"></div>
       <div class="panel" id="filters" hidden>
@@ -183,6 +213,7 @@
 <script src="map.js"></script>
 <script src="alarm.js"></script>
 <script src="filters.js"></script>
+<script src="events.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -211,6 +242,26 @@ function delivery(m) {
 }
 const STATUS = { online: "Online", connecting: "In attesa", offline: "Offline" };
 
+let drawnMessages = "";
+function showMessages(list, names, hidden) {
+  const messages = list.slice().reverse().map(m => {
+    const box = el("div", "msg " + m.direction,
+      el("div", "who label", m.sender + (m.recipient ? " → " + m.recipient : "")),
+      el("div", "text", m.text),
+      el("div", "meta label", [clock(m.ts), names[m.board_id] || m.board_id, ...signal(m)].join(" · ")), ...delivery(m), ...events.ask(m));
+    if (m.direction === "rx") {
+      box.title = "Tocca per rispondere a " + m.sender;
+      box.onclick = () => {
+        if (String(getSelection())) return;  // sta copiando il testo
+        $("to").value = m.sender; $("board").value = m.board_id;
+        $("text").focus();
+      };
+    }
+    return box;
+  });
+  $("messages").replaceChildren(...(messages.length ? messages : [el("div", "empty", hidden || filters.view ? "Nessun messaggio con questi filtri." : "Ancora nessun messaggio.")]));
+}
+
 function show(s) {
   const names = Object.fromEntries(s.boards.map(b => [b.id, b.name]));
   const up = s.boards.filter(b => b.status === "online").length;
@@ -226,11 +277,10 @@ function show(s) {
     $("board").dataset.ids = ids;
   }
 
-  const messages = s.messages.slice(-30).reverse().map(m => el("div", "msg " + m.direction,
-    el("div", "who label", m.sender + (m.recipient ? " → " + m.recipient : "")),
-    el("div", "text", m.text),
-    el("div", "meta label", [clock(m.ts), names[m.board_id] || m.board_id, ...signal(m)].join(" · ")), ...delivery(m)));
-  $("messages").replaceChildren(...(messages.length ? messages : [el("div", "empty", s.hidden || filters.view ? "Nessun messaggio con questi filtri." : "Ancora nessun messaggio.")]));
+  events.update(s);
+  const messages = s.messages.slice(filters.view === "event" ? -100 : -30);
+  const now = JSON.stringify([messages, s.event && [s.event.id, s.event.name], names, s.hidden > 0, filters.view]);
+  if (now !== drawnMessages) { drawnMessages = now; showMessages(messages, names, s.hidden); }  // non si ridisegna sotto le dita
 
   const nodes = s.nodes.map(n => {
     const details = [...signal(n)];
@@ -274,6 +324,7 @@ function show(s) {
 
 const alarm = WeatherAlarm($("alarm"), $("alarm-on"), $("alarm-note"), el);
 const filters = MessageFilters($, el, () => refresh());
+const events = EventPanel($, el, () => refresh());
 let lost = false, asked = 0;
 async function refresh() {
   const turn = ++asked;
@@ -290,6 +341,11 @@ async function loop() { await refresh(); setTimeout(loop, 2000); }
 
 $("form").addEventListener("submit", async ev => {
   ev.preventDefault();
+  if (filters.view === "direct" && !$("to").value.trim()) {
+    $("alert").textContent = "Messaggio non inviato: scrivi il destinatario, oppure tocca un messaggio per rispondere. Per scrivere a tutti usa un'altra scheda.";
+    $("to").focus();
+    return;
+  }
   try {
     const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json" },
                                         body: JSON.stringify({ board: $("board").value, text: $("text").value, to: $("to").value.trim() }) });
