@@ -11,6 +11,7 @@ from typing import Dict, Iterable, Optional, Tuple
 from .drivers import DRIVERS, Driver
 from .model import Message, Node, Weather
 from .storage import Store
+from .filters import Filter
 from .weather import alert, from_text
 
 STATION_AGE = 7 * 86400  # stazioni che si ritrovano dopo un riavvio
@@ -162,7 +163,7 @@ class Hub:
             self.store.add(message)
         return message
 
-    def snapshot(self) -> dict:
+    def snapshot(self, chosen: Filter = Filter()) -> dict:
         now = time.time()
         with self.lock:
             nodes = sorted((asdict(n) for n in self.nodes.values()), key=lambda n: -n["last_seen"])
@@ -177,5 +178,7 @@ class Hub:
             w["lat"], w["lon"] = self.located.get(call) or self.positions.get(call) or (None, None)
         boards = [{"id": b.id, "name": b.name, "firmware": b.driver.firmware, "status": b.status,
                    "error": b.error, "last_contact": b.last_contact, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
+        calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
+        found = self.store.filtered(chosen, calls, now - 86400)
         return {"now": now, "boards": boards, "nodes": nodes, "weather": weather,
-                "messages": [asdict(m) for m in self.store.last()]}
+                "messages": [asdict(m) for m in found["messages"]], "hidden": found["hidden"], "groups": found["groups"]}

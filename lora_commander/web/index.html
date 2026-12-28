@@ -50,6 +50,14 @@
   #alarm { position:fixed; top:64px; left:50%; transform:translateX(-50%); z-index:4; width:min(560px, calc(100% - 24px)); max-height:60vh; overflow:auto; background:#b3261e; color:#fff; border:2px solid #fff; border-radius:12px; padding:12px 16px; box-shadow:0 4px 16px #0008; display:grid; gap:8px; }
   #alarm .row { display:grid; justify-items:start; text-align:left; width:100%; height:auto; min-height:44px; padding:6px 10px; border-radius:8px; background:#0003; color:#fff; font:inherit; }
   #alarm > .label { justify-self:end; background:#fff; color:#b3261e; }
+  .tabs, .picks { display:flex; flex-wrap:wrap; gap:8px; }
+  .tabs { margin-bottom:12px; }
+  .tabs button, .picks button { min-height:40px; padding:0 14px; border-radius:8px; background:transparent; color:var(--on-surface); border:1px solid var(--outline); }
+  .tabs button[aria-pressed="true"], .picks button[aria-pressed="true"], .tabs button[aria-expanded="true"] { background:var(--primary-container); color:var(--on-primary-container); border-color:transparent; }
+  #filters { padding:8px 16px 16px; margin-bottom:12px; display:grid; gap:4px; }
+  #hidden-note { margin-bottom:12px; }
+  #group-note { margin-bottom:8px; }
+  #filters form { padding:8px 0 0; border:0; }
   .alarm-option { display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer; }
   .alarm-option input { width:20px; height:20px; min-height:0; flex:none; accent-color:var(--primary); }
   .alert1, .alert2 { border-radius:4px; padding:2px 8px; width:fit-content; font-weight:600; }
@@ -138,6 +146,22 @@
     <section><h2>Schede</h2><div id="boards" class="boards"></div></section>
     <section>
       <h2>Messaggi</h2>
+      <div class="tabs" id="tabs" role="group" aria-label="Messaggi da vedere"></div>
+      <div class="panel" id="filters" hidden>
+        <label class="alarm-option"><input type="checkbox" data-filter="all"> A tutti (*)</label>
+        <label class="alarm-option"><input type="checkbox" data-filter="direct"> Diretti a me (DM)</label>
+        <label class="alarm-option"><input type="checkbox" data-filter="others"> Diretti fra altre stazioni</label>
+        <label class="alarm-option"><input type="checkbox" data-filter="group"> Gruppi</label>
+        <div id="group-box">
+          <div class="label muted" id="group-note"></div>
+          <div class="picks" id="picks" role="group" aria-label="Gruppi seguiti"></div>
+          <form id="group-form">
+            <input id="group-new" inputmode="numeric" pattern="[0-9]{1,6}" maxlength="6" required placeholder="Altro gruppo" aria-label="Numero del gruppo" autocomplete="off">
+            <button>Aggiungi</button>
+          </form>
+        </div>
+      </div>
+      <div class="label muted" id="hidden-note" hidden></div>
       <div class="panel">
         <form id="form">
           <select id="board" aria-label="Scheda"></select>
@@ -158,6 +182,7 @@
 <script src="vector.js"></script>
 <script src="map.js"></script>
 <script src="alarm.js"></script>
+<script src="filters.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -205,7 +230,7 @@ function show(s) {
     el("div", "who label", m.sender + (m.recipient ? " → " + m.recipient : "")),
     el("div", "text", m.text),
     el("div", "meta label", [clock(m.ts), names[m.board_id] || m.board_id, ...signal(m)].join(" · ")), ...delivery(m)));
-  $("messages").replaceChildren(...(messages.length ? messages : [el("div", "empty", "Ancora nessun messaggio.")]));
+  $("messages").replaceChildren(...(messages.length ? messages : [el("div", "empty", s.hidden || filters.view ? "Nessun messaggio con questi filtri." : "Ancora nessun messaggio.")]));
 
   const nodes = s.nodes.map(n => {
     const details = [...signal(n)];
@@ -226,6 +251,7 @@ function show(s) {
     return row;
   });
   LoRaMap.update(s);
+  filters.update(s);
   alarm.update(s);
   // Senza una posizione il dato non serve sulla mappa: resta in archivio e compare appena la posizione arriva.
   const waiting = [...new Set(s.weather.filter(w => w.lat === null).map(w => w.station + (w.place ? " (" + w.place + ")" : "")))];
@@ -247,12 +273,16 @@ function show(s) {
 }
 
 const alarm = WeatherAlarm($("alarm"), $("alarm-on"), $("alarm-note"), el);
-let lost = false;
+const filters = MessageFilters($, el, () => refresh());
+let lost = false, asked = 0;
 async function refresh() {
+  const turn = ++asked;
   try {
-    const r = await fetch("api/state");
+    const r = await fetch("api/state?" + filters.query());
     if (!r.ok) throw new Error();
-    show(await r.json());
+    const state = await r.json();
+    if (turn !== asked) return;  // nel frattempo i filtri sono cambiati: vale la richiesta più recente
+    show(state);
     if (lost) { lost = false; $("alert").textContent = ""; }
   } catch (e) { lost = true; $("alert").textContent = "Il programma non risponde."; }
 }

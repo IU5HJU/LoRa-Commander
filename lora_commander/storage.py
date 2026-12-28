@@ -5,14 +5,17 @@ import sqlite3
 import threading
 import time
 from dataclasses import asdict, fields
-from typing import List, Optional
+from typing import Iterable, List, Optional
 
+from .filters import TO_GROUP, Filter
 from .model import DELIVERY, Message, Node, Weather
 
 FIELDS = ("board_id", "direction", "sender", "recipient", "text", "ts", "rssi", "snr", "radio_id", "status", "status_by")
 WEATHER_FIELDS = tuple(f.name for f in fields(Weather))
 STATION_FIELDS = ("board_id", "node_id", "name", "last_seen", "lat", "lon", "battery", "own")
 STATUS_AGE = 2 * 86400  # i codici delle schede si ripetono: una conferma non riguarda messaggi più vecchi
+
+SEARCHED = 5000  # i filtri guardano solo i messaggi più recenti, per restare veloci
 
 
 class Store:
@@ -64,6 +67,20 @@ class Store:
         with self._lock:
             rows = self._db.execute("SELECT * FROM messages ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [Message(**dict(r)) for r in reversed(rows)]
+
+    def filtered(self, chosen: Filter, calls: Iterable[str], since: float, limit: int = 100) -> dict:
+        """Ultimi messaggi ammessi dai filtri, quanti ne nascondono da `since` e i gruppi sentiti di recente."""
+        base, args, view, view_args = chosen.sql(calls)
+        recent = f"(SELECT * FROM messages ORDER BY id DESC LIMIT {SEARCHED})"
+        with self._lock:
+            rows = self._db.execute(f"SELECT * FROM {recent} WHERE {base} AND {view} ORDER BY id DESC LIMIT ?",
+                                    (*args, *view_args, limit)).fetchall()
+            hidden = self._db.execute(f"SELECT count(*) FROM {recent} WHERE ts >= ? AND NOT {base}",
+                                      (since, *args)).fetchone()[0]
+            groups = self._db.execute(f"SELECT recipient FROM {recent} WHERE {TO_GROUP} GROUP BY recipient"
+                                      " ORDER BY count(*) DESC LIMIT 30").fetchall()
+        return {"messages": [Message(**dict(r)) for r in reversed(rows)], "hidden": hidden,
+                "groups": [r[0] for r in groups]}
 
     def add_weather(self, reading: Weather) -> None:
         data = asdict(reading)

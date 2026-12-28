@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Optional
 
 from .drivers import NotConnected
+from .filters import Filter
 from .hub import Hub
 from .maps import TilePack
 from .radar import LAYERS, LayerTimes
@@ -49,7 +50,7 @@ class Handler(BaseHTTPRequestHandler):
         tile = TILE.fullmatch(self.path)
         if self.path == "/":
             self._reply(200, "text/html; charset=utf-8", (WEB / "index.html").read_bytes())
-        elif self.path in ("/map.js", "/vector.js", "/alarm.js"):
+        elif self.path in ("/map.js", "/vector.js", "/alarm.js", "/filters.js"):
             self._reply(200, "text/javascript; charset=utf-8", (WEB / self.path[1:]).read_bytes())
         elif self.path == "/api/map":
             self._json(200, {"pack": self.server.tiles.info if self.server.tiles else None})
@@ -61,8 +62,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._reply(200, self.server.tiles.mime, data, self.server.tiles.encoding)
         elif self.path.startswith("/api/layer/") and self.path[11:] in LAYERS:
             self._json(200, {"time": self.server.layer_times.get(self.path[11:])})
-        elif self.path == "/api/state":
-            self._json(200, self.server.hub.snapshot())
+        elif self.path.partition("?")[0] == "/api/state":
+            self._json(200, self.server.hub.snapshot(Filter.from_query(self.path.partition("?")[2])))
         else:
             self._json(404, {"error": "non trovato"})
 

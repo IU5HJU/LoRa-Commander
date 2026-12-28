@@ -37,6 +37,19 @@ leggere la password. Usarla solo nella rete di casa, non esporla su Internet.
 Con `"web": {"login": false}` la pagina non chiede la password: chiunque sia nella rete può leggere e inviare
 messaggi, quindi far trasmettere le schede vere. Adatto alle prove con schede simulate.
 
+## Filtri di ricezione
+
+Come nell'app MeshCom, sopra i messaggi c'è una scheda per **Tutto**, **Diretti**, **A tutti** e per ogni gruppo. Con il
+pulsante **Filtri** si sceglie che cosa ricevere: messaggi a tutti, diretti a me, diretti fra altre stazioni, gruppi. Se si
+scelgono dei gruppi si vedono solo quelli; se non se ne sceglie nessuno si vedono tutti, come nel nodo MeshCom.
+
+- All'inizio non si nasconde nulla; la scelta vale per il solo browser in cui si fa.
+- I filtri cambiano solo ciò che si vede: tutto resta in archivio, e meteo e posizioni si usano comunque. Una riga dice
+  quanti messaggi sono nascosti. Quelli inviati da qui si vedono sempre.
+  I filtri cercano negli ultimi 5000 messaggi.
+- In Wi-Fi la scheda passa al programma tutti i messaggi. In Bluetooth passa solo quelli ammessi dai gruppi impostati
+  nella scheda stessa (`--setgrc`, `--nomsgall`).
+
 ## APRS a 144.800 con una radio
 
 Con Dire Wolf, Hamlib e una scheda audio (SCU-17 o simile) le posizioni APRS ricevute compaiono sulla mappa:
