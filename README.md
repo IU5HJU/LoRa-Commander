@@ -102,6 +102,7 @@ torna a sentirsi, e se poi tace di nuovo avvisa ancora. La pagina deve restare a
 silenzio di chi è in campo. Con il menu sotto l'operatore, o scrivendo per esempio `N0CALL-9`, mappa, avviso di silenzio e
 posizioni nel registro seguono **solo quell'apparato** (anche più d'uno: `N0CALL-9 N0CALL-7`). I messaggi si vedono comunque da
 tutti, ma quelli scritti da un altro apparato non contano come contatto. L'avviso vale così anche per un proprio apparato in campo.
+Una **stazione meteo APRS** trasmette anche se l'operatore non c'è: la sua posizione e le sue misure non valgono come contatto, a meno di sceglierla nel menu.
 
 Accanto al nome c'è l'ultimo contatto (messaggio, posizione, misura o conferma di consegna) e, se è più vecchia, l'età della posizione. **Un nodo
 MeshCom di fabbrica manda la posizione ogni 30 minuti**: per questo il preallarme parte da 45.

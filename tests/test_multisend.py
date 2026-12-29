@@ -8,8 +8,9 @@ import unittest
 import urllib.error
 import urllib.request
 import zipfile
+from unittest import mock
 
-from lora_commander import multisend
+from lora_commander import aprs, multisend
 from lora_commander.events import Event
 from lora_commander.filters import Filter
 from lora_commander.drivers.aprs import AprsDriver
@@ -202,6 +203,31 @@ class MultiSendTest(unittest.TestCase):
             hub.boards[board].node(Node(board, call, last_seen=time.time(), lat=1, lon=1))
             hub.boards[board].weather(Weather(board, call, "sensor", time.time(), temp=10.0))
         self.assertEqual([(r["device"], r["why"]) for r in hub.snapshot()["event"]["recipients"]], [("", "weather"), ("N2OP-3", "")])  # un nodo MeshCom con un sensore riceve
+
+    def test_a_weather_station_is_not_a_contact(self):
+        hub = Hub([{"id": "v", "driver": "aprs", "options": {"callsign": "N0ME-8"}}, {"id": "i", "driver": "aprs", "options": {"callsign": "N0ME-7", "source": "internet"}},
+                   {"id": "m", "driver": "simulator"}], Store())
+        hub.change_event("open", name="X", calls="N1OP N2OP")
+        number, now = hub.event.id, time.time()
+        def packet(board, call, info, ago=0):
+            with mock.patch("lora_commander.drivers.aprs.time.time", return_value=now - ago):
+                hub.boards[board].driver.handle(aprs.build_frame(call, "APZTST", [], info), hub.boards[board])
+        wx, car = b"!4343.68N/01053.87E_090/005g010t050h50b10132", b"!4343.68N/01053.87E>auto"
+        def see():
+            s = hub.snapshot()
+            return s["event"]["contacts"]["N1OP"], s["event"]["online"].get("N1OP"), s["event"]["levels"]["N1OP"], [n["node_id"] for n in s["nodes"] if n["operator"] and n["node_id"].startswith("N1OP")]
+        packet("v", "N1OP-3", wx)
+        packet("i", "N1OP-3", wx)
+        self.assertEqual(see(), (None, None, "wait", []))
+        self.assertEqual(hub.store.event_positions(number), [])
+        self.assertTrue(hub.snapshot()["event"]["heard"]["N1OP"][0]["weather"])
+        packet("v", "N1OP-9", car, 600)
+        self.assertEqual(see(), (now - 600, None, "ok", ["N1OP-9"]))
+        hub.boards["m"].node(Node("m", "N2OP-3", last_seen=now, lat=1, lon=1))  # un nodo MeshCom con un sensore è un apparato come gli altri
+        hub.boards["m"].weather(Weather("m", "N2OP-3", "sensor", now, temp=10.0))
+        self.assertEqual(hub.snapshot()["event"]["contacts"]["N2OP"], now)
+        hub.change_event("device", number, calls="N1OP-3")  # scelta apposta: vale
+        self.assertEqual(see(), (now, now, "ok", ["N1OP-3", "N1OP-3"]))
 
     def test_recipients_from_the_boards_that_transmit(self):
         self.hub.store.add(Message("m", "rx", "N1OP-2", "x", ts=50))

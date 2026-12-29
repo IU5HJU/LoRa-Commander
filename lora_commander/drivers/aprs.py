@@ -170,13 +170,13 @@ class AprsDriver(Driver):
         # Un iGate LoRa con APRS-IS acceso manda anche ciò che prende da Internet: si riconosce dal percorso.
         internet = self.internet or any(p.startswith(("qA", "TCPIP", "TCPXX")) for p in frame.path)
         network = aprs.device_network(packet.device) if internet else None  # via radio la rete è quella della scheda
-        sink.node(Node(self.board_id, packet.sender, name=packet.sender, last_seen=now, lat=packet.lat,
-                       lon=packet.lon, comment=packet.comment or None, own=own and not internet, internet=internet, network=network))
-        if packet.symbol == "_":
+        if packet.symbol == "_":  # prima della posizione: così si sa già che è una stazione meteo
             reading = from_aprs(self.board_id, packet.sender, packet.comment, now)
             if reading:
                 reading.internet, reading.network = internet, network
                 sink.weather(reading)
+        sink.node(Node(self.board_id, packet.sender, name=packet.sender, last_seen=now, lat=packet.lat,
+                       lon=packet.lon, comment=packet.comment or None, own=own and not internet, internet=internet, network=network))
         if own and not internet and packet.kind == "message" and frame.repeated:
             self._outcome(packet.number, packet.addressee, "heard", frame.repeated[0], sink)
         if packet.kind in ("ack", "rej") and not own:

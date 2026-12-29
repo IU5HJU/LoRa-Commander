@@ -37,7 +37,7 @@ window.EventPanel = function ($, el, changed) {
     const heard = event.heard[call] || [], chosen = event.devices[call] || [];
     if (heard.length < 2 && !chosen.length) return [];
     const list = document.createElement("select"), options = new Map([[call, "Segui tutti i suoi apparati"]]);
-    for (const d of heard) options.set(d.id, "Segui solo " + d.id + " · " + LoRaMap.age(s.now - d.ts) + (d.internet ? " (Internet)" : ""));
+    for (const d of heard) options.set(d.id, "Segui solo " + d.id + " · " + LoRaMap.age(s.now - d.ts) + (d.internet ? " (Internet)" : "") + (d.weather ? " · stazione meteo" : ""));
     const current = chosen.join(" ") || call;
     if (!options.has(current)) options.set(current, "Segui solo " + chosen.join(", "));
     list.replaceChildren(...[...options].map(([value, text]) => new Option(text, value)));

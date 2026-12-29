@@ -68,7 +68,7 @@ class Board:
             self.hub.nodes[key] = node
             self.hub.name_radio(node)
             event = self.hub.event
-            operator = event and event.follows(self.hub.device(node.board_id, node.node_id))
+            operator = event and self.hub.counts(event, node.board_id, node.node_id)
             # Da Internet contano solo gli operatori dell'evento: le altre stazioni non vanno in archivio.
             if node.lat is None or (node.internet and not operator):
                 return
@@ -583,6 +583,18 @@ class Hub:
             self.store.add(message)
         return message
 
+    def weather_stations(self) -> set:
+        """Scheda e nominativo delle stazioni meteo APRS: trasmettono da sole, anche se l'operatore non c'è, e di solito non ricevono messaggi.
+        I nodi MeshCom con un sensore no: sono apparati come gli altri."""
+        boards = [b.id for b in self.boards.values() if isinstance(b.driver, AprsDriver)]
+        return {(board, w.station.upper()) for w in list(self.weather.values()) if w.board_id in boards for board in boards}
+
+    def counts(self, event: Event, board_id: str, node_id: str, automatic: Optional[set] = None) -> bool:
+        """Sentire questo apparato è un contatto con il suo operatore? Una stazione meteo solo se è stata scelta nell'evento."""
+        station = self.device(board_id, node_id, event)
+        automatic = self.weather_stations() if automatic is None else automatic
+        return event.follows(station) and ((board_id, node_id.upper()) not in automatic or node_id.upper() in event.devices.get(base(node_id), []))
+
     def recipients(self, event: Event, stations: Iterable[dict]) -> List[dict]:
         """Con quale scheda e a quale apparato scrivere a ogni operatore. Conta ciò che ha sentito ogni scheda che trasmette."""
         boards = {b.id: b for b in self.boards.values() if b.driver.max_text_bytes}
@@ -593,10 +605,9 @@ class Hub:
             key, old = (d["board"], d["id"]), heard.get((d["board"], d["id"]))
             if d["board"] in boards and (not old or (not d["internet"], d["ts"]) > (not old["internet"], old["ts"])):
                 heard[key] = {**d, "internet": bool(d["internet"])}
-        # in APRS chi trasmette il meteo è una stazione automatica, che di solito non riceve messaggi; i nodi MeshCom con un sensore invece sì
-        weather = {w.station.upper() for w in self.weather.values() if w.board_id in self.boards and isinstance(self.boards[w.board_id].driver, AprsDriver)}
-        for (board, station), d in heard.items():
-            d["weather"] = station in weather and isinstance(self.boards[board].driver, AprsDriver)
+        automatic = self.weather_stations()
+        for key, d in heard.items():
+            d["weather"] = key in automatic
         return recipients(event, heard.values(), [getattr(b.driver, "callsign", "") for b in self.boards.values()], [k for k, b in boards.items() if b.status == "online"])
 
     @property
@@ -645,7 +656,7 @@ class Hub:
             if action in ("open", "reopen", "close") and not self.clock.state()["ok"]:
                 self.store.event_step(event.id, "clock", [])
             for node in self.nodes.values():  # da dove parte ogni operatore
-                if node.lat is not None and base(self.device(node.board_id, node.node_id, event)) in touched and event.follows(self.device(node.board_id, node.node_id, event)):
+                if node.lat is not None and base(self.device(node.board_id, node.node_id, event)) in touched and self.counts(event, node.board_id, node.node_id):
                     self.keep_position(event, node)
 
     def _free_radios(self, action: str, calls: str) -> None:
@@ -763,12 +774,16 @@ class Hub:
         info = None
         if event:
             contacts = {call: None for call in event.members}
-            heard = [(n["station"], n["last_seen"]) for n in nodes] + [(w["station"], w["ts"]) for w in weather if not w["internet"]]
+            automatic = self.weather_stations()
+            for n in nodes + far:
+                n["operator"] = self.counts(event, n["board_id"], n["node_id"], automatic)
+            heard = [(n["station"], n["last_seen"]) for n in nodes if n["operator"]]
+            heard += [(w["station"], w["ts"]) for w in weather if not w["internet"] and self.counts(event, w["board_id"], w["station"], automatic)]
             for call, ts in [*heard, *found["contacts"].items()]:
                 if event.follows(call):
                     contacts[base(call)] = max(ts, contacts[base(call)] or 0)
             via_net = {}
-            for call, ts in [*((n["node_id"], n["last_seen"]) for n in far), *found["contacts_net"].items()]:
+            for call, ts in [*((n["node_id"], n["last_seen"]) for n in far if n["operator"]), *found["contacts_net"].items()]:
                 if event.follows(call):
                     via_net[base(call)] = max(ts, via_net.get(base(call), 0))
             levels = event.levels({c: max(ts or 0, via_net.get(c, 0)) or None for c, ts in contacts.items()}, calls, now,
@@ -784,13 +799,12 @@ class Hub:
                 if base(call) in contacts and "-" in call:
                     known = devices.setdefault(base(call), {})
                     if call.upper() not in known or ts > known[call.upper()]["ts"]:
-                        known[call.upper()] = {"id": call.upper(), "ts": ts, "internet": net}
+                        known[call.upper()] = {"id": call.upper(), "ts": ts, "internet": net, "weather": call.upper() in {c for _, c in automatic}}
             info = {**asdict(event), "heard": {c: sorted(d.values(), key=lambda x: x["id"]) for c, d in devices.items()}, "pending": found["pending"], "contacts": contacts, "online": via_net, "confirmed": confirmed, "levels": levels,
                     "recipients": self.recipients(event, everyone),
                     "points": [asdict(p) for p in self.store.event_points(event.id) if p.removed is None],
                     "rivers": self.store.event_rivers(event.id)}
             for n in nodes + far:
-                n["operator"] = event.follows(n["station"])
                 n["level"] = levels[base(n["station"])] if n["operator"] else ""
                 n["confirmed"] = found["confirmed"].get(n["node_id"].upper()) if n["operator"] else None  # non è una posizione: last_seen resta quello
         # l'avviso guarda solo i dati via radio, qualunque mappa sia aperta
