@@ -10,6 +10,8 @@ La centrale li riceve via radio. Il formato non dipende dalla radio né dal mode
 
 ## Come si accende
 
+Installazione della centrale passo per passo: [centrale.md](centrale.md) ([PDF](centrale.pdf)).
+
 Una scheda in più nel `config.json`, da una parte `bridge` e dall'altra `central`, con la **stessa chiave**:
 
 ```json

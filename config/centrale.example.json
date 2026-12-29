@@ -1,0 +1,7 @@
+{
+  "web": {"user": "lora", "password": "CAMBIAMI"},
+  "boards": [
+    {"id": "centrale", "name": "Bollettini dal ponte", "driver": "bulletin",
+     "options": {"role": "central", "callsign": "N0CALL-5", "key": "LA-CHIAVE-DEL-PONTE", "speed": 9600, "tx": false}}
+  ]
+}

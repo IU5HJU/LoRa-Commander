@@ -5,9 +5,11 @@ __pycache__/
 /dist/
 .venv/
 *.db
+*.db-*
 *.mbtiles
 *.pmtiles
 /config.json
 /radio.json
 /radioid.new
 /archivio/
+/modem.conf

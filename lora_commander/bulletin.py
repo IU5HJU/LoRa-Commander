@@ -111,6 +111,7 @@ def pack(kind: str, now: float, records: Iterable[str], sender: str, key: bytes,
 
 
 def read(info: bytes, sender: str, key: bytes) -> Packet:
+    info = info.rstrip(b"\r\n")  # certi modem aggiungono un a capo
     try:
         text, _, sign = info.decode("ascii").rpartition(" ")
     except UnicodeDecodeError as error:

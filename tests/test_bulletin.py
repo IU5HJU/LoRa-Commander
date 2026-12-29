@@ -112,6 +112,10 @@ class BulletinTest(unittest.TestCase):
                 self.assertTrue(central.receive(info, "N0PNT-1"))
             self.assertEqual(central.rivers["TOS00000001"]["ts"], NOW - 600)
 
+    def test_newline_added_by_the_modem(self):
+        info = self.bridge.compose(NOW, [river(1)])[0]
+        self.assertTrue(self.central.receive(info + b"\r\n", "N0PNT-1"))
+
     def test_threshold_is_told_at_once(self):
         self.bridge.compose(NOW, [river(1), river(2, 3.5)])
         self.assertFalse(self.bridge.raised([river(1, 2.9), river(2, 3.6)]))

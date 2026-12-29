@@ -178,7 +178,7 @@ quali operatori non si possono più verificare.
 - Se è fermo solo APRS-IS, l'avviso lo dice e gli operatori seguono le stesse regole.
 
 **Bollettini via radio**: una stazione ponte che ha ancora Internet può mandare fiumi, operatori e terremoti a una centrale isolata, ogni 15 minuti o in
-Tempo Reale. L'allarme dei fiumi torna a suonare. Provato fra due programmi, **non ancora in radio**: vedi [docs/bollettini.md](docs/bollettini.md).
+Tempo Reale. L'allarme dei fiumi torna a suonare. Provato fra due programmi, **non ancora in radio**: vedi [docs/bollettini.md](docs/bollettini.md); per installare la centrale, [docs/centrale.md](docs/centrale.md) ([PDF](docs/centrale.pdf)).
 
 ## L'orologio
 

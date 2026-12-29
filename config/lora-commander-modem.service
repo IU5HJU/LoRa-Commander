@@ -1,0 +1,20 @@
+# Modem dei bollettini via radio: istruzioni in docs/centrale.md
+[Unit]
+Description=Dire Wolf per i bollettini di LoRa-Commander
+After=sound.target
+
+[Service]
+User=pi
+Group=pi
+SupplementaryGroups=audio dialout
+WorkingDirectory=/home/pi/LoRa-Commander
+# Chi raggiunge la porta del modem potrebbe trasmettere: entrano solo i programmi di questo computer.
+ExecStartPre=+/usr/sbin/nft "add table inet lora_modem; delete table inet lora_modem; add table inet lora_modem; add chain inet lora_modem input { type filter hook input priority 0; }; add rule inet lora_modem input iifname != lo tcp dport 8021 drop"
+ExecStart=/usr/bin/env direwolf -t 0 -q hd -c modem.conf
+ExecStopPost=+-/usr/sbin/nft delete table inet lora_modem
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
