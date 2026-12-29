@@ -36,6 +36,7 @@ function show() {
     el("div", "head", el("div", "title", b.name), el("span", "chip label " + b.status, STATUS[b.status])),
     el("div", "label muted", [b.firmware, b.info].filter(Boolean).join(" · ") + " · " + (b.error || (b.last_contact ? "ultimo dato " + ago(b.last_contact) : "nessun dato ricevuto"))))));
 
+  LoRaDmr.show(s);
   const copy = s.backup, row = (title, text, late) => el("div", "", el("div", "body", el("div", "title", title), el("div", "label " + (late ? "late" : "muted"), text)));
   const feed = f => !f ? "non richiesta" : f.failed ? "non raggiungibile" + (f.time ? ", dati di " + ago(f.time) : "") : f.time ? "dati di " + ago(f.time) : "scarico…";
   put("sources", [
@@ -69,7 +70,7 @@ function show() {
   const colored = r => { const e = el("span", "chip label road", r.level || !r.drill ? T.ROAD[r.level][0] : ""); e.style.borderLeftColor = r.drill ? "#6b7280" : T.ROAD[r.level][1]; return [e]; };
   natural("roads", s.roads, T.roadLines, "Ultime 24 ore, da messaggi via radio: non è una fonte ufficiale e la fine di un problema di solito non viene comunicata. In mappa restano 3 ore dopo l'ultimo avviso.", "avviso", "avvisi", "Nessun avviso sulle strade.", colored);
 
-  const [nodes, all] = pick(s.nodes.slice().sort((a, b) => (a.internet ? 1 : 0) - (b.internet ? 1 : 0) || b.last_seen - a.last_seen), words, n => (n.name || "") + " " + n.node_id + " " + (n.comment || ""));
+  const [nodes, all] = pick(s.nodes.filter(n => n.board_id !== "dmr").sort((a, b) => (a.internet ? 1 : 0) - (b.internet ? 1 : 0) || b.last_seen - a.last_seen), words, n => (n.name || "") + " " + n.node_id + " " + (n.comment || ""));
   $("nodes-note").textContent = counted(all, all === 1 ? "stazione" : "stazioni");
   put("nodes", nodes.length ? nodes.map(n => {
     const from = (names[n.board_id] || n.board_id) + (n.network ? " · " + n.network : "");
@@ -91,4 +92,4 @@ async function loop() {
   } catch (e) { $("alert").textContent = "Il programma non risponde."; }
   setTimeout(loop, 5000);
 }
-loop();
+addEventListener("DOMContentLoaded", loop);  // dopo dmr.js

@@ -164,6 +164,8 @@
 
   // Strade: un rombo del colore dell'avviso con la sigla. La posizione viene dai comuni nominati: è indicativa.
   const roadButton = document.getElementById("roads");
+  const dmrButton = document.getElementById("dmr");
+  let dmrOn = localStorage.getItem("mapDmr") !== "no", nodesNow = [];  // le radio DMR sono stazioni come le altre, ma si possono nascondere
   let roads = [], roadsOn = localStorage.getItem("mapRoads") !== "no", chosenRoad = null;
   const roadLines = r => LoRaText.roadLines(r, now), roadsHere = () => roads.filter(r => r.current && r.lat !== null && (r.radio || mode === "osm"));
   function drawRoad(r, x, y) {
@@ -324,9 +326,12 @@
   }
 
   // Operatore dell'evento: verde se si sente, rosso se non si sente più, grigio un suo apparato spento mentre un altro si sente.
-  const pointColor = p => !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.level === "alarm" ? "#b3261e" : p.level === "warn" ? "#f2c200" : now - Math.max(p.last_seen, p.confirmed || 0) > silentAfter ? "#6b7280" : "#1b7f3b";
+  // Radio DMR: un colore solo loro, mai il rosso degli operatori in silenzio; grigie dopo un'ora.
+  const pointColor = p => p.board_id === "dmr" ? (now - p.last_seen > 3600 ? "#6b7280" : "#00838f") : !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.level === "alarm" ? "#b3261e" : p.level === "warn" ? "#f2c200" : now - Math.max(p.last_seen, p.confirmed || 0) > silentAfter ? "#6b7280" : "#1b7f3b";
+  const dmrShown = n => n.board_id !== "dmr" || dmrOn;
   function pointName(p) {
     const name = (p.name || p.node_id) + (p.internet ? " (" + (p.network ? p.network + ", " : "") + "Internet)" : "");
+    if (p.board_id === "dmr") return name + (now - p.last_seen > 600 ? " · " + age(now - p.last_seen) : "");
     if (!p.operator || p.own) return name;
     return (p.level === "alarm" || p.level === "warn" ? "⚠ " : "") + name + " · " + (p.confirmed > p.last_seen ? "conferma " + age(now - p.confirmed) : age(now - p.last_seen)) + (p.located && Math.max(p.last_seen, p.confirmed || 0) - p.located > 600 ? " · posizione di " + age(now - p.located) : "");
   }
@@ -550,6 +555,11 @@
     volcanoesOn = !volcanoesOn; localStorage.setItem("mapVolcanoes", volcanoesOn ? "si" : "no");
     volcanoButton.setAttribute("aria-pressed", String(volcanoesOn)); redraw();
   };
+  dmrButton.setAttribute("aria-pressed", String(dmrOn));
+  dmrButton.addEventListener("click", () => {
+    dmrOn = !dmrOn; localStorage.setItem("mapDmr", dmrOn ? "si" : "no");
+    dmrButton.setAttribute("aria-pressed", String(dmrOn)); points = nodesNow.filter(dmrShown); redraw();
+  });
   roadButton.setAttribute("aria-pressed", String(roadsOn));
   roadButton.onclick = () => {
     roadsOn = !roadsOn; localStorage.setItem("mapRoads", roadsOn ? "si" : "no");
@@ -592,8 +602,10 @@
       const hadNone = !points.length;
       now = state.now; weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes; roads = state.roads; rivers = state.rivers; marks = state.event ? state.event.points : [];
       silentAfter = state.settings.silence_warn * 60;
-      points = state.nodes.filter(here).filter(n => !n.double && n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own))
+      dmrButton.hidden = !state.boards.some(b => b.id === "dmr");
+      nodesNow = state.nodes.filter(here).filter(n => !n.double && n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own))
         .sort((a, b) => (b.internet ? 1 : 0) - (a.internet ? 1 : 0) || (a.operator ? 1 : 0) - (b.operator ? 1 : 0) || GRAVITY.indexOf(a.level) - GRAVITY.indexOf(b.level) || a.last_seen - b.last_seen);  // i più importanti sopra, poi i più recenti
+      points = nodesNow.filter(dmrShown);
       const entered = onlyEvent !== restricted && (onlyEvent || !moved);
       restricted = onlyEvent;
       if (entered && points.length && Date.now() > pinned) { fit(); return; }  // entrando nell'evento si inquadrano gli operatori

@@ -56,7 +56,7 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(200, "text/html; charset=utf-8", (WEB / "motore.html").read_bytes())
         elif self.path == "/style.css":
             self._reply(200, "text/css; charset=utf-8", (WEB / "style.css").read_bytes())
-        elif self.path in ("/texts.js", "/motore.js", "/map.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js", "/points.js", "/rivers.js", "/multisend.js", "/radio.js"):
+        elif self.path in ("/texts.js", "/motore.js", "/map.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js", "/points.js", "/rivers.js", "/multisend.js", "/radio.js", "/dmr.js"):
             self._reply(200, "text/javascript; charset=utf-8", (WEB / self.path[1:]).read_bytes())
         elif self.path == "/api/radio":
             self._json(200, self.server.hub.radio_state())
@@ -88,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._authorized():
             return
-        if self.path not in ("/api/send", "/api/sending", "/api/point", "/api/rivers", "/api/event", "/api/settings", "/api/radio"):
+        if self.path not in ("/api/send", "/api/sending", "/api/point", "/api/rivers", "/api/event", "/api/settings", "/api/radio", "/api/dmr"):
             return self._json(404, {"error": "non trovato"})
         # Solo JSON: un modulo di un altro sito non può far trasmettere la scheda.
         if self.headers.get_content_type() != "application/json":
@@ -107,6 +107,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True})
             if self.path == "/api/settings":
                 self.server.hub.change_settings(data)
+                return self._json(200, {"ok": True})
+            if self.path == "/api/dmr":
+                self.server.hub.change_dmr(data)
                 return self._json(200, {"ok": True})
             if self.path == "/api/radio":
                 cat, action, found = self.server.hub.cat, data["action"], None

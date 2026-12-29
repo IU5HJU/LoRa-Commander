@@ -17,12 +17,13 @@ from .model import Message, Node, Weather
 from .storage import Store
 from .cat import Cat
 from .drivers.aprs import DESTINATION
+from .drivers.dmr import DmrDriver
 from .clock import Clock
 from .events import Event, base, read_devices
 from .report import event_report
 from .filters import Filter
 from .multisend import MultiSend, recipients
-from . import afsk, aprs, backup, direwolf, points, quakes, radio, rivers, roads, settings, volcanoes
+from . import afsk, aprs, backup, direwolf, dmr, points, quakes, radio, rivers, roads, settings, volcanoes
 from .places import locator
 from .weather import alert, from_text
 
@@ -184,6 +185,8 @@ class Hub:
         self.radio = {**radio.DEFAULT, **(store.settings().get("radio") or {})}
         self.radio_file, self.cards = radio_file, radio.cards
         self.cat = Cat(store.settings().get("cat"), self.save_cat, ptt=lambda: self.radio["port"])
+        self.dmr = {**dmr.DEFAULT, **(store.settings().get("dmr") or {})}
+        self.dmr_lock, self.dmr_run = threading.Lock(), None
         self.clock = Clock()
         self.quakes = store.quakes_since(time.time() - quakes.SHOWN)
         self.feed = quakes.Feed()
@@ -200,14 +203,16 @@ class Hub:
             if cfg.get("enabled") is False:  # preparata nel config ma non ancora in uso
                 continue
             board_id = str(cfg.get("id", ""))
-            if not board_id or board_id in self.boards:
-                raise ValueError(f"id di scheda mancante o ripetuto: {board_id!r}")
+            if not board_id or board_id in self.boards or board_id == dmr.BOARD:
+                raise ValueError(f"id di scheda mancante, ripetuto o riservato: {board_id!r}")
             if cfg.get("driver") not in DRIVERS:
                 raise ValueError(f"scheda {board_id}: driver sconosciuto {cfg.get('driver')!r}")
             driver = DRIVERS[cfg["driver"]](board_id, cfg.get("options", {}))
             if cfg.get("network"):  # per esempio "LoRa APRS" per una scheda collegata con lo stesso driver
                 driver.network = str(cfg["network"])
             self.boards[board_id] = Board(self, board_id, str(cfg.get("name", board_id)), driver)
+        if self.dmr["on"]:
+            self.boards[dmr.BOARD] = Board(self, dmr.BOARD, "Radio DMR", DmrDriver(dmr.BOARD, self.dmr))
         try:
             self.apply_radio()
         except (ValueError, OSError) as exc:  # una radio sbagliata non deve fermare tutto il resto
@@ -226,6 +231,7 @@ class Hub:
                 self.located[node.node_id.upper()] = (node.lat, node.lon)
             if node.board_id in self.boards and now - node.last_seen < STATION_AGE:
                 self.nodes[node.board_id, node.node_id, node.internet] = node
+        self._name_dmr()
         for w in store.weather_since(now - WEATHER_AGE):
             if w.board_id in self.boards:
                 self.weather[w.board_id, w.station, w.source, w.place, False] = w
@@ -244,6 +250,57 @@ class Hub:
                 new = self.radio_file.with_suffix(".new")
                 new.write_text(text, encoding="utf-8")
                 new.replace(self.radio_file)
+
+    def _name_dmr(self) -> None:
+        """Il nome del gruppo può cambiare: vale anche per le radio già sentite."""
+        for node in self.nodes.values():
+            if node.board_id == dmr.BOARD:
+                node.name = dmr.label(self.dmr, node.node_id)
+
+    def change_dmr(self, data: dict) -> None:
+        new = dmr.checked(data)
+        with self.dmr_lock:
+            if new["on"] and not dmr.program():
+                raise ValueError("dsd-fme non è installato: le istruzioni sono in docs/dmr.md")
+            self.store.save_settings({"dmr": new})
+            self._stop_dmr()
+            with self.lock:
+                self.dmr = new
+                boards = {k: b for k, b in self.boards.items() if k != dmr.BOARD}
+                if new["on"]:
+                    boards[dmr.BOARD] = Board(self, dmr.BOARD, "Radio DMR", DmrDriver(dmr.BOARD, new))
+                    since = time.time() - STATION_AGE
+                    for node in self.store.stations_since(since):
+                        if node.board_id == dmr.BOARD:
+                            self.nodes.setdefault((node.board_id, node.node_id, node.internet), node)
+                else:
+                    for key in [k for k in self.nodes if k[0] == dmr.BOARD]:
+                        del self.nodes[key]
+                self.boards = boards  # un dizionario nuovo: gli altri thread possono scorrere quello vecchio
+                self._name_dmr()
+            self._start_dmr()
+
+    def _start_dmr(self) -> None:
+        board = self.boards.get(dmr.BOARD)
+        if board and not self._stop.is_set():
+            stop = threading.Event()
+            thread = threading.Thread(target=board.supervise, args=(stop, *self._delays), name="board-dmr", daemon=True)
+            self.dmr_run = (stop, thread)
+            thread.start()
+
+    def _stop_dmr(self) -> None:
+        """Aspetta che dsd-fme lasci la chiavetta: ce n'è una sola."""
+        if self.dmr_run:
+            stop, thread = self.dmr_run
+            stop.set()
+            thread.join(12)
+            self.dmr_run = None
+
+    def dmr_state(self) -> dict:
+        board = self.boards.get(dmr.BOARD)
+        driver = board and board.driver
+        return {**self.dmr, "installed": bool(dmr.program()), "heard": driver.heard or None if driver else None,
+                "fixes": driver.fixes if driver else 0, "discarded": driver.discarded if driver else 0}
 
     def _volume(self) -> Optional[dict]:
         try:
@@ -343,7 +400,10 @@ class Hub:
 
     def start(self) -> None:
         self.cat.start()
+        self._start_dmr()
         for board in self.boards.values():
+            if board.id == dmr.BOARD:
+                continue
             thread = threading.Thread(target=board.supervise, args=(self._stop, *self._delays),
                                       name=f"board-{board.id}", daemon=True)
             self._threads.append(thread)
@@ -352,6 +412,8 @@ class Hub:
     def stop(self) -> None:
         self._stop.set()
         self.cat.stop()
+        with self.dmr_lock:
+            self._stop_dmr()
         for thread in [*self._threads, *(x.thread for x in (self.multi, self.feed, self.vona, self.rivers, self.cat) if x.thread)]:  # chiudere a metà di uno scaricamento fa cadere Python
             thread.join(timeout=5)
 
@@ -592,5 +654,5 @@ class Hub:
                 "river_alarms": river_alarms, "river_times": {r.code: r.ts for r in levels_now if r.level is not None},
                 "river_feed": self.rivers.state() if internet or watch_rivers else None,
                 "now": now, "clock": self.clock.state(), "backup": backup.state(), "boards": boards, "nodes": nodes + far, "weather": weather,
-                "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,
+                "dmr": self.dmr_state(), "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

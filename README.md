@@ -183,6 +183,11 @@ radio: [docs/aprs.md](docs/aprs.md#lora-aprs-a-433775-mhz).
 Con Dire Wolf e una scheda audio (SCU-17 o simile) le stazioni APRS ricevute compaiono sulla mappa, e a trasmissione accesa si inviano messaggi con ripetitore e conferma:
 [docs/aprs.md](docs/aprs.md).
 
+## Radio DMR con una chiavetta SDR
+
+Con una chiavetta RTL-SDR e dsd-fme si vedono sulla mappa le radio DMR del proprio gruppo che trasmettono la posizione. Frequenza e nome del gruppo
+si scrivono nella pagina **Motore**. Solo ricezione, senza voce: istruzioni e limiti in [docs/dmr.md](docs/dmr.md).
+
 ## La mappa
 
 Il pulsante **Strati** sceglie che cosa si vede: punti dell'evento, meteo, vento, terremoti, vulcani, strade e, sulla mappa Internet, pioggia e temperatura.
