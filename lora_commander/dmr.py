@@ -5,11 +5,13 @@ La voce non si ascolta e non si registra.
 """
 from __future__ import annotations
 
+import math
 import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from statistics import median
+from typing import List, Optional
 
 # Ogni rete ha la sua frequenza, il suo gruppo e i suoi nomi. Quelle civili sono le normali, le radioamatoriali un caso eccezionale.
 KINDS = ("civil", "ham")
@@ -20,6 +22,9 @@ CALL = re.compile(r"(?:[A-Z]{1,2}|[A-Z][0-9]|[0-9][A-Z])[0-9][A-Z]{2,4}")  # nom
 NAME = 8  # caratteri del nome accanto all'ID
 AGAIN = 15.0  # secondi: sotto, la stessa radio è un secondo tentativo e non un altro giro
 LOW, HIGH = 24.0, 1766.0  # MHz che le chiavette con R820T ricevono
+FASTEST, MARGIN = 300.0, 1.0  # km/h e km: oltre, nemmeno un elicottero
+FAR = 100.0  # km dalle altre radio della rete
+HOLD, APART, NEAR = 3600.0, 5.0, 20.0  # una posizione dubbia aspetta un'ora la conferma, che deve arrivare dopo 5 secondi e entro 20 km
 AREA = (34.0, 49.0, 5.0, 20.0)  # Italia e dintorni: un pacchetto rovinato mette la radio dall'altra parte del mondo
 
 
@@ -130,6 +135,45 @@ def named(radios: dict, radio: str, name: str) -> dict:
 def label(network: dict, radio: str, call: str = "") -> str:
     """L'ID c'è sempre: «GRUPPO 1 · 1234 Alfa». Senza un nome si mostra il nominativo, se si conosce."""
     return f"{network['group']} · {radio} {network['radios'].get(radio) or call}".rstrip()
+
+
+def distance(a: tuple, b: tuple) -> float:
+    """km fra due punti (latitudine, longitudine): basta l'approssimazione piana."""
+    return math.hypot(a[0] - b[0], (a[1] - b[1]) * math.cos(math.radians(a[0]))) * 111.2
+
+
+def doubt(place: tuple, now: float, last: Optional[tuple], others: List[tuple], known: bool) -> str:
+    """Perché una posizione non convince, o "": dsd-fme lascia passare anche pacchetti con il codice di controllo sbagliato.
+    last: ultima posizione e ora della radio; others: dove sono le altre della rete; known: la radio è stata scritta a mano."""
+    if last and distance(last[:2], place) > MARGIN + FASTEST * max(0.0, now - last[2]) / 3600:
+        return "salto impossibile"
+    if len(others) >= 3 and not (last and distance(last[:2], place) <= FAR):
+        if distance((median(o[0] for o in others), median(o[1] for o in others)), place) > FAR:
+            return "lontana dal gruppo"
+    return "" if last or known else "radio nuova"
+
+
+class Held:
+    """Le posizioni dubbie, in sospeso finché una seconda trasmissione della stessa radio non le conferma."""
+
+    def __init__(self) -> None:
+        self._places = {}
+
+    def accept(self, radio: str, place: tuple, now: float, reason: str) -> bool:
+        first = self._places.pop(radio, None)
+        if not reason:
+            return True
+        if first and now - first[2] < HOLD:
+            if now - first[2] < APART:  # lo stesso pacchetto letto due volte non è una conferma
+                self._places[radio] = first
+                return False
+            if distance(first[:2], place) <= min(NEAR, MARGIN + FASTEST * (now - first[2]) / 3600):
+                return True
+        self._places[radio] = (*place, now)
+        return False
+
+    def radios(self, now: float) -> List[str]:
+        return sorted((r for r, p in list(self._places.items()) if now - p[2] < HOLD), key=int)
 
 
 class Rounds:

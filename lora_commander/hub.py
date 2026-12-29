@@ -316,10 +316,20 @@ class Hub:
                 key = dmr.board_id(network)
                 board = present.get(key)
                 if board is None or board.driver.frequency != network["frequency"]:
-                    board = Board(self, key, "", DmrDriver(key, {"frequency": network["frequency"]}))
+                    board = Board(self, key, "", DmrDriver(key, {"frequency": network["frequency"], "doubt": self.dmr_doubt}))
                 board.name = "DMR " + network["group"]
                 out[key] = board
         return out
+
+    def dmr_doubt(self, board_id: str, radio: str, place: tuple, now: float) -> str:
+        """Perché una posizione appena ricevuta va confermata, o ""."""
+        with self.lock:
+            network, last = self.network_of(board_id), self.nodes.get((board_id, radio, False))
+            if not network:
+                return ""
+            others = [(n.lat, n.lon) for n in self.nodes.values() if n.board_id == board_id and n.node_id != radio and n.lat is not None and now - n.last_seen < 86400]
+            known = radio in network["radios"] or bool(self.event and dmr.member(network, radio) in self.event.members)
+            return dmr.doubt(place, now, (last.lat, last.lon, last.last_seen) if last and last.lat is not None else None, others, known)
 
     def _dmr_network(self, number) -> dict:
         network = next((n for n in self.dmr["networks"] if n["id"] == number), None)
@@ -427,7 +437,7 @@ class Hub:
                 listed = {x.node_id for x in self.nodes.values() if x.board_id == key} | set(n["radios"])
             networks.append({**n, "board": key, "radios": {r: {"name": n["radios"].get(r, ""), "call": self.dmr_call(n, r), "radioid": self.radioid.call(r), "member": dmr.member(n, r)} for r in listed},
                              "status": board and board.status, "error": board and board.error,
-                             **{f: getattr(board.driver, f) or None if board else None for f in ("heard", "asked", "listening", "fixes", "discarded", "visits", "rounds")}})
+                             **{f: getattr(board.driver, f) or None if board else None for f in ("heard", "asked", "listening", "fixes", "discarded", "visits", "rounds", "held")}})
         return {"on": self.dmr["on"], "networks": networks, "names": self.dmr_names(), "groups": {str(n["id"]): n["group"] for n in self.dmr["networks"]},
                 "dongles": tuner.dongles if tuner else None, "radioid": self.radioid.state(), "installed": bool(dmr.program())}
 

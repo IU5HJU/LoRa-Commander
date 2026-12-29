@@ -127,7 +127,7 @@ const LoRaDmr = (() => {
     if (!s.dmr.on || !n.on) return "Non si riceve.";
     if (n.error) return "Non riceve: " + n.error + ".";
     return [n.listening ? "▶ In ascolto da " + Math.round(s.now - n.listening) + " s, giri completi: " + (n.rounds || 0) : n.visits ? "Aspetta il suo turno" : "Aspetta il primo turno",
-      n.heard ? "segnale DMR " + ago(n.heard) : n.visits ? "ancora nessun segnale DMR" : "", plural(n.fixes || 0, "posizione", "posizioni") + (n.discarded ? ", " + plural(n.discarded, "scartata perché impossibile", "scartate perché impossibili") : "")].filter(Boolean).join(" · ") + ".";
+      n.heard ? "segnale DMR " + ago(n.heard) : n.visits ? "ancora nessun segnale DMR" : "", plural(n.fixes || 0, "posizione", "posizioni") + (n.discarded ? ", " + plural(n.discarded, "scartata perché impossibile", "scartate perché impossibili") : ""), n.held && n.held.length ? "in attesa di conferma: ID " + n.held.join(", ") : ""].filter(Boolean).join(" · ") + ".";
   }
   return { show(s) {
     const d = s.dmr, active = d.networks.filter(n => d.on && n.on), radioid = d.radioid, box = $("dmr-networks");

@@ -59,6 +59,12 @@ class DmrDriver(Driver):
         self.rounds = 0  # giri dell'ultimo ascolto
         self._last = b""
         self._requests, self._answers = dmr.Rounds(), dmr.Rounds()
+        self._held = dmr.Held()
+
+    @property
+    def held(self) -> list:
+        """Le radio con una posizione in sospeso."""
+        return self._held.radios(time.time())
 
     @property
     def info(self) -> str:
@@ -147,6 +153,9 @@ class DmrDriver(Driver):
                 continue
             self.fixes += 1
             self._answers.heard(fix.radio, time.monotonic())
+            place, now, doubt = (fix.lat, fix.lon), time.time(), self.options.get("doubt")
+            if doubt and not self._held.accept(fix.radio, place, now, doubt(self.board_id, fix.radio, place, now)):
+                continue
             moving = fix.speed is not None and fix.speed >= 1
             comment = f"{fix.speed:.0f} km/h" + (f", direzione {fix.course}°" if fix.course is not None else "") if moving else "ferma" if fix.speed is not None else None
             # L'ora è quella di ricezione: quella nel pacchetto dipende dall'orologio della radio

@@ -20,7 +20,7 @@ FAKE = """#!/bin/sh
 echo "$@" > {folder}/args
 while [ $# -gt 0 ]; do [ "$1" = "-L" ] && out="$2"; shift; done
 printf '06:38:14 Sync: +DMR  [slot1]  slot2  | Color Code=01 | IDLE\\n' >&2
-printf '{good}\\n2026/12/29\\t06:38:21\\t00000077\\t43.7\\t150.1\\t1\\t9\\t\\n' >> "$out"
+printf '{good}\\n{good}\\n2026/12/29\\t06:38:21\\t00000077\\t43.7\\t150.1\\t1\\t9\\t\\n' >> "$out"
 exec sleep 60
 """
 
@@ -132,6 +132,7 @@ class DmrTest(unittest.TestCase):
                 dmr.number(radio)
         self.assertEqual([dmr.label({"group": "G", "radios": {"1": "Alfa"}}, r, c) for r, c in (("1", "IU0ABC"), ("2", "IU0ABC"), ("3", ""))], ["G · 1 Alfa", "G · 2 IU0ABC", "G · 3"])
 
+    @mock.patch("lora_commander.dmr.APART", 0.0)  # la radio finta manda subito la conferma
     def test_receives_renames_and_stops(self):
         with tempfile.TemporaryDirectory() as folder:
             fake = Path(folder) / "dsd-fme"
@@ -181,6 +182,55 @@ class DmrTest(unittest.TestCase):
         hub.boards = hub._dmr_boards({})
         hub.change_event("open", name="Prova", calls=calls)
         return hub, lambda radio, lat, ago=0, board="dmr": hub.boards[board].node(Node(board, radio, last_seen=time.time() - ago, lat=lat, lon=11.0))
+
+    def test_doubtful_positions(self):
+        group, now = [(43.70, 10.90), (43.72, 10.95), (43.60, 11.00)], 100000.0
+        def why(place, last=None, known=True, others=group):
+            return dmr.doubt(place, now, last, others, known)
+        here, sea = (43.75, 10.88), (39.0, 15.6)
+        self.assertEqual(why(here), "")
+        self.assertEqual(why(here, known=False), "radio nuova")
+        self.assertEqual(why(sea), "lontana dal gruppo")
+        self.assertEqual(why(sea, others=group[:2]), "")  # troppo poche per dire dov'è il gruppo
+        self.assertEqual(why((43.71, 8.02), (*here, now - 88)), "salto impossibile")
+        self.assertEqual(why(sea, (*here, now - 36000)), "lontana dal gruppo")  # in dieci ore ci si arriva, ma va confermata
+        self.assertEqual(why((43.77, 10.90), (*here, now - 44)), "")  # 3 km in 44 secondi: possibile
+        self.assertEqual(why(sea, (39.01, 15.6, now - 44)), "")  # già confermata laggiù
+        held = dmr.Held()
+        self.assertFalse(held.accept("7", sea, now, "x"))
+        self.assertEqual(held.radios(now), ["7"])
+        self.assertFalse(held.accept("7", sea, now + 1, "x"))  # lo stesso pacchetto
+        self.assertFalse(held.accept("7", here, now + 44, "x"))  # non conferma l'altra: ora aspetta questa
+        self.assertTrue(held.accept("7", here, now + 88, "x"))
+        self.assertEqual(held.radios(now), [])
+        held.accept("7", here, now, "x")
+        self.assertFalse(held.accept("7", here, now + 3700, "x"))  # troppo tardi
+        self.assertTrue(held.accept("7", here, now + 3701, ""))
+        self.assertEqual(held.radios(now + 3701), [])
+
+    def test_doubtful_positions_stay_out(self):
+        hub, hear = self.hub()
+        for i in range(3):
+            hear(str(i + 1), 43.7)
+        hub.dmr_in_event(1, "1", True)
+        hub.nodes[("dmr", "1", False)].last_seen -= 60
+        driver, board, clock = hub.boards["dmr"].driver, hub.boards["dmr"], time.time()
+        def packet(radio, lat, lon, after):
+            with tempfile.TemporaryDirectory() as folder, mock.patch("lora_commander.drivers.dmr.time.time", return_value=clock + after):
+                (Path(folder) / "x").write_text(f"2026/12/29\t08:00:00\t{radio}\t{lat}\t{lon}\t0\t0\n")
+                driver.collect(Path(folder) / "x", board)
+        contact = hub.snapshot()["event"]["contacts"]["DMR1"]
+        packet(1, 39.0, 15.6, 0)
+        packet(9, 43.7, 11.0, 0)
+        s = hub.snapshot()
+        self.assertEqual({n["node_id"]: n["lat"] for n in s["nodes"]}, {"1": 43.7, "2": 43.7, "3": 43.7})
+        self.assertEqual((s["event"]["contacts"]["DMR1"], s["dmr"]["networks"][0]["held"]), (contact, ["1", "9"]))
+        packet(1, 43.7001, 11.0, 44)
+        packet(9, 43.7, 11.0, 44)
+        s = hub.snapshot()
+        self.assertEqual({n["node_id"]: n["lat"] for n in s["nodes"]}, {"1": 43.7001, "2": 43.7, "3": 43.7, "9": 43.7})
+        self.assertIsNone(s["dmr"]["networks"][0]["held"])
+        self.assertNotIn(39.0, [p["lat"] for p in hub.store.event_positions(hub.event.id)])
 
     def test_same_id_on_two_networks(self):
         hub, hear = self.hub()

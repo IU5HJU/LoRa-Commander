@@ -75,6 +75,10 @@ Quelle nell'evento hanno i colori degli operatori. Si nascondono da **☰ Strati
 
 - L'ora mostrata è quella di ricezione. Una radio senza GPS agganciato può mandare una posizione vecchia o nessuna.
 - Le posizioni fuori dall'Italia e dintorni si scartano: vengono da pacchetti rovinati. Il Motore dice quante.
+- Alcuni pacchetti rovinati hanno una posizione, o un ID, che sembra buono. Per questo restano **in attesa di conferma**, fuori dalla mappa e dal
+  registro e senza valere come contatto: le posizioni che chiedono più di 300 km/h, quelle a più di 100 km dalle altre radio della rete, e la prima
+  di una radio mai sentita. Le conferma una seconda trasmissione, entro un'ora e 20 km. Il Motore elenca gli ID in attesa.
+- Per una radio con un nome, o già nell'evento, la prima posizione vale subito, se non è lontana dal gruppo.
 - Ogni chiavetta riceve **una frequenza** alla volta, e i dati cifrati non si leggono.
 - Resta solo l'ultima posizione di ogni radio, visibile per 7 giorni: niente percorsi.
 - Una radio che parla ma non manda la posizione non compare e non vale come contatto.
