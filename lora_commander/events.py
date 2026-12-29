@@ -93,20 +93,15 @@ class Event:
         return call in self.members and (call not in self.devices or device in self.devices[call] or bool(RADIO.fullmatch(device)))
 
     def start(self, action: str, calls: Dict[str, List[str]], ts: float) -> None:
-        """Da quando si aspetta il primo contatto: chi entra ora, o cambia apparato, non è già in ritardo."""
+        """Da quando si conta il silenzio: chi viene inserito ora, anche se c'era già, non è già in ritardo."""
         for call in list(self.added) if action == "reopen" else calls:
             if action in ("remove", "block"):
                 self.added.pop(call, None)
                 self.joined.pop(call, None)
                 continue
-            if action == "reopen":
+            self.added[call] = ts
+            if action != "device":
                 self.joined[call] = ts
-            elif action in ("open", "add"):
-                self.joined.setdefault(call, ts)
-            if action in ("device", "reopen") or calls[call]:
-                self.added[call] = ts
-            elif action in ("open", "add"):
-                self.added.setdefault(call, ts)
 
     def levels(self, contacts: dict, own: Iterable[str], now: float, warn: int, alarm: int) -> Dict[str, str]:
         """Stato di ogni operatore: "ok", "wait" (non ancora sentito, ma è presto), "warn" o "alarm" dopo quei minuti di silenzio.

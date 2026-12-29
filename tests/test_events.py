@@ -220,7 +220,7 @@ class EventTest(unittest.TestCase):
             return self.hub.snapshot()["event"]["levels"]
         for call, minutes in (("N1OP", 44), ("N2OP", 46), ("N3OP", 76)):
             self.hub.boards["a"].node(Node("a", call, last_seen=now - minutes * 60))
-        self.hub.change_event("add", event.id, calls="N4OP N1OP")  # appena aggiunto: non è già in ritardo
+        self.hub.change_event("add", event.id, calls="N4OP")  # appena aggiunto: non è già in ritardo
         self.assertEqual(levels(), {"N1OP": "ok", "N2OP": "warn", "N3OP": "alarm", "N4OP": "wait"})
         event.added["N4OP"] -= 2760
         self.assertEqual(levels()["N4OP"], "warn")
@@ -256,6 +256,24 @@ class EventTest(unittest.TestCase):
         event.added["N4OP"] -= 9000
         self.hub.change_event("reopen", event.id)
         self.assertEqual(levels()["N4OP"], "wait")
+
+    def test_adding_again_starts_over(self):
+        self.hub.change_event("open", name="X", calls="N1OP N2OP")
+        event, now = self.hub.event, time.time()
+        event.added = {c: now - 86400 for c in event.members}
+        event.joined = dict(event.added)
+        self.store._db.execute("UPDATE event_steps SET ts = ts - 86400")
+        for call in ("N1OP-9", "N2OP-9"):
+            self.hub.boards["a"].node(Node("a", call, last_seen=now - 108 * 60))
+        levels = lambda hub: hub.snapshot()["event"]["levels"]
+        self.assertEqual(levels(self.hub), {"N1OP": "alarm", "N2OP": "alarm"})
+        self.hub.change_event("add", event.id, calls="N1OP-9")  # era nell'evento da ieri: inserirlo di nuovo fa ripartire il conto
+        self.assertEqual(levels(self.hub), {"N1OP": "wait", "N2OP": "alarm"})
+        self.assertEqual(levels(Hub(BOARD, self.store)), {"N1OP": "wait", "N2OP": "alarm"})  # anche dopo un riavvio
+        self.hub.change_event("device", event.id, calls="N2OP-9")  # cambiare solo apparato a chi già tace non lo scusa
+        self.assertEqual(levels(self.hub)["N2OP"], "alarm")
+        event.joined["N1OP"] -= 76 * 60
+        self.assertEqual(levels(self.hub)["N1OP"], "alarm")  # se continua a tacere l'allarme torna
 
     def test_read_devices(self):
         self.assertEqual(read_devices("n1op-9, N1OP-7 N2OP N3OP-1 N3OP N4OP-"), {"N1OP": ["N1OP-9", "N1OP-7"], "N2OP": [], "N3OP": [], "N4OP": []})
