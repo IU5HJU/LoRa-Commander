@@ -7,10 +7,10 @@ import time
 import unicodedata
 import zipfile
 from datetime import datetime, tzinfo
-from typing import Dict, Iterable, List, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 from xml.sax.saxutils import escape, quoteattr
 
-from .events import BEFORE, base
+from .events import DMR, BEFORE, base
 from .points import KINDS as POINTS
 from .quakes import by_radio
 
@@ -110,7 +110,7 @@ def _natural(store, since: float, until: float, local, note) -> List[list]:
     return sorted(rows, key=lambda row: row[0])
 
 
-def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone: tzinfo) -> Tuple[str, bytes]:
+def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone: tzinfo, radios: Optional[Dict[str, str]] = None) -> Tuple[str, bytes]:
     """Nome del file e contenuto. Comprende anche chi è stato tolto o bloccato durante l'evento."""
     def local(ts: float) -> datetime:
         return datetime.fromtimestamp(ts, zone)
@@ -125,6 +125,8 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
     positions = store.event_positions(event.id)
 
     def role(call: str) -> str:
+        if DMR.fullmatch(call) and call not in event.blocked:
+            return " ".join(filter(None, ["radio DMR", (radios or {}).get(call), "" if call in event.members else "(tolta)"]))
         return ("nostra stazione" if call in own else "operatore" if call in event.members else
                 "bloccato" if call in event.blocked else "operatore tolto" if call in ever else "esterno")
 

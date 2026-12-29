@@ -19,7 +19,7 @@ from .cat import Cat
 from .drivers.aprs import DESTINATION
 from .drivers.dmr import DmrDriver
 from .clock import Clock
-from .events import Event, base, read_devices
+from .events import DMR, Event, base, read_devices
 from .report import event_report
 from .filters import Filter
 from .multisend import MultiSend, recipients
@@ -259,9 +259,14 @@ class Hub:
             if node.board_id == dmr.BOARD:
                 node.name = dmr.label(self.dmr, node.node_id)
 
-    def device(self, board_id: str, node_id: str) -> str:
-        """Il nome con cui una stazione conta nell'evento: una radio DMR abbinata vale come apparato del suo operatore."""
-        return dmr.device(self.dmr, node_id) if board_id == dmr.BOARD else node_id
+    def device(self, board_id: str, node_id: str, event: Optional[Event] = None) -> str:
+        """Il nome con cui una stazione conta nell'evento. Una radio DMR conta con il suo ID (DMR1234); solo se la si abbina a un
+        operatore vale come suo apparato (N0CALL-DMR1234), a meno che non sia già nell'evento da sola."""
+        if board_id != dmr.BOARD:
+            return node_id
+        alone, event = "DMR" + node_id, event or self.event
+        call = self.dmr["radios"].get(node_id, {}).get("call")
+        return f"{call}-{alone}" if call and not (event and alone in event.members) else alone
 
     def change_dmr(self, data: dict) -> None:
         new = dmr.checked(data)
@@ -293,21 +298,37 @@ class Hub:
             self._start_dmr()
 
     def change_dmr_radio(self, radio: str, name: str, call: str) -> None:
-        """Nome e operatore di una radio."""
-        with self.dmr_lock, self.lock:
-            event = self.event
-            radios = dmr.paired(self.dmr["radios"], radio, name, call, event.members if event else ())
-            radio = str(int(radio))
-            before = self.device(dmr.BOARD, radio)
+        """Nome di una radio e come sta nell'evento: call è un operatore, "DMR" per farla entrare con il suo ID, "" per nessuno dei due."""
+        with self.dmr_lock:
+            with self.lock:
+                event, alone = self.event, call == "DMR"
+                if alone and not event:
+                    raise ValueError("apri prima un evento")
+                radios = dmr.paired(self.dmr["radios"], radio, name, "" if alone else call, event.members if event else ())
+                radio = str(int(radio))
+                inside, before = event and "DMR" + radio in event.members, self.device(dmr.BOARD, radio)
+            if alone and not inside:
+                self._save_radios(radios)  # prima l'operatore di prima, poi l'ingresso da sola
+                self.change_event("add", event.id, calls="DMR" + radio)
+                return
+            if inside and not alone:
+                self.change_event("remove", event.id, calls="DMR" + radio)
+            self._save_radios(radios)
+            if alone:
+                return
+            with self.lock:
+                after = self.device(dmr.BOARD, radio)
+                if event and after != before and "-" in before + after and not (inside and not call):
+                    self.store.event_step(event.id, "radio" if call else "radio_off", [after if call else before])
+                node = self.nodes.get((dmr.BOARD, radio, False))
+                if event and node and node.lat is not None and event.follows(after):
+                    self.keep_position(event, node)
+
+    def _save_radios(self, radios: dict) -> None:
+        with self.lock:
             self.dmr = {**self.dmr, "radios": radios}
             self.store.save_settings({"dmr": self.dmr})
             self._name_dmr()
-            after = self.device(dmr.BOARD, radio)
-            if event and after != before:
-                self.store.event_step(event.id, "radio" if after != radio else "radio_off", [after if after != radio else before])
-            node = self.nodes.get((dmr.BOARD, radio, False))
-            if event and node and node.lat is not None and event.follows(self.device(node.board_id, node.node_id)):
-                self.keep_position(event, node)
 
     def _start_dmr(self) -> None:
         board = self.boards.get(dmr.BOARD)
@@ -493,6 +514,7 @@ class Hub:
                 if active:
                     raise ValueError(f"c'è già un evento aperto: {active.name}")
                 if action == "open":
+                    self._free_radios(action, calls)
                     event = Event.create(name, calls)
                 else:
                     event = next((e for e in self.events if e.id == event_id), None)
@@ -507,6 +529,7 @@ class Hub:
                 event.closed = time.time()
             elif action in ("add", "block", "remove", "device"):
                 event = active
+                self._free_radios(action, calls)
                 event.change(action, calls)
             else:
                 raise ValueError("azione sconosciuta")
@@ -519,8 +542,16 @@ class Hub:
             if action in ("open", "reopen", "close") and not self.clock.state()["ok"]:
                 self.store.event_step(event.id, "clock", [])
             for node in self.nodes.values():  # da dove parte ogni operatore
-                if node.lat is not None and base(self.device(node.board_id, node.node_id)) in touched and event.follows(self.device(node.board_id, node.node_id)):
+                if node.lat is not None and base(self.device(node.board_id, node.node_id, event)) in touched and event.follows(self.device(node.board_id, node.node_id, event)):
                     self.keep_position(event, node)
+
+    def _free_radios(self, action: str, calls: str) -> None:
+        """Una radio già abbinata a un operatore non entra anche da sola: i suoi contatti non andrebbero più a lui."""
+        for call in read_devices(calls) if action in ("open", "add") else ():
+            found = DMR.fullmatch(call)
+            owner = found and self.dmr["radios"].get(found[1], {}).get("call")
+            if owner:
+                raise ValueError(f"la radio DMR {found[1]} è abbinata a {owner}: prima togli l'abbinamento nella pagina Motore")
 
     def change_point(self, action: str, event_id: int, point_id: Optional[int], data: dict) -> None:
         """Punti messi a mano sulla mappa dell'evento: add, edit, remove."""
@@ -584,7 +615,8 @@ class Hub:
         if event is None:
             return None
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
-        return event_report(self.store, event, calls, {b.id: b.name for b in self.boards.values()}, self.zone)
+        return event_report(self.store, event, calls, {b.id: b.name for b in self.boards.values()}, self.zone,
+                            {"DMR" + k: r["name"] for k, r in self.dmr["radios"].items() if r["name"]})
 
     def snapshot(self, chosen: Filter = Filter(), internet: bool = False, watch_rivers: bool = False) -> dict:
         """internet: la pagina mostra la mappa Internet, quindi si aggiungono i terremoti presi dalla rete.

@@ -71,7 +71,7 @@ window.MultiSend = function ($, el, changed) {
     $("send").textContent = !on ? "Invia" : only ? "Invia a " + only : "Invia a " + to.length;
     $("send").disabled = busy || on && !to.length;
     const job = state && state.sending;
-    const now = JSON.stringify([on, open, only, event && event.id, job, list.map(r => [r.key, r.on, r.device, r.why, r.devices.map(d => [d.id, d.internet, LoRaMap.age(state.now - d.ts)])])]);
+    const now = JSON.stringify([on, open, only, event && event.id, event && event.members, job, list.map(r => [r.key, r.on, r.device, r.why, r.devices.map(d => [d.id, d.internet, LoRaMap.age(state.now - d.ts)])])]);
     if (now === drawn || Date.now() - choosing < 30000) return;  // non si ridisegna un menu aperto
     drawn = now;
     $("sending").hidden = !job;
@@ -82,11 +82,11 @@ window.MultiSend = function ($, el, changed) {
     $("to-who").replaceChildren(new Option("Tutti gli operatori (" + others.filter(r => r.on).length + ")", ""),
       ...others.filter(r => r.device).map(r => new Option("Solo " + r.device, r.call)));
     $("to-who").value = only;
-    const problem = !event ? "L'evento è chiuso: togli la spunta per scrivere ad altri." : list.length ? "" : event.members.length ? "Questa scheda non invia messaggi: scegline un'altra." : "Nell'evento non c'è nessun operatore.";
+    const problem = !event ? "L'evento è chiuso: togli la spunta per scrivere ad altri." : list.length ? "" : event.members.length && event.members.every(LoRaText.isDmr) ? "Nell'evento ci sono solo radio DMR: non ricevono messaggi." : event.members.length ? "Questa scheda non invia messaggi: scegline un'altra." : "Nell'evento non c'è nessun operatore.";
     const edit = button(open ? "Chiudi elenco" : "Modifica elenco", () => { open = !open; choosing = 0; drawn = ""; draw(); });
     edit.setAttribute("aria-expanded", String(open));
     $("to-note").replaceChildren(...(problem ? [el("span", "label late", problem)] : [
-      el("span", "label muted", "Lo riceve solo: " + (to.map(r => r.device).join(", ") || "nessuno") + (!only && out.length ? ". Esclusi: " + out.join(", ") : "")), ...(only ? [] : [edit])]));
+      el("span", "label muted", "Lo riceve solo: " + (to.map(r => r.device).join(", ") || "nessuno") + (!only && out.length ? ". Esclusi: " + out.join(", ") : "") + (!only && event.members.some(LoRaText.isDmr) ? ". Le radio DMR non ricevono messaggi" : "")), ...(only ? [] : [edit])]));
     $("to-list").replaceChildren(...others.map(row));
   }
 

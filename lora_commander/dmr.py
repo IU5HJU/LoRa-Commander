@@ -78,12 +78,6 @@ def label(settings: dict, radio: str) -> str:
     return f"{shown} · {known['call']}" if known.get("call") else f"{settings['group']} · {shown}"
 
 
-def device(settings: dict, radio: str) -> str:
-    """Come la radio compare nell'evento: apparato di un operatore (N0CALL-DMR1234), oppure solo il suo ID."""
-    call = settings["radios"].get(radio, {}).get("call")
-    return f"{call}-DMR{radio}" if call else radio
-
-
 def parse(line: str) -> Optional[Fix]:
     """Data, ora, ID, latitudine, longitudine, km/h, gradi, separati da tabulazioni. ValueError se la posizione è impossibile."""
     parts = [p.strip() for p in line.split("\t")]

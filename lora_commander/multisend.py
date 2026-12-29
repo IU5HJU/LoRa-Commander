@@ -12,7 +12,7 @@ import threading
 import time
 from typing import Dict, List, Optional
 
-from .events import CALL, DEVICE, Event, base
+from .events import CALL, DEVICE, DMR, Event, base
 
 GAP = 5.0  # secondi: pausa minima, anche con la conferma già arrivata
 WAIT = 20.0  # oltre non si aspetta la conferma: la scheda intanto ripete da sola
@@ -30,6 +30,8 @@ def recipients(event: Event, heard: Dict[str, dict], own: str) -> List[dict]:
     """
     out = []
     for call in event.members:
+        if DMR.fullmatch(call):  # verso le radio DMR non si trasmette
+            continue
         devices = sorted((d for d in heard.values() if base(d["id"]) == call and d["id"] != own.upper()), key=lambda d: -d["ts"])
         radio = [d for d in devices if not d["internet"]]
         best = next((d for d in radio if event.follows(d["id"])), radio[0] if radio else None)
@@ -68,6 +70,8 @@ class MultiSend:
         if not targets:
             raise ValueError("scegli almeno un operatore")
         for to in targets:
+            if DMR.fullmatch(to):
+                raise ValueError(f"{to} è una radio DMR: non riceve messaggi")
             if not (CALL.fullmatch(to) or DEVICE.fullmatch(to)):
                 raise ValueError(f"nominativo non valido: {to[:20]}")
             if base(to) not in event.members:

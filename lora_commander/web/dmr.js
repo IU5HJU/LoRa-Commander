@@ -26,7 +26,7 @@ const LoRaDmr = (() => {
   function row(id) {
     const title = el("div", "title"), detail = el("div", "label muted"), go = el("div", "dmr-go"), name = el("input"), call = el("select"), save = el("button", "label", "Salva"), note = el("span", "label");
     name.maxLength = 8; name.placeholder = "Nome, max 8"; name.autocomplete = "off"; name.setAttribute("aria-label", "Nome della radio " + id);
-    call.setAttribute("aria-label", "Operatore della radio " + id); note.setAttribute("role", "alert"); save.type = "submit";
+    call.setAttribute("aria-label", "Radio nell'evento " + id); note.setAttribute("role", "alert"); save.type = "submit";
     const form = el("form", "dmr-pair", name, call, save, note), r = { root: el("div", "", el("div", "body", title, detail, form), go), title, detail, go, name, call, note, dirty: false };
     name.oninput = call.onchange = () => { r.dirty = true; note.textContent = "non salvato"; };
     form.onsubmit = async e => {
@@ -40,19 +40,19 @@ const LoRaDmr = (() => {
   function show(s, d) {
     const heard = new Map(s.nodes.filter(n => n.board_id === "dmr").map(n => [n.node_id, n])), members = s.event ? s.event.members : [];
     const ids = [...new Set([...heard.keys(), ...Object.keys(d.radios), ...added])].sort((a, b) => a - b);
-    $("dmr-note").textContent = "Radio ricevute, in ordine di ID. L'ID si vede sempre; il nome è facoltativo. " + (s.event ? "Abbinata a un operatore dell'evento «" + s.event.name + "», ogni posizione vale come suo contatto." : "Per abbinarle a un operatore apri un evento nella pagina principale.");
+    $("dmr-note").textContent = "Radio ricevute, in ordine di ID. L'ID si vede sempre; il nome è facoltativo. " + (s.event ? "Nell'evento «" + s.event.name + "» una radio può stare con il suo ID, oppure valere come apparato di un operatore." : "Per farle entrare in un evento aprilo nella pagina principale.");
     for (const id of [...rows.keys()]) if (!ids.includes(id)) rows.delete(id);
     for (const id of ids) {
       if (!rows.has(id)) rows.set(id, row(id));
       const r = rows.get(id), n = heard.get(id), known = d.radios[id] || { name: "", call: "" };
-      r.title.textContent = [id, known.name].filter(Boolean).join(" ") + (known.call ? " · " + known.call : "");
+      r.title.textContent = [id, known.name].filter(Boolean).join(" ") + (members.includes("DMR" + id) ? " · nell'evento" : known.call ? " · " + known.call : "");
       r.detail.textContent = n ? [n.comment, "via radio " + T.age(s.now - n.last_seen), n.lat.toFixed(5) + ", " + n.lon.toFixed(5)].filter(Boolean).join(" · ") : "nessuna posizione ricevuta";
       r.detail.className = n && s.now - n.last_seen > 3600 ? "label late" : "label muted";
       r.go.replaceChildren(...(n ? onMap(n, "dmr") : []));
       if (r.dirty || r.root.contains(document.activeElement)) continue;
-      const calls = [...new Set([...members, ...(known.call ? [known.call] : [])])];
-      r.call.replaceChildren(new Option("Nessun operatore", ""), ...calls.map(c => new Option(c + (members.includes(c) ? "" : " (non nell'evento)"), c)));
-      r.name.value = known.name; r.call.value = known.call;
+      const inside = members.includes("DMR" + id), calls = [...new Set([...members.filter(c => !T.isDmr(c)), ...(known.call ? [known.call] : [])])];
+      r.call.replaceChildren(new Option("Non nell'evento", ""), ...(s.event ? [new Option("Nell'evento con il suo ID", "DMR")] : []), ...calls.map(c => new Option("È di " + c + (members.includes(c) ? "" : " (non nell'evento)"), c)));
+      r.name.value = known.name; r.call.value = inside ? "DMR" : known.call;
     }
     const wanted = ids.length ? ids.map(id => rows.get(id).root) : [el("div", "empty", "Nessuna radio ricevuta.")], box = $("dmr-radios");
     if (wanted.length !== box.children.length || wanted.some((x, i) => x !== box.children[i] && ids.length)) box.replaceChildren(...wanted);

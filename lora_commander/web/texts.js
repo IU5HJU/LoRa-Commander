@@ -3,6 +3,9 @@
 window.LoRaText = (function () {
   const num = (v, d = 0) => v.toLocaleString("it-IT", { maximumFractionDigits: d });
   const age = s => s < 60 ? "adesso" : s < 3600 ? Math.floor(s / 60) + " min fa" : s < 172800 ? Math.floor(s / 3600) + " h fa" : Math.floor(s / 86400) + " giorni fa";
+  const isDmr = call => /^DMR\d+$/.test(call);
+  // Chi fa parte dell'evento: un nominativo, oppure una radio DMR con il suo ID e il nome, se c'è.
+  const member = (s, call) => { const id = call.slice(3), known = isDmr(call) && s.dmr.radios[id]; return isDmr(call) ? "DMR " + id + (known && known.name ? " " + known.name : "") : call; };
   const has = v => v !== null && v !== undefined;
   // Vento: la freccia punta dove va, come sulle carte; il testo dice da dove viene. Le soglie forte e molto forte sono quelle
   // gialla e rossa di weather.py; 20 km/h separa la brezza (fino a forza 3 Beaufort) dal vento moderato.
@@ -48,5 +51,5 @@ window.LoRaText = (function () {
   }
   // Copia su chiavetta: se manca non è un guasto; lo sono un errore o copie ferme da più di due giorni.
   const backupLate = s => { const c = s.backup; return Boolean(c && (c.result === "error" || (c.result === "ok" && c.message) || (c.time && s.now - c.time > 2 * 86400))); };
-  return { ROAD, roadCode, roadLines, VOLCANO, volcanoName, quakeName, quakeLines, volcanoLines, backupLate, num, age, has, WIND, windLevel, longText, alertText, origin };
+  return { isDmr, member, ROAD, roadCode, roadLines, VOLCANO, volcanoName, quakeName, quakeLines, volcanoLines, backupLate, num, age, has, WIND, windLevel, longText, alertText, origin };
 })();

@@ -10,6 +10,7 @@ from lora_commander import dmr
 from lora_commander.drivers.dmr import DmrDriver
 from lora_commander.hub import Board, Hub
 from lora_commander.model import Node
+from lora_commander.multisend import recipients
 from lora_commander.storage import Store
 
 GOOD = "2026/12/29\t06:38:20\t00001234\t43.76000\t11.25000\t12.300\t 90\t"
@@ -117,6 +118,41 @@ class DmrTest(unittest.TestCase):
         self.assertEqual((s["nodes"][0]["operator"], s["nodes"][0]["name"], s["event"]["contacts"]["N0CALL"]), (False, "GRUPPO 1 · 1234 Alfa", None))
         self.assertEqual([x["action"] for x in hub.store.event_steps(number)], ["open", "radio", "radio_off"])
         self.assertTrue(hub.report(number)[1])
+
+    def test_in_the_event_with_its_own_id(self):
+        hub = Hub([], Store())
+        board = hub.boards["dmr"] = Board(hub, "dmr", "Radio DMR", DmrDriver("dmr", {**dmr.DEFAULT, "frequency": 446.0}))
+        with self.assertRaisesRegex(ValueError, "evento"):
+            hub.change_dmr_radio("1234", "", "DMR")
+        hub.change_event("open", name="Prova", calls="N0CALL DMR0077")
+        number = hub.event.id
+        self.assertEqual(hub.event.members, ["N0CALL", "DMR77"])
+        hear = lambda radio, lat: board.node(Node("dmr", radio, last_seen=time.time(), lat=lat, lon=11.0))
+        hear("1234", 43.0)
+        self.assertFalse(hub.snapshot()["nodes"][0]["operator"])  # di base non è di nessuno e non è nell'evento
+        hub.change_dmr_radio("1234", "Alfa", "DMR")
+        s = hub.snapshot()
+        self.assertEqual((s["event"]["members"], s["event"]["levels"]["DMR1234"], s["event"]["levels"]["DMR77"]), (["N0CALL", "DMR77", "DMR1234"], "ok", "wait"))
+        self.assertEqual((s["nodes"][0]["operator"], s["nodes"][0]["name"], s["event"]["contacts"]["N0CALL"]), (True, "GRUPPO 1 · 1234 Alfa", None))
+        self.assertEqual(hub.recipients(hub.event, []), {})
+        self.assertEqual([r["call"] for r in recipients(hub.event, {}, "")], ["N0CALL"])  # a una radio DMR non si scrive
+        hub.change_dmr_radio("1234", "Beta", "DMR")  # solo il nome
+        self.assertEqual(len(hub.event.members), 3)
+        hub.change_dmr_radio("1234", "Beta", "N0CALL")  # da sola a operatore: non deve restare in allarme come DMR1234
+        s = hub.snapshot()
+        self.assertEqual((s["event"]["members"], s["nodes"][0]["station"], s["event"]["levels"]["N0CALL"]), (["N0CALL", "DMR77"], "N0CALL-DMR1234", "ok"))
+        with self.assertRaisesRegex(ValueError, "abbinata a N0CALL"):
+            hub.change_event("add", number, calls="DMR1234")
+        hub.change_dmr_radio("1234", "Beta", "DMR")  # e ritorno
+        s = hub.snapshot()
+        self.assertEqual((s["nodes"][0]["station"], s["event"]["contacts"]["N0CALL"], s["dmr"]["radios"]["1234"]["call"]), ("DMR1234", None, ""))
+        self.assertEqual({p["station"] for p in hub.store.event_positions(number)}, {"DMR1234", "N0CALL-DMR1234"})
+        hub.change_dmr_radio("1234", "", "")
+        self.assertEqual(hub.event.members, ["N0CALL", "DMR77"])
+        self.assertTrue(hub.report(number)[1])
+        with self.assertRaisesRegex(ValueError, "non riceve"):
+            hub.multi.start("dmr", number, "ciao", ["DMR77"])
+        hub.change_event("add", number, calls="DMR16777215")  # l'ID più lungo
 
     def test_without_dongle(self):
         with mock.patch("lora_commander.drivers.dmr.plugged", return_value=False), self.assertRaisesRegex(OSError, "chiavetta"):

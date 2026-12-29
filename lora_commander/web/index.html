@@ -317,7 +317,7 @@ const alarm = RadioAlarm($("alarm"), el, [
     items: s => !s.event ? [] : s.event.members.filter(c => s.event.levels[c] === "alarm").map(c => {
       const last = Math.max(s.event.contacts[c] || 0, s.event.online[c] || 0);
       const { place, shown } = LoRaMap.operator(s, c);
-      return { keys: [s.event.id + ":" + c], name: c, text: last ? "ultimo contatto " + LoRaMap.age(s.now - last) : "mai sentito",
+      return { keys: [s.event.id + ":" + c], name: LoRaText.member(s, c), text: last ? "ultimo contatto " + LoRaMap.age(s.now - last) : "mai sentito",
         age: place ? "ultima posizione: " + place.node_id + (place.internet ? " (Internet)" : "") : "posizione sconosciuta", fresh: true, show: () => { if (shown) LoRaMap.show(shown); } };
     }) },
   { storage: "riverAlarm", title: "⚠ Fiumi oltre soglia (dati da Internet, non validati)", active: () => rivers.active(), note: $("river-alarm-note"),
