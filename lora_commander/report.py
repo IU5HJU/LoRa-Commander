@@ -166,6 +166,10 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
         last = max((p for p in positions if base(p["station"]) == call and (call not in event.members or event.follows(p["station"]))), key=lambda p: p["ts"], default=None)
         people.append([call, role(call), ", ".join(event.devices.get(call, ["tutti"])) if call in event.members else "", len(sent), local(max(sent)) if sent else "mai",
                        *([local(last["ts"]), last["station"], last["lat"], last["lon"], last["network"]] if last else ["sconosciuta"])])
+    def via(m: dict) -> str:
+        names = [boards.get(p["board_id"], p["board_id"]) + (" · " + p["network"] if p["network"] else "") + (" (Internet)" if p["internet"] else "") for p in m["paths"]]
+        return names[0] + ("; risentito da " if m["direction"] == "tx" else ", ") + ", ".join(names[1:]) if names[1:] else names[0]
+
     log = [["Orario", "Verso", "Da", "A", "Testo", "Ruolo di chi scrive", "Esito", "Scheda", "RSSI dBm", "SNR dB", "Nota"]]
     for m in messages:
         result = STATUS.get(m["status"] or "", "") + (f" ({m['status_by']})" if m["status_by"] else "")
@@ -174,7 +178,7 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
         if (m["times"] or 0) > 1:
             result += f", trasmesso {m['times']} volte"
         log.append([local(m["ts"]), "inviato" if m["direction"] == "tx" else "ricevuto", m["sender"], m["recipient"] or "tutti",
-                    m["text"], role(base(m["sender"])), result, boards.get(m["board_id"], m["board_id"]) + (" · " + m["network"] if m["network"] else "") + (" (Internet)" if m["internet"] else ""), m["rssi"], m["snr"],
+                    m["text"], role(base(m["sender"])), result, via(m), m["rssi"], m["snr"],
                     ", ".join(filter(None, ["invio agli operatori" if m["sending"] else "", note(m["ts"])]))])
     track = [["Orario", "Stazione", "Latitudine", "Longitudine", "Provenienza", "Nota"]]
     track += [[local(p["ts"]), p["station"], p["lat"], p["lon"], p["network"], note(p["ts"])] for p in positions]
@@ -188,7 +192,7 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
     slug = re.sub(r"[^a-z0-9]+", "-", plain).strip("-") or "evento"
     name = f"registro-{slug}-{f'giorno-{day}' if day else f'{local(event.opened):%Y-%m-%d}'}.xlsx"
     return name, workbook([("Evento", [22, 80], summary), ("Operatori", [14, 18, 20, 10, 20, 20, 14, 12, 12, 24], people),
-                           ("Messaggi", [20, 10, 13, 13, 70, 20, 28, 18, 10, 9, 20], log),
+                           ("Messaggi", [20, 10, 13, 13, 70, 20, 28, 34, 10, 9, 20], log),
                            ("Posizioni", [20, 14, 12, 12, 24, 20], track),
                            ("Terremoti e vulcani", [20, 11, 20, 30, 11, 14, 34, 12, 12, 26, 44, 70, 26], natural), ("Operazioni", [20, 32, 60], history),
                            ("Punti", [26, 34, 50, 12, 12, 20, 20, 20], points)])

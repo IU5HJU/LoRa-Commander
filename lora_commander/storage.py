@@ -17,13 +17,48 @@ from .quakes import Quake
 from .roads import Road
 from .volcanoes import Notice
 
-FIELDS = ("board_id", "direction", "sender", "recipient", "text", "ts", "rssi", "snr", "radio_id", "status", "status_by", "internet", "network", "sending")
+FIELDS = ("board_id", "direction", "sender", "recipient", "text", "ts", "rssi", "snr", "radio_id", "status", "status_by", "internet", "network", "sending", "copy_of")
 WEATHER_FIELDS = tuple(f.name for f in fields(Weather) if f.name not in ("internet", "network"))
 STATION_FIELDS = ("board_id", "node_id", "name", "last_seen", "lat", "lon", "battery", "own", "network")
 STATUS_AGE = 2 * 86400  # i codici delle schede si ripetono: una conferma non riguarda messaggi più vecchi
 
 NET = " (Internet)"  # si aggiunge alla scheda delle stazioni che non arrivano via radio
 SEARCHED = 5000  # i filtri guardano solo i messaggi più recenti, per restare veloci
+COPY_SECONDS, ECHO_SECONDS = 300, 600  # entro quanto un messaggio arrivato per un'altra strada è lo stesso; uno nostro può essere ritrasmesso
+
+
+def _path(m) -> tuple:
+    return m["board_id"], bool(m["internet"])
+
+
+class Copies:
+    """Riconosce lo stesso messaggio arrivato per più strade: via radio e da Internet, o da due reti. Vale anche per i nostri che tornano indietro.
+
+    La stessa strada due volte invece sono due messaggi: chi scrive "ok" due volte lo ha scritto due volte."""
+    def __init__(self):
+        self._known: Dict[tuple, list] = {}
+
+    def original(self, m) -> Optional[int]:
+        """Id del messaggio di cui questo è una copia, None se è nuovo. m va poi segnato con add."""
+        if m["direction"] != "rx":
+            return None
+        for first in reversed(self._known.get(self._key(m), [])):
+            if abs(m["ts"] - first["ts"]) <= (ECHO_SECONDS if first["direction"] == "tx" else COPY_SECONDS) and _path(m) not in first["paths"]:
+                return first["id"]
+        return None
+
+    def add(self, m) -> None:
+        same = self._known.setdefault(self._key(m), [])
+        if m["copy_of"] is None:
+            same.append({"id": m["id"], "ts": m["ts"], "direction": m["direction"], "paths": {_path(m)}})
+        for first in same:
+            if first["id"] == m["copy_of"]:
+                first["paths"].add(_path(m))
+
+    @staticmethod
+    def _key(m) -> tuple:
+        recipient = (m["recipient"] or "").upper()
+        return m["sender"].upper(), "" if recipient == "*" else recipient, " ".join(m["text"].split())
 
 
 class Store:
@@ -71,6 +106,15 @@ class Store:
                 self._db.execute("ALTER TABLE messages ADD COLUMN times INTEGER")
             if "sending" not in present:
                 self._db.execute("ALTER TABLE messages ADD COLUMN sending INTEGER")
+            if "copy_of" not in present:
+                self._db.execute("ALTER TABLE messages ADD COLUMN copy_of INTEGER")
+                copies = Copies()  # anche i doppioni già in archivio
+                for m in map(dict, self._db.execute("SELECT * FROM messages ORDER BY ts, id").fetchall()):
+                    m["copy_of"] = copies.original(m)
+                    copies.add(m)
+                    if m["copy_of"] is not None:
+                        self._db.execute("UPDATE messages SET copy_of = ? WHERE id = ?", (m["copy_of"], m["id"]))
+            self._db.execute("CREATE INDEX IF NOT EXISTS messages_copy ON messages (copy_of) WHERE copy_of IS NOT NULL")
             self._db.execute("CREATE INDEX IF NOT EXISTS messages_sending ON messages (sending) WHERE sending IS NOT NULL")
             self._db.execute("CREATE TABLE IF NOT EXISTS sendings (id INTEGER PRIMARY KEY, event_id INTEGER, board_id TEXT,"
                              " ts REAL, text TEXT, targets TEXT, note TEXT, boards TEXT)")
@@ -85,8 +129,14 @@ class Store:
                 self._db.execute("ALTER TABLE events ADD COLUMN devices TEXT")
 
     def add(self, message: Message) -> None:
-        data = asdict(message)
+        """Se è già arrivato per un'altra strada resta in archivio come copia: message.copy_of dice di quale."""
         with self._lock, self._db:
+            copies = Copies()
+            for m in self._db.execute("SELECT * FROM messages WHERE id > (SELECT max(id) FROM messages) - 2000 AND ts >= ? AND upper(sender) = ? ORDER BY ts, id",
+                                      (message.ts - ECHO_SECONDS, message.sender.upper())):
+                copies.add(m)
+            data = asdict(message)
+            data["copy_of"] = message.copy_of = copies.original(data)
             cur = self._db.execute(
                 f"INSERT INTO messages ({', '.join(FIELDS)}) VALUES ({', '.join('?' * len(FIELDS))})",
                 [data[f] for f in FIELDS])
@@ -166,12 +216,13 @@ class Store:
         # di un invio agli operatori si prende solo il primo messaggio: nella pagina è uno solo
         recent = ("(SELECT * FROM messages WHERE sending IS NULL OR id IN (SELECT min(id) FROM messages WHERE sending IS NOT NULL"
                   f" GROUP BY sending) ORDER BY id DESC LIMIT {SEARCHED})")
+        first = recent.replace("WHERE sending IS NULL OR", "WHERE copy_of IS NULL AND (sending IS NULL OR").replace(" ORDER BY id DESC", ") ORDER BY id DESC")  # senza i doppioni
         with self._lock:
-            rows = self._db.execute(f"SELECT *, {ask} AS ask FROM {recent} WHERE {base} AND {view} ORDER BY id DESC"
+            rows = self._db.execute(f"SELECT *, {ask} AS ask FROM {first} WHERE {base} AND {view} ORDER BY id DESC"
                                     " LIMIT ?", (*ask_args, *args, *view_args, limit)).fetchall()
-            hidden = self._db.execute(f"SELECT count(*) FROM {recent} WHERE ts >= ? AND NOT {base}",
+            hidden = self._db.execute(f"SELECT count(*) FROM {first} WHERE ts >= ? AND NOT {base}",
                                       (since, *args)).fetchone()[0]
-            groups = self._db.execute(f"SELECT recipient FROM {recent} WHERE {TO_GROUP} GROUP BY recipient"
+            groups = self._db.execute(f"SELECT recipient FROM {first} WHERE {TO_GROUP} GROUP BY recipient"
                                       " ORDER BY count(*) DESC LIMIT 30").fetchall()
             contacts = dict(self._db.execute(f"SELECT upper(sender) || iif(internet, ' net', '') AS device, max(ts) FROM {recent} WHERE {SENDER} IN"
                                              f" {places(event.members)} GROUP BY device", event.members)) if event else {}
@@ -179,12 +230,13 @@ class Store:
             confirmed = dict(self._db.execute("SELECT upper(recipient) || iif(status_net, ' net', '') AS device, max(status_ts) FROM messages WHERE direction = 'tx'"
                                               " AND status = 'delivered' AND upper(status_by) = upper(recipient) AND status_ts IS NOT NULL AND ts >= ?"
                                               " GROUP BY device", (since - STATUS_AGE,))) if event else {}
-            senders = self._db.execute(f"SELECT DISTINCT sender FROM {recent} WHERE {ask}", ask_args).fetchall()
+            senders = self._db.execute(f"SELECT DISTINCT sender FROM {first} WHERE {ask}", ask_args).fetchall()
         for device, ts in confirmed.items():
             contacts[device] = max(ts, contacts.get(device, 0))
         messages = [dict(r) for r in reversed(rows)]
         for m in messages:
             m["ask"] = bool(m["ask"])
+        self._paths(messages)
         return {"messages": messages, "hidden": hidden, "pending": len({base_call(r[0]) for r in senders}),
                 "contacts": {c: ts for c, ts in contacts.items() if " " not in c},
                 "contacts_net": {c.split()[0]: ts for c, ts in contacts.items() if " " in c},
@@ -308,9 +360,29 @@ class Store:
     def event_messages(self, senders: List[str], own: List[str], since: float, until: float) -> List[dict]:
         """Per il registro: senza limite di numero e con i diretti a noi di chiunque, anche bloccato."""
         with self._lock:
-            return [dict(r) for r in self._db.execute(
-                f"SELECT * FROM messages WHERE ts BETWEEN ? AND ? AND (direction = 'tx' OR {SENDER} IN {places(senders)}"
+            messages = [dict(r) for r in self._db.execute(
+                f"SELECT * FROM messages WHERE copy_of IS NULL AND ts BETWEEN ? AND ? AND (direction = 'tx' OR {SENDER} IN {places(senders)}"
                 f" OR ({DIRECT} AND {RECIPIENT} IN {places(own)})) ORDER BY ts, id", (since, until, *senders, *own))]
+        self._paths(messages)
+        return messages
+
+    def _paths(self, messages: List[dict]) -> None:
+        """Aggiunge a ogni messaggio da dove è arrivato: prima via radio, poi da Internet. Segnale: quello della prima strada che lo dà."""
+        by_id = {m["id"]: m for m in messages}
+        for m in messages:
+            m["paths"] = [{k: m[k] for k in ("board_id", "internet", "network", "ts", "rssi", "snr")}]
+        numbers = list(by_id)
+        with self._lock:
+            for start in range(0, len(numbers), 500):
+                some = numbers[start:start + 500]
+                for r in self._db.execute(f"SELECT copy_of, board_id, internet, network, ts, rssi, snr FROM messages WHERE copy_of IN {places(some)} ORDER BY id", some):
+                    path = dict(r)
+                    by_id[path.pop("copy_of")]["paths"].append(path)
+        for m in messages:
+            ours = m["direction"] == "tx"  # la prima strada di un nostro messaggio è quella da cui è partito
+            m["paths"][ours:] = sorted(m["paths"][ours:], key=lambda p: (bool(p["internet"]), p["ts"]))
+            if not ours:
+                m["rssi"], m["snr"] = next(((p["rssi"], p["snr"]) for p in m["paths"] if p["rssi"] is not None), (None, None))
 
     def events(self) -> List[Event]:
         """Tutti gli eventi, dal più recente."""

@@ -186,6 +186,8 @@ function el(tag, cls, ...children) {
 }
 const clock = ts => new Date(ts * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
 const from = (names, x) => { const name = (names[x.board_id] || x.board_id) + (x.network ? " · " + x.network : ""); return x.internet && !name.includes("Internet") ? name + " (Internet)" : name; };
+// Lo stesso messaggio arrivato per più strade è uno solo: si dicono tutte, prima quelle via radio.
+const via = (names, m) => { const [first, ...rest] = m.paths.map(p => from(names, p)); return rest.length ? first + (m.direction === "tx" ? " · risentito da " : " + ") + rest.join(" + ") : first; };
 const signal = x => x.rssi === null ? [] : ["RSSI " + x.rssi + " dBm", "SNR " + x.snr + " dB"];
 // Un messaggio diretto aspetta la conferma del destinatario; a un gruppo o a tutti non risponde nessuno.
 function delivery(m) {
@@ -225,14 +227,15 @@ function showMessages(list, names, hidden) {
     const box = el("div", "msg " + m.direction,
       el("div", "who label", m.sender + (m.sending ? " → " + multi.title(m) : m.recipient ? " → " + m.recipient : "")),
       el("div", "text", m.text),
-      el("div", "meta label", [clock(m.ts), m.sending ? multi.via(m) : from(names, m), ...signal(m)].join(" · ")), ...(m.sending ? multi.outcome(m) : delivery(m)), ...events.ask(m));
+      el("div", "meta label", [clock(m.ts), m.sending ? multi.via(m) : via(names, m), ...signal(m)].join(" · ")), ...(m.sending ? multi.outcome(m) : delivery(m)), ...events.ask(m));
     if (m.direction === "rx") {
       box.title = "Tocca per rispondere a " + m.sender;
       box.onclick = () => {
         if (String(getSelection())) return;  // sta copiando il testo
-        if (multi.on) { multi.reply(m.sender, m.board_id); $("text").focus(); return; }
-        if (![...$("board").options].some(o => o.value === m.board_id)) { $("alert").textContent = "Da questa rete si riceve soltanto: non si può rispondere a " + m.sender + "."; return; }
-        $("board").value = m.board_id;
+        const able = m.paths.map(p => p.board_id).find(id => [...$("board").options].some(o => o.value === id));  // si risponde da una strada che trasmette
+        if (multi.on) { multi.reply(m.sender, able || m.board_id); $("text").focus(); return; }
+        if (!able) { $("alert").textContent = "Da questa rete si riceve soltanto: non si può rispondere a " + m.sender + "."; return; }
+        $("board").value = able;
         $("to").value = m.sender;
         $("text").focus();
       };

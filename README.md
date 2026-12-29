@@ -62,6 +62,11 @@ scelgono dei gruppi si vedono solo quelli; se non se ne sceglie nessuno si vedon
 - In Wi-Fi la scheda passa al programma tutti i messaggi. In Bluetooth passa solo quelli ammessi dai gruppi impostati
   nella scheda stessa (`--setgrc`, `--nomsgall`).
 
+**Un messaggio, più strade.** Lo stesso messaggio può arrivare via radio e da Internet, o da due reti. Si vede **una volta sola**, con tutte
+le provenienze, per esempio «APRS 144.800 + APRS da Internet»; per rispondere si usa quella via radio. Uno nostro che torna indietro dice
+«risentito da…». Vale se mittente, destinatario e testo sono uguali, entro 5 minuti (10 per i nostri). Se qualcuno scrive due volte la stessa
+cosa per la stessa strada, i messaggi restano due. Le copie restano in archivio.
+
 Toccando un messaggio ricevuto si risponde a chi l'ha scritto. Dalla scheda **Diretti** non si può inviare senza
 destinatario, per non scrivere a tutti per sbaglio.
 

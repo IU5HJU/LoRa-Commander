@@ -44,6 +44,7 @@ class Message:
     network: Optional[str] = None  # come in Node
     times: Optional[int] = None  # quante volte è stato trasmesso, se lo ripete il programma
     sending: Optional[int] = None  # invio agli operatori dell'evento di cui fa parte (multisend.py)
+    copy_of: Optional[int] = None  # lo stesso messaggio era già arrivato per un'altra strada: id del primo (storage.Copies)
 
 
 @dataclass
