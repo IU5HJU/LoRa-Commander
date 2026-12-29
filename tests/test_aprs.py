@@ -1,11 +1,13 @@
 """Posizioni confrontate con `decode_aprs` di Dire Wolf 1.7; TNC e rigctld sono finti."""
 import socket
 import threading
+import time
 import unittest
 from unittest import mock
 
 from lora_commander import aprs
 from lora_commander.drivers.aprs import FEND, AprsDriver, kiss_decode, kiss_encode
+from lora_commander.drivers.base import NotConnected
 from lora_commander.hub import Hub
 from lora_commander.rig import Rig
 from lora_commander.storage import Store
@@ -142,6 +144,49 @@ class DriverTest(unittest.TestCase):
         self.assertEqual([m.text for m in hub.store.last() if m.direction == "rx"], ["ack"])  # le ricevute non sono messaggi
         hub.send("r", "a tutti")
         self.assertEqual(sent[-1].info, b":BLN0     :a tutti")  # un bollettino non ha numero
+
+    def test_repeats_until_the_receipt(self):
+        hub = Hub([{"id": "r", "name": "Radio", "driver": "aprs", "options": {"callsign": "N0CALL-9", "tx": True}},
+                   {"id": "i", "driver": "aprs", "options": {"callsign": "N0CALL-12", "source": "internet"}}], Store())
+        board, sent = hub.boards["r"], []
+        driver, start = board.driver, time.time()
+        driver._sock, driver._sink = mock.Mock(sendall=lambda data: sent.append(aprs.parse_frame(kiss_decode(data.strip(FEND))).info)), board
+        last = lambda: next((m.status, m.times) for m in reversed(hub.store.last()) if m.direction == "tx")
+
+        def until(seconds):
+            """Quando ritrasmette, in secondi dal primo invio."""
+            out = []
+            for after in range(0, seconds):
+                before = len(sent)
+                driver._repeat(board, start + after)
+                out += [after] * (len(sent) - before)
+            return out
+        hub.send("r", "ciao", "n0call-2")
+        wait_for(lambda: last()[0] == "accepted")
+        times = until(400)
+        self.assertEqual((len(times), len(set(sent)), len(sent)), (3, 1, 4))  # la stessa trama, con lo stesso numero
+        for when, low, high in zip(times, (32, 94, 216), (40, 110, 240)):  # mai prima di 30 secondi: i digipeater scartano i doppioni
+            self.assertTrue(low <= when <= high, times)
+        self.assertEqual(last(), ("failed", 4))
+        self.assertEqual(until(3000), [])
+        driver.handle(aprs.build_frame("N0CALL-2", "APZTST", [], b":N0CALL-9 :ack" + sent[0].split(b"{")[1]), board)
+        self.assertEqual(last(), ("delivered", 4))  # una ricevuta in ritardo vale lo stesso
+
+        hub.send("r", "due", "n0call-2")
+        self.assertEqual(len(until(50)), 1)
+        net = hub.boards["i"]  # la ricevuta che la radio ha perso arriva da un iGate
+        net.driver.handle(aprs.build_frame("N0CALL-2", "APZTST", ["TCPIP"], b":N0CALL-9 :ack" + sent[-1].split(b"{")[1]), net)
+        self.assertEqual((last(), until(400)), (("delivered", 2), []))
+
+        hub.send("r", "a tutti")
+        hub.send("r", "tre", "n0call-2")
+        driver.use(False)  # trasmissione spenta: non si insiste
+        self.assertEqual((until(400), last()[0]), ([], "failed"))
+        driver.use(True)
+        driver._sock = None
+        with self.assertRaises(NotConnected):
+            hub.send("r", "quattro", "n0call-2")
+        self.assertFalse(any(b"quattro" in p.info for p in driver._pending.values()))  # chi ha premuto Invia sa che non è partito
 
     def test_automatic_receipt(self):
         driver, sent = AprsDriver("r", {"callsign": "N0CALL-9", "tx": True}), []

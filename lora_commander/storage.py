@@ -66,6 +66,8 @@ class Store:
             for column, kind in (("status_ts", "REAL"), ("status_net", "INTEGER")):  # quando è arrivata la conferma, e se da Internet
                 if column not in present:
                     self._db.execute(f"ALTER TABLE messages ADD COLUMN {column} {kind}")
+            if "times" not in present:
+                self._db.execute("ALTER TABLE messages ADD COLUMN times INTEGER")
             if "sending" not in present:
                 self._db.execute("ALTER TABLE messages ADD COLUMN sending INTEGER")
             self._db.execute("CREATE INDEX IF NOT EXISTS messages_sending ON messages (sending) WHERE sending IS NOT NULL")
@@ -104,6 +106,11 @@ class Store:
                              (new_id or radio_id, status, by, time.time(), internet, row["id"]))
             return True
 
+    def transmitted(self, board_id: str, radio_id: str, times: int) -> None:
+        with self._lock, self._db:
+            self._db.execute("UPDATE messages SET times = ? WHERE id = (SELECT max(id) FROM messages WHERE board_id = ? AND direction = 'tx' AND radio_id = ?)",
+                             (times, board_id, radio_id))
+
     def new_sending(self, event_id: int, text: str, routes: Dict[str, str]) -> dict:
         """routes: apparato -> scheda."""
         with self._lock, self._db:
@@ -131,7 +138,7 @@ class Store:
     def sent(self, numbers: List[int]) -> List[dict]:
         """I messaggi partiti per questi invii, dal primo all'ultimo."""
         with self._lock:
-            return [dict(r) for r in self._db.execute("SELECT id, sending, board_id, recipient, status, status_by, ts FROM messages"
+            return [dict(r) for r in self._db.execute("SELECT id, sending, board_id, recipient, status, status_by, times, ts FROM messages"
                                                       f" WHERE sending IN {places(numbers)} ORDER BY id", numbers)]
 
     def heard(self, members: List[str]) -> List[dict]:

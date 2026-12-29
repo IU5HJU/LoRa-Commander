@@ -42,6 +42,7 @@ class Message:
     status_net: Optional[bool] = None  # se è arrivata da Internet
     internet: Optional[bool] = None  # non arriva via radio; None negli archivi più vecchi
     network: Optional[str] = None  # come in Node
+    times: Optional[int] = None  # quante volte è stato trasmesso, se lo ripete il programma
     sending: Optional[int] = None  # invio agli operatori dell'evento di cui fa parte (multisend.py)
 
 

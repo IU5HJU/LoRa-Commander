@@ -30,6 +30,9 @@ class Sink(Protocol):
         Aspetta la fine di un invio in corso: non va chiamata dal thread di cui send_text attende la risposta.
         """
 
+    def transmitted(self, radio_id: str, times: int) -> None:
+        """Quante volte è stato trasmesso finora il messaggio con quel codice, se lo ripete il driver."""
+
 
 class NotConnected(Exception):
     """La scheda non è collegata: il messaggio non è partito."""
@@ -40,14 +43,16 @@ class Driver:
     network = "?"  # rete radio da cui arrivano i dati: si mostra accanto a meteo e terremoti
     internet = False  # True: i dati non arrivano via radio, quindi si vedono solo con la mappa Internet
     max_text_bytes = 0  # 0 = la scheda non può inviare testo
-
-    def check_text(self, text: str) -> None:
-        """Solleva ValueError se questa rete non può portare il testo."""
+    settled = 180.0  # secondi: la scheda ripete un messaggio non confermato per circa 160, poi si arrende
+    in_flight = 3  # messaggi in attesa di esito in un invio agli operatori: una scheda MeshCom con 5 in coda chiede di rallentare
     info = ""  # stato in più mostrato nella scheda, per esempio la frequenza
 
     def __init__(self, board_id: str, options: dict):
         self.board_id = board_id
         self.options = options
+
+    def check_text(self, text: str) -> None:
+        """Solleva ValueError se questa rete non può portare il testo."""
 
     def run(self, sink: Sink, stop: threading.Event) -> None:
         """Si collega, chiama sink.online() e resta in ascolto finché stop non è attivo.

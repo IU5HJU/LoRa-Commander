@@ -198,7 +198,7 @@ function delivery(m) {
     failed: "✗ Nessuna conferma" + (by && " da" + by),
     delivered: "✓ Consegnato" + (by && " a" + by),
   }[m.status];
-  return text ? [el("div", "delivery label " + m.status, text)] : [];
+  return text ? [el("div", "delivery label " + m.status, text + (m.times > 1 ? " · trasmesso " + m.times + " volte" : ""))] : [];
 }
 
 // L'orologio del Raspberry si confronta con l'ora della rete radio e con quella del dispositivo che mostra la pagina.

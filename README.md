@@ -121,6 +121,7 @@ impostato, e nessuno conferma. Il programma manda invece un **messaggio diretto 
 - Sotto il campo si legge, prima di inviare, chi lo riceve e per quale rete, e in rosso chi non è raggiungibile, chi tace da troppo o se si scrive
   a un apparato diverso da quello scelto. **Modifica elenco** serve a escludere qualcuno o a cambiare apparato e rete. Il numero deve essere
   giusto: `N0CALL-11` non riceve un messaggio per `N0CALL`. Chi non si è mai sentito via radio resta fuori, se non si scrive il suo apparato.
+  Le stazioni meteo APRS non ricevono messaggi: non si propongono, a meno di sceglierle nell'evento.
 - Il testo deve stare in tutte le reti dei destinatari: con qualcuno in APRS il massimo è **67 caratteri per tutti** (accenti e simboli valgono di più).
 - I messaggi partono **uno alla volta su ogni rete**, per non intasare il canale: il successivo alla conferma, o dopo 20 secondi, e con al massimo
   tre ancora in attesa. Le schede lavorano insieme, e un guasto ferma solo la sua. **Ferma** blocca quelli non partiti. Si può fare un solo invio agli

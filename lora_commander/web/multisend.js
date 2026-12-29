@@ -26,7 +26,7 @@ window.MultiSend = function ($, el, changed) {
   }
   const name = id => { const b = state && state.boards.find(b => b.id === id); return b ? b.name : id; };
   const able = () => state.boards.filter(b => b.max_text_bytes);
-  const label = d => d.id + " · " + name(d.board) + " · sentito " + LoRaMap.age(state.now - d.ts) + (d.internet ? " (solo da Internet)" : "");
+  const label = d => d.id + " · " + name(d.board) + " · sentito " + LoRaMap.age(state.now - d.ts) + (d.internet ? " (solo da Internet)" : "") + (d.weather ? " (stazione meteo)" : "");
   // Chi lo riceve e per quale strada, con le scelte fatte a mano sopra quelle proposte. Una risposta va da dove è arrivato il messaggio.
   function rows() {
     return (state && state.event ? state.event.recipients : []).map(r => {
@@ -66,6 +66,7 @@ window.MultiSend = function ($, el, changed) {
   }
   // Che cosa deve sapere chi invia, prima di inviare.
   function problem(r) {
+    if (!r.device && r.why === "weather") return r.call + ": si sente solo la sua stazione meteo, che non riceve messaggi";
     if (!r.device) return r.why === "internet" ? r.call + " si sente solo da Internet: via radio potrebbe non arrivare" : r.call + " non si è mai sentito via radio: scrivi il suo apparato";
     const board = state.boards.find(b => b.id === r.board), heard = r.devices.find(d => d.id === r.device && d.board === r.board);
     if (board && board.status !== "online") return r.device + ": " + board.name + " non è collegata";
@@ -125,7 +126,7 @@ window.MultiSend = function ($, el, changed) {
   const ways = {};
   function options(t) {
     const r = state.event.recipients.find(r => r.call === t.call);
-    return [{ id: t.to, board: t.board }, ...(r ? r.devices : []).filter(d => !d.internet && !(d.id === t.to && d.board === t.board))];
+    return [{ id: t.to, board: t.board }, ...(r ? r.devices : []).filter(d => !d.internet && !d.weather && !(d.id === t.to && d.board === t.board))];
   }
   function way(id, t) {
     const list = options(t), mine = list.find(d => d.board + " " + d.id === ways[id + " " + t.call]);
@@ -186,7 +187,7 @@ window.MultiSend = function ($, el, changed) {
       const same = state && state.event && state.event.id === event_id;
       if (done.length === targets.length) return [el("div", "delivery label", "✓ Consegnato a " + (done.length > 1 ? "tutti: " : "") + done.map(t => t.to).join(", "))];
       return [el("div", "delivery label", "Consegnato a " + done.length + " su " + targets.length + (note ? " · " + note : "")),
-        ...targets.map(t => el("div", "label", mark(t) + t.to + " via " + name(t.board) + ": " + LINES[t.status] + (t.tries > 1 ? " (" + t.tries + " tentativi)" : ""))),
+        ...targets.map(t => el("div", "label", mark(t) + t.to + " via " + name(t.board) + ": " + LINES[t.status] + (t.times > 1 ? " · trasmesso " + t.times + " volte" : "") + (t.tries > 1 ? " (" + t.tries + " tentativi)" : ""))),
         ...(!active && again.length && same ? [...again.map(t => other(id, t)).filter(Boolean),
           el("div", "picks", button("Ritenta chi manca (" + again.length + ")", () => post({ action: "retry", id, targets: again.map(t => way(id, t)) })))] : [])];
     },

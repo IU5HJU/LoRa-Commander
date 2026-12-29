@@ -16,7 +16,7 @@ from .drivers import DRIVERS, Driver
 from .model import Message, Node, Weather
 from .storage import Store
 from .cat import Cat
-from .drivers.aprs import DESTINATION
+from .drivers.aprs import DESTINATION, AprsDriver
 from .drivers.dmr import DmrDriver, Tuner
 from .clock import Clock
 from .events import DMR, Event, base, read_devices
@@ -143,6 +143,10 @@ class Board:
         with self.sending:
             self.hub.store.delivery(self.id, radio_id, status, by, new_id, internet or self.driver.internet)
 
+    def transmitted(self, radio_id: str, times: int) -> None:
+        with self.sending:
+            self.hub.store.transmitted(self.id, radio_id, times)
+
     def supervise(self, stop: threading.Event, first_delay: float, max_delay: float) -> None:
         delay = first_delay
         while not stop.is_set():
@@ -227,6 +231,9 @@ class Hub:
                 road = board and roads.from_text(board.network(bool(m["internet"])), m["sender"], m["text"], m["ts"], self.zone)
                 if road:
                     board.road(road, bool(m["internet"]))
+        aprs_boards = [b.driver for b in self.boards.values() if isinstance(b.driver, AprsDriver)]
+        for driver in aprs_boards:
+            driver.peers = aprs_boards
         store.mark_internet([b.id for b in self.boards.values() if b.driver.internet])
         now = time.time()
         for node in sorted(store.stations_since(now - POSITION_KEEP), key=lambda n: n.last_seen):
@@ -586,6 +593,10 @@ class Hub:
             key, old = (d["board"], d["id"]), heard.get((d["board"], d["id"]))
             if d["board"] in boards and (not old or (not d["internet"], d["ts"]) > (not old["internet"], old["ts"])):
                 heard[key] = {**d, "internet": bool(d["internet"])}
+        # in APRS chi trasmette il meteo è una stazione automatica, che di solito non riceve messaggi; i nodi MeshCom con un sensore invece sì
+        weather = {w.station.upper() for w in self.weather.values() if w.board_id in self.boards and isinstance(self.boards[w.board_id].driver, AprsDriver)}
+        for (board, station), d in heard.items():
+            d["weather"] = station in weather and isinstance(self.boards[board].driver, AprsDriver)
         return recipients(event, heard.values(), [getattr(b.driver, "callsign", "") for b in self.boards.values()], [k for k, b in boards.items() if b.status == "online"])
 
     @property

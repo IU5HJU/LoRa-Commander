@@ -10,7 +10,8 @@ import re
 import socket
 import threading
 import time
-from typing import Optional
+from dataclasses import dataclass
+from typing import Iterable, Optional
 
 from .. import aprs
 from ..model import Message, Node
@@ -28,6 +29,11 @@ RETRY_SECONDS = 1800.0  # chi manda un messaggio numerato lo ripete finché non 
 ACK_SECONDS = 15.0  # lo stesso messaggio arriva anche dai ripetitori: una sola ricevuta per volta
 ACK_MOST = 5  # e poche in tutto: se non arrivano, insistere occupa solo la frequenza
 PENDING_SECONDS = 3600.0
+# Un messaggio senza ricevuta si ritrasmette dopo queste attese: spesso si perde in una collisione. Mai sotto i 30 secondi, perché i digipeater
+# scartano i doppioni, e ogni volta più di rado, per non aggravare una frequenza già carica.
+AGAIN = (30.0, 60.0, 120.0)
+SPREAD = 2.0, 8.0  # secondi a caso in più: non si insiste al ritmo di un'altra stazione
+GIVE_UP = 60.0  # dall'ultima trasmissione
 QUIET_SECONDS = 300.0  # da Internet arriva sempre qualcosa: un silenzio così lungo è un guasto
 
 
@@ -42,7 +48,21 @@ def kiss_decode(chunk: bytes, channel: int = 0) -> Optional[bytes]:
     return chunk[1:].replace(FESC + TFEND, FEND).replace(FESC + TFESC, FESC)
 
 
+@dataclass
+class Sent:
+    """Un nostro messaggio numerato."""
+    to: str
+    ref: str
+    ts: float
+    info: bytes
+    next: float  # quando ritrasmetterlo, o darlo per perso
+    times: int = 1
+    open: bool = True  # aspetta ancora la ricevuta
+
+
 class AprsDriver(Driver):
+    settled = sum(AGAIN) + GIVE_UP + SPREAD[1] * len(AGAIN)
+    in_flight = 10  # le ripetizioni sono rare: chi tace non deve far aspettare gli altri
     firmware = "APRS"
     network = "APRS / packet AX.25"
 
@@ -75,7 +95,8 @@ class AprsDriver(Driver):
         self._lock = threading.Lock()
         self._sink: Optional[Sink] = None
         self._number = random.randrange(1000)
-        self._pending: dict = {}  # numero del messaggio inviato -> (destinatario, ref, quando)
+        self._pending: dict = {}  # numero del messaggio inviato -> Sent
+        self.peers: Iterable["AprsDriver"] = ()  # le altre schede APRS: una ricevuta può arrivare da lì
         self._acked: dict = {}  # ricevute mandate: (mittente, numero) -> [quando, quante]
         self._seen: dict = {}  # messaggi recenti: i digipeater li ripetono
 
@@ -103,6 +124,7 @@ class AprsDriver(Driver):
                 while not stop.is_set():
                     if self.internet and time.monotonic() - heard > QUIET_SECONDS:
                         raise OSError("nessun dato da APRS-IS: controllare Internet e Dire Wolf")
+                    self._repeat(sink, time.time())
                     if self.rig and time.monotonic() >= next_rig:
                         next_rig = time.monotonic() + RIG_SECONDS
                         tuned = self._check_rig(tuned)
@@ -157,8 +179,12 @@ class AprsDriver(Driver):
                 sink.weather(reading)
         if own and not internet and packet.kind == "message" and frame.repeated:
             self._outcome(packet.number, packet.addressee, "heard", frame.repeated[0], sink)
-        if packet.kind in ("ack", "rej") and packet.addressee == self.callsign and not own:
-            self._outcome(packet.number, packet.sender, "delivered" if packet.kind == "ack" else "failed", packet.sender, sink, internet)
+        if packet.kind in ("ack", "rej") and not own:
+            if packet.addressee == self.callsign:
+                self._outcome(packet.number, packet.sender, "delivered" if packet.kind == "ack" else "failed", packet.sender, sink, internet)
+            for peer in self.peers:  # la radio può averla persa, ma un iGate l'ha portata su Internet
+                if peer is not self and packet.addressee == peer.callsign and peer._sink:
+                    peer._outcome(packet.number, packet.sender, "delivered" if packet.kind == "ack" else "failed", packet.sender, peer._sink, internet)
         if packet.kind != "message" or own:
             return
         if packet.number and packet.addressee == self.callsign and not internet:
@@ -187,18 +213,36 @@ class AprsDriver(Driver):
             now = time.time()
             self._number = self._number % 999 + 1
             number = str(self._number)
-            self._pending = {k: v for k, v in self._pending.items() if now - v[2] < PENDING_SECONDS}
-            self._pending[number] = (addressee, ref, now)
-        self._transmit(aprs.message_info(addressee, text, number))
+            self._pending = {k: v for k, v in self._pending.items() if now - v.ts < PENDING_SECONDS}
+        info = aprs.message_info(addressee, text, number)
+        self._transmit(info)
+        if number:  # solo se è partito
+            self._pending[number] = Sent(addressee, ref, now, info, now + AGAIN[0] + random.uniform(*SPREAD))
         if number and self._sink:  # non da qui: aspetterebbe la fine di questo invio
             threading.Timer(0.2, self._sink.delivery, (ref, "accepted")).start()
         return self.callsign
 
     def _outcome(self, number: str, station: str, status: str, by: str, sink: Sink, internet: bool = False) -> None:
         """Un nostro messaggio ripetuto da un digipeater, o la risposta del destinatario."""
-        to, ref, _ = self._pending.get(number, ("", "", 0))
-        if ref and station == to:
-            sink.delivery(ref, status, by=by, internet=internet)
+        sent = self._pending.get(number)
+        if sent and station == sent.to:
+            if status != "heard":
+                sent.open = False
+            sink.delivery(sent.ref, status, by=by, internet=internet)
+
+    def _repeat(self, sink: Sink, now: float) -> None:
+        """Ritrasmette i messaggi rimasti senza ricevuta; dopo l'ultima volta li dà per non confermati."""
+        for sent in list(self._pending.values()):
+            if not sent.open or now < sent.next:
+                continue
+            if sent.times > len(AGAIN) or not self.tx:  # trasmissione spenta nel frattempo: non si insiste
+                sent.open = False
+                sink.delivery(sent.ref, "failed")
+                continue
+            self._transmit(sent.info)
+            sent.times += 1
+            sent.next = now + (AGAIN[sent.times - 1] + random.uniform(*SPREAD) if sent.times <= len(AGAIN) else GIVE_UP)
+            sink.transmitted(sent.ref, sent.times)
 
     def _acknowledge(self, sender: str, number: str, now: float) -> None:
         """Ricevuta automatica, solo a trasmissione accesa: senza, chi ci scrive ripete il messaggio."""

@@ -2,7 +2,7 @@
 
 Le reti radio non hanno un invio "solo a questi nominativi": un gruppo lo legge chiunque e nessuno conferma. Il messaggio
 diretto ha la conferma, ma costa un invio a testa. Per non intasare il canale il successivo parte quando il precedente è
-confermato, o dopo WAIT secondi, e quelli senza ancora un esito non sono mai più di IN_FLIGHT. Ogni operatore si raggiunge
+confermato, o dopo WAIT secondi, e quelli senza ancora un esito non sono mai più di quanti ne regge la scheda (in_flight). Ogni operatore si raggiunge
 sulla rete dove si sente: le schede lavorano insieme, ognuna con la sua fila.
 Dopo un riavvio la fila non riprende da sola: chi non è stato raggiunto si ritenta a mano.
 """
@@ -13,12 +13,11 @@ import threading
 import time
 from typing import Dict, Iterable, List, Optional
 
+from .drivers.base import Driver
 from .events import CALL, DEVICE, DMR, Event, base
 
 GAP = 5.0  # secondi: pausa minima, anche con la conferma già arrivata
 WAIT = 20.0  # oltre non si aspetta la conferma: la scheda intanto ripete da sola
-IN_FLIGHT = 3  # la scheda chiede di rallentare con 5 messaggi in coda
-SETTLED = 180.0  # la scheda ripete per circa 160 secondi, poi si arrende
 OPEN = ("accepted", "heard", "gateway")  # la scheda può ancora ripeterlo
 
 log = logging.getLogger("lora_commander")
@@ -29,7 +28,8 @@ def recipients(event: Event, heard: Iterable[dict], own: Iterable[str], online: 
     Prima l'apparato scelto nell'evento, poi il più recente; via radio e su una scheda collegata.
 
     heard: {"id", "board", "ts", "internet"}, una voce per apparato e scheda. why: "other" se si propone un apparato diverso da quello
-    scelto; oppure perché non si propone nulla: "own", "never" o "internet".
+    scelto; oppure perché non si propone nulla: "own", "never", "internet" o "weather".
+    Una stazione meteo ("weather" in heard) si propone solo se è stata scelta nell'evento.
     """
     own, online, heard, out = {c.upper() for c in own if c}, set(online), list(heard), []
     for call in event.members:
@@ -37,12 +37,13 @@ def recipients(event: Event, heard: Iterable[dict], own: Iterable[str], online: 
             continue
         devices = sorted((d for d in heard if base(d["id"]) == call and d["id"] not in own),
                          key=lambda d: (not d["internet"], d["board"] in online, d["ts"]), reverse=True)
-        radio = [d for d in devices if not d["internet"]]
+        chosen = event.devices.get(call, [])
+        radio = [d for d in devices if not d["internet"] and (not d.get("weather") or d["id"] in chosen)]
         best = next((d for d in radio if event.follows(d["id"])), radio[0] if radio else None)
         if best:
             why = "" if event.follows(best["id"]) else "other"
         else:
-            why = "internet" if devices else "own" if call in {base(c) for c in own} else "never"
+            why = "weather" if any(not d["internet"] for d in devices) else "internet" if devices else "own" if call in {base(c) for c in own} else "never"
         out.append({"call": call, "devices": devices, "device": best["id"] if best else "", "board": best["board"] if best else "", "why": why})
     return out
 
@@ -208,7 +209,13 @@ class MultiSend:
         last, at = sent[-1]
         if now - at < self.gap or (status.get(last) not in ("delivered", "failed") and now - at < self.wait):
             return False
-        return sum(status.get(number) in OPEN and now - ts < SETTLED for number, ts in sent) < IN_FLIGHT
+        driver = self.hub.boards[board].driver
+        return sum(status.get(number) in OPEN and now - ts < driver.settled for number, ts in sent) < driver.in_flight
+
+    def _settled(self, board: str) -> float:
+        """Fino a quando la scheda può ancora ripetere un messaggio."""
+        known = self.hub.boards.get(board)
+        return known.driver.settled if known else Driver.settled
 
     def describe(self, sending: dict, messages: Optional[List[dict]] = None) -> dict:
         """Esito per ogni operatore: vale la consegna di uno qualunque dei tentativi, anche per strade diverse, altrimenti l'ultimo."""
@@ -225,9 +232,9 @@ class MultiSend:
             status = (shown["status"] or "sent") if shown else "unsent"
             if call in queue and status != "delivered":
                 status = "queued"
-            again = not job and (status in ("unsent", "failed") or status != "delivered" and abs(now - shown["ts"]) > SETTLED)
+            again = not job and (status in ("unsent", "failed") or status != "delivered" and abs(now - shown["ts"]) > self._settled(shown["board_id"]))
             targets.append({"call": call, "to": shown["recipient"] if shown else to, "board": shown["board_id"] if shown else board,
-                            "status": status, "by": shown and shown["status_by"], "tries": len(tries), "retry": again})
+                            "status": status, "by": shown and shown["status_by"], "tries": len(tries), "times": shown and shown["times"], "retry": again})
         return {"id": sending["id"], "event_id": sending["event_id"], "active": bool(job), "note": "" if job else sending["note"], "targets": targets}
 
     def attach(self, messages: List[dict]) -> None:

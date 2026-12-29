@@ -220,9 +220,13 @@ Dire Wolf accetta collegamenti KISS da tutta la rete: chiudere la porta 8001 nel
 
 - Senza destinatario il testo parte come bollettino `BLN0`; con un nominativo è un messaggio APRS.
 - Un messaggio a un nominativo parte numerato: sotto si legge **Ripetuto da** (il primo digipeater da cui lo si risente) e poi **Consegnato**,
-  quando l'apparato risponde con la ricevuta (ack). La consegna vale come contatto dell'operatore. Un messaggio non viene ritrasmesso da solo.
+  quando l'apparato risponde con la ricevuta (ack). La consegna vale come contatto dell'operatore.
+- **Senza ricevuta il messaggio si ritrasmette da solo, fino a 3 volte**: dopo circa 30 secondi, poi 60, poi 120. Un minuto dopo l'ultima risulta «Nessuna
+  conferma». Si ferma alla prima ricevuta, e il numero resta lo stesso: chi l'ha già ricevuto di norma non lo vede doppio. Le attese crescono, con qualche
+  secondo a caso, per non caricare di più una frequenza affollata. Sotto l'esito si legge quante volte è stato trasmesso. I bollettini a tutti non si ripetono.
 - A chi scrive al nostro nominativo via radio si risponde **da soli** con la ricevuta, altrimenti ripeterebbe il messaggio. Solo a trasmissione
   accesa: una ogni 15 secondi al massimo, e non più di cinque per messaggio.
-- Una ricevuta che arriva solo da Internet, o dopo un riavvio del programma, non viene abbinata al messaggio.
+- Se la radio perde la ricevuta ma un iGate la porta su APRS-IS, vale lo stesso: serve la scheda APRS-IS. Dopo un riavvio del programma le ripetizioni
+  non riprendono e la ricevuta non viene più abbinata.
 - Non si trasmette ancora la propria posizione.
 - Sono gestite le trame AX.25 «UI» (APRS). Il packet connesso (BBS) non c'è.

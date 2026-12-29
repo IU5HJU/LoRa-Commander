@@ -155,6 +155,8 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
         result = STATUS.get(m["status"] or "", "") + (f" ({m['status_by']})" if m["status_by"] else "")
         if m["status"] == "delivered" and m["status_ts"]:
             result += local(m["status_ts"]).strftime(", confermato alle %H:%M:%S")
+        if (m["times"] or 0) > 1:
+            result += f", trasmesso {m['times']} volte"
         log.append([local(m["ts"]), "inviato" if m["direction"] == "tx" else "ricevuto", m["sender"], m["recipient"] or "tutti",
                     m["text"], role(base(m["sender"])), result, boards.get(m["board_id"], m["board_id"]) + (" · " + m["network"] if m["network"] else "") + (" (Internet)" if m["internet"] else ""), m["rssi"], m["snr"],
                     ", ".join(filter(None, ["invio agli operatori" if m["sending"] else "", note(m["ts"])]))])

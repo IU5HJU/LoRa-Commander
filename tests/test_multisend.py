@@ -15,7 +15,7 @@ from lora_commander.filters import Filter
 from lora_commander.drivers.aprs import AprsDriver
 from lora_commander.drivers.base import Driver, NotConnected
 from lora_commander.hub import Board, Hub
-from lora_commander.model import Message, Node
+from lora_commander.model import Message, Node, Weather
 from lora_commander.server import Server
 from lora_commander.storage import Store
 
@@ -186,6 +186,22 @@ class MultiSendTest(unittest.TestCase):
             ("N0ME", "", "", "own", 0), ("N1OP", "N1OP-1", "m", "", 2), ("N2OP", "N2OP-3", "m", "other", 2), ("N3OP", "", "", "internet", 1), ("N4OP", "", "", "never", 0),
             ("N5OP", "N5OP-1", "v", "", 3),  # l'ultima rete dove si è sentito, se la scheda è collegata
             ("N6OP", "N6OP-9", "v", "", 2)])  # l'apparato scelto nell'evento decide la rete
+
+    def test_a_weather_station_is_not_written_to(self):
+        station = [{"id": "N1OP-3", "board": "v", "ts": 9, "internet": False, "weather": True}]
+        phone = [{"id": "N1OP-9", "board": "v", "ts": 1, "internet": False, "weather": False}]
+        def ask(heard, devices={}):
+            [r] = multisend.recipients(Event("X", 0, ["N1OP"], devices=devices), heard, [], ["v"])
+            return r["device"], r["why"]
+        self.assertEqual(ask(station + phone), ("N1OP-9", ""))
+        self.assertEqual(ask(station), ("", "weather"))
+        self.assertEqual(ask(station + phone, {"N1OP": ["N1OP-3"]}), ("N1OP-3", ""))  # scelta a mano: decide chi usa il programma
+        hub = Hub([{"id": "v", "driver": "aprs", "options": {"callsign": "N0ME-8", "tx": True}}, {"id": "m", "driver": "simulator"}], Store())
+        hub.change_event("open", name="X", calls="N1OP N2OP")
+        for board, call in (("v", "N1OP-3"), ("m", "N2OP-3")):
+            hub.boards[board].node(Node(board, call, last_seen=time.time(), lat=1, lon=1))
+            hub.boards[board].weather(Weather(board, call, "sensor", time.time(), temp=10.0))
+        self.assertEqual([(r["device"], r["why"]) for r in hub.snapshot()["event"]["recipients"]], [("", "weather"), ("N2OP-3", "")])  # un nodo MeshCom con un sensore riceve
 
     def test_recipients_from_the_boards_that_transmit(self):
         self.hub.store.add(Message("m", "rx", "N1OP-2", "x", ts=50))
