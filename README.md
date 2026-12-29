@@ -39,10 +39,10 @@ messaggi, quindi far trasmettere le schede vere. Adatto alle prove con schede si
 
 ## Le due pagine
 
-- **Pagina principale** (`/`), per l'operatore: mappa, evento, messaggi e fiumi da seguire. Terremoti e vulcani sono sulla mappa; in
+- **Pagina principale** (`/`), per l'operatore: mappa, evento, messaggi e fiumi da seguire. Terremoti, vulcani e strade sono sulla mappa; in
   elenco solo quelli ricevuti via radio senza una posizione. Del resto dice solo i problemi: INGV non raggiungibile, una scheda non collegata, la copia su chiavetta in errore, le stazioni meteo in giallo o rosso.
 - **Motore** (`/motore`), dal pulsante in alto a destra: schede, chiavetta, orologio, fonti Internet, ultima misura meteo di ogni stazione,
-  terremoti, vulcani e stazioni ascoltate, con ricerca e scelta fra radio e Internet. **In mappa** porta al punto sulla pagina principale.
+  terremoti, vulcani, strade e stazioni ascoltate, con ricerca e scelta fra radio e Internet. **In mappa** porta al punto sulla pagina principale.
   **Taratura e debug** mostra con barre colorate il livello audio della radio APRS, le porte seriali e il CAT con Hamlib: [docs/aprs.md](docs/aprs.md).
 
 Gli avvisi con suono funzionano solo nella pagina principale: durante un evento va lasciata aperta quella.
@@ -185,7 +185,7 @@ Con Dire Wolf e una scheda audio (SCU-17 o simile) le stazioni APRS ricevute com
 
 ## La mappa
 
-Il pulsante **Strati** sceglie che cosa si vede: punti dell'evento, meteo, vento, terremoti, vulcani e, sulla mappa Internet, pioggia e temperatura.
+Il pulsante **Strati** sceglie che cosa si vede: punti dell'evento, meteo, vento, terremoti, vulcani, strade e, sulla mappa Internet, pioggia e temperatura.
 
 La mappa resta sempre visibile: di fianco su schermo largo, in alto sul telefono. Lo sfondo **Zona** usa il
 file della mappa che sta sul Pi e non richiede Internet; senza file, o fuori zona, disegna i quadrati dei locatori.
@@ -305,6 +305,19 @@ da sole: la pagina chiede se aggiungerle. **Senza evento** la scelta vale per il
 Sono dati **non validati** e **non sostituiscono le allerte ufficiali**. Si leggono da una pagina web: se la Regione ne cambia le
 colonne, lo strato si ferma e lo dice, senza mostrare numeri sbagliati. Posizioni degli idrometri: Regione Toscana, licenza CC BY-SA.
 
+## Le strade
+
+Il pulsante **Strade** mostra con un rombo gli avvisi sulla percorribilità ricevuti **via radio**, su ogni mappa: rosso strada chiusa, arancione
+incidente o code, giallo rallentamenti o lavori. Toccandolo si leggono strada, tratto, direzione, provenienza e testo.
+
+- Si riconoscono messaggi che cominciano con la strada, come `A1 Roma-Napoli: code causa incidente dalle 23:49 tra Ceprano e Pontecorvo dir.
+  Napoli.` o `SP12 chiusa per frana a Vernio`. Un messaggio successivo sullo stesso tratto aggiorna l'avviso.
+- **La posizione è indicativa:** i messaggi non portano coordinate, quindi si ricava dai comuni nominati (fra due comuni, il punto a metà) e non è
+  il punto sulla strada. Se il luogo non è certo l'avviso si legge solo nel Motore.
+- **La fine di un problema di solito non viene comunicata:** in mappa un avviso resta 3 ore dopo l'ultimo messaggio, nel Motore 24 ore. L'assenza
+  di avvisi non vuol dire che la strada sia libera.
+- Non è una fonte ufficiale. Non c'è avviso sonoro, e da Internet non si scarica nulla.
+
 ## I vulcani
 
 Il pulsante **Vulcani** mostra un triangolo per vulcano, del colore dell'ultimo avviso: verde, giallo, arancione o rosso.
@@ -319,7 +332,7 @@ Il pulsante **Vulcani** mostra un triangolo per vulcano, del colore dell'ultimo 
   riletto ogni dieci minuti. È una pagina web, non un servizio per programmi: se cambia, la pagina scrive «INGV non raggiungibile».
 - Provenienze, esercitazioni e luoghi sconosciuti funzionano come per i terremoti.
 
-**Altre reti.** Meteo, terremoti e vulcani si riconoscono nel nucleo, quindi valgono per ogni driver, presente e futuro. Il nome della
+**Altre reti.** Meteo, terremoti, vulcani e strade si riconoscono nel nucleo, quindi valgono per ogni driver, presente e futuro. Il nome della
 rete viene dal driver (`network`) e si può cambiare per una scheda in `config.json`, per esempio `"network": "LoRa APRS"`.
 
 ## Collegare una scheda MeshCom in Wi-Fi

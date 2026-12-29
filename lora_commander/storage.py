@@ -13,6 +13,7 @@ from .filters import DIRECT, TO_GROUP, Filter
 from .model import DELIVERY, Message, Node, Weather
 from .points import Point
 from .quakes import Quake
+from .roads import Road
 from .volcanoes import Notice
 
 FIELDS = ("board_id", "direction", "sender", "recipient", "text", "ts", "rssi", "snr", "radio_id", "status", "status_by", "internet", "network", "sending")
@@ -55,6 +56,7 @@ class Store:
             self._db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS quakes (id INTEGER PRIMARY KEY, ts REAL, data TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS volcanoes (id INTEGER PRIMARY KEY, ts REAL, data TEXT)")
+            self._db.execute("CREATE TABLE IF NOT EXISTS roads (id INTEGER PRIMARY KEY, ts REAL, data TEXT)")
             present = {row["name"] for row in self._db.execute("PRAGMA table_info(messages)")}
             for column in ("radio_id", "status", "status_by"):  # archivi creati prima delle conferme
                 if column not in present:
@@ -187,6 +189,17 @@ class Store:
 
     def volcanoes_since(self, ts: float) -> List[Notice]:
         return self._items_since("volcanoes", Notice, ts)
+
+    def save_road(self, road: Road) -> None:
+        self._save_item("roads", road)
+
+    def roads_since(self, ts: float) -> List[Road]:
+        return self._items_since("roads", Road, ts)
+
+    def received_since(self, ts: float) -> list:
+        """Messaggi ricevuti: per ricavarne ciò che una versione precedente non riconosceva."""
+        with self._lock:
+            return [dict(r) for r in self._db.execute("SELECT board_id, sender, text, ts, internet FROM messages WHERE direction = 'rx' AND ts >= ? ORDER BY ts", (ts,))]
 
     def _save_item(self, table: str, item) -> None:
         data = asdict(item)

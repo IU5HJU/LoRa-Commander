@@ -22,7 +22,7 @@ from .events import Event, base, read_devices
 from .report import event_report
 from .filters import Filter
 from .multisend import MultiSend, recipients
-from . import afsk, aprs, backup, direwolf, points, quakes, radio, rivers, settings, volcanoes
+from . import afsk, aprs, backup, direwolf, points, quakes, radio, rivers, roads, settings, volcanoes
 from .places import locator
 from .weather import alert, from_text
 
@@ -94,12 +94,18 @@ class Board:
                 self.quake(quake, message.internet)
             for notice in volcanoes.from_text(network, message.sender, message.text, message.ts, self.hub.zone):
                 self.volcano(notice, message.internet)
+            road = roads.from_text(network, message.sender, message.text, message.ts, self.hub.zone)
+            if road:
+                self.road(road, message.internet)
 
     def quake(self, quake: quakes.Quake, internet: bool = False) -> None:
         self._natural(quakes, self.hub.quakes, quake, self.hub.store.save_quake, internet)
 
     def volcano(self, notice: volcanoes.Notice, internet: bool = False) -> None:
         self._natural(volcanoes, self.hub.volcanoes, notice, self.hub.store.save_volcano, internet)
+
+    def road(self, road: roads.Road, internet: bool = False) -> None:
+        self._natural(roads, self.hub.roads, road, self.hub.store.save_road, internet)
 
     def _natural(self, kind, items: list, item, save, internet: bool) -> None:
         if internet or self.driver.internet:
@@ -182,6 +188,7 @@ class Hub:
         self.quakes = store.quakes_since(time.time() - quakes.SHOWN)
         self.feed = quakes.Feed()
         self.volcanoes = store.volcanoes_since(time.time() - volcanoes.KEEP)
+        self.roads = store.roads_since(time.time() - roads.KEEP)
         self.vona = quakes.Feed(volcanoes.download, volcanoes.EVERY)
         self.rivers = quakes.Feed(rivers.download, rivers.EVERY)
         self.river_held: Dict[str, int] = {}
@@ -206,6 +213,12 @@ class Hub:
         except (ValueError, OSError) as exc:  # una radio sbagliata non deve fermare tutto il resto
             log.warning("radio: %s; resta in sola ricezione", exc)
             self.radio = {**self.radio, "tx": False}
+        if not self.roads:  # avvisi arrivati prima che il programma li riconoscesse
+            for m in store.received_since(time.time() - roads.KEEP):
+                board = self.boards.get(m["board_id"])
+                road = board and roads.from_text(board.network(bool(m["internet"])), m["sender"], m["text"], m["ts"], self.zone)
+                if road:
+                    board.road(road, bool(m["internet"]))
         store.mark_internet([b.id for b in self.boards.values() if b.driver.internet])
         now = time.time()
         for node in sorted(store.stations_since(now - POSITION_KEEP), key=lambda n: n.last_seen):
@@ -501,6 +514,8 @@ class Hub:
             self.quakes = [q for q in self.quakes if q.ts > now - quakes.SHOWN]
             shaken, shaken_online = [q for q in self.quakes if q.radio], [q for q in self.quakes if not q.radio]
             self.volcanoes = [n for n in self.volcanoes if n.ts > now - volcanoes.KEEP]
+            self.roads = [r for r in self.roads if r.ts > now - roads.KEEP]
+            streets = sorted(({**asdict(r), "radio": r.radio, "current": now - r.ts < roads.ON_MAP and r.level > 0} for r in self.roads if internet or r.radio), key=lambda r: -r["ts"])
             notices = [n for n in self.volcanoes if internet or n.radio]
         for n in nodes:
             if n["lat"] is None and n["node_id"].upper() in self.positions:
@@ -569,7 +584,7 @@ class Hub:
         with self.lock:  # None = non si sa ancora: gli avvisi già dati restano
             river_alarms = rivers.alarms(levels_now, self.river_held) if levels_now else None
         return {"quakes": [{**asdict(q), "radio": q.radio} for q in shaken],
-                "quake_alarms": strong, "own_position": bool(own),
+                "roads": streets, "quake_alarms": strong, "own_position": bool(own),
                 "quake_feed": self.feed.state() if internet else None,
                 "volcanoes": [{**asdict(n), "radio": n.radio} for n in volcanoes.current(notices, self.vona.get() if internet else [])],
                 "volcano_feed": self.vona.state() if internet else None,

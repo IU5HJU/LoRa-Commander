@@ -37,7 +37,16 @@ window.LoRaText = (function () {
       v.time_known ? "avviso del " + when + " · " + age(now - v.ts) : "orario non indicato, ricevuto " + age(now - v.ts),
       ...(v.lat === null ? ["posizione sconosciuta"] : []), ...sources(v, now)];
   }
+  // Strade: niente di ufficiale e nessun messaggio di fine, quindi l'età dell'ultimo avviso si legge sempre.
+  const ROAD = [["riaperta", "#1a7f37"], ["rallentamenti o lavori", "#f2c200"], ["incidente o code", "#e87500"], ["chiusa", "#c4001a"]];
+  const roadCode = r => (/^(?:[A-Z]{1,3}\s?\d+|FI-?\s?PI-?\s?LI|GRA)/i.exec(r.road) || [r.road.split(" ")[0]])[0].replace(/\s/g, "");
+  function roadLines(r, now) {
+    const clock = t => new Date(t * 1000).toLocaleString("it-IT", { hour: "2-digit", minute: "2-digit" });
+    return [(r.drill ? "ESERCITAZIONE · " : "") + r.road, r.event + (r.stretch ? " " + r.stretch : "") + (r.direction ? ", direzione " + r.direction : ""),
+      "ultimo avviso " + age(now - r.ts) + (has(r.since) ? " · dalle " + clock(r.since) : "") + (r.ts - r.first > 60 ? " · segnalato la prima volta " + age(now - r.first) : ""),
+      r.lat === null ? "posizione sconosciuta" : "posizione indicativa, " + (r.near.includes(" e ") ? "a metà fra " + r.near : "a " + r.near) + ": non è il punto sulla strada", ...sources(r, now)];
+  }
   // Copia su chiavetta: se manca non è un guasto; lo sono un errore o copie ferme da più di due giorni.
   const backupLate = s => { const c = s.backup; return Boolean(c && (c.result === "error" || (c.result === "ok" && c.message) || (c.time && s.now - c.time > 2 * 86400))); };
-  return { VOLCANO, volcanoName, quakeName, quakeLines, volcanoLines, backupLate, num, age, has, WIND, windLevel, longText, alertText, origin };
+  return { ROAD, roadCode, roadLines, VOLCANO, volcanoName, quakeName, quakeLines, volcanoLines, backupLate, num, age, has, WIND, windLevel, longText, alertText, origin };
 })();

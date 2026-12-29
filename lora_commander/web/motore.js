@@ -58,13 +58,16 @@ function show() {
 
   // Terremoti e vulcani portano "radio", non "internet": quelli dell'INGV sono da Internet.
   const net = list => list.map(x => ({ ...x, internet: !x.radio }));
-  const natural = (id, list, lines, note, one, more, none) => {
+  const natural = (id, list, lines, note, one, more, none, mark = () => []) => {
     const [found, n] = pick(net(list), words, x => lines(x, s.now).join(" "));
     $(id + "-note").textContent = note + " " + counted(n, n === 1 ? one : more);
-    put(id, found.length ? found.map(x => { const [title, ...rest] = lines(x, s.now); return el("div", "", el("div", "body", el("div", "title", title), ...rest.map(t => el("div", "label muted", t))), ...onMap(x, id)); }) : [el("div", "empty", none)]);
+    put(id, found.length ? found.map(x => { const [title, ...rest] = lines(x, s.now); return el("div", "", ...mark(x), el("div", "body", el("div", "title", title), ...rest.map(t => el("div", "label muted", t))), ...(id !== "roads" || x.current ? onMap(x, id) : [])); }) : [el("div", "empty", none)]);
   };
   natural("quakes", s.quakes, T.quakeLines, "Ultimi 3 giorni; quelli dell'INGV: Italia e dintorni, da M 2.", "terremoto", "terremoti", "Nessun terremoto.");
   natural("volcanoes", s.volcanoes, T.volcanoLines, "Ultimo avviso per ogni vulcano.", "avviso", "avvisi", "Nessun avviso.");
+
+  const colored = r => { const e = el("span", "chip label road", r.level || !r.drill ? T.ROAD[r.level][0] : ""); e.style.borderLeftColor = r.drill ? "#6b7280" : T.ROAD[r.level][1]; return [e]; };
+  natural("roads", s.roads, T.roadLines, "Ultime 24 ore, da messaggi via radio: non è una fonte ufficiale e la fine di un problema di solito non viene comunicata. In mappa restano 3 ore dopo l'ultimo avviso.", "avviso", "avvisi", "Nessun avviso sulle strade.", colored);
 
   const [nodes, all] = pick(s.nodes.slice().sort((a, b) => (a.internet ? 1 : 0) - (b.internet ? 1 : 0) || b.last_seen - a.last_seen), words, n => (n.name || "") + " " + n.node_id + " " + (n.comment || ""));
   $("nodes-note").textContent = counted(all, all === 1 ? "stazione" : "stazioni");

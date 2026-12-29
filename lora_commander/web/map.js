@@ -162,6 +162,21 @@
     g.lineWidth = 4; g.strokeStyle = "#fff"; g.strokeText(volcanoName(v), x, y + label); g.fillStyle = "#191c20"; g.fillText(volcanoName(v), x, y + label);
   }
 
+  // Strade: un rombo del colore dell'avviso con la sigla. La posizione viene dai comuni nominati: è indicativa.
+  const roadButton = document.getElementById("roads");
+  let roads = [], roadsOn = localStorage.getItem("mapRoads") !== "no", chosenRoad = null;
+  const roadLines = r => LoRaText.roadLines(r, now), roadsHere = () => roads.filter(r => r.current && r.lat !== null && (r.radio || mode === "osm"));
+  function drawRoad(r, x, y) {
+    r.at = [x, y, 16];
+    g.beginPath(); g.moveTo(x, y - 13); g.lineTo(x + 13, y); g.lineTo(x, y + 13); g.lineTo(x - 13, y); g.closePath();
+    g.lineJoin = "round"; g.lineWidth = 5; g.strokeStyle = "#fff"; g.stroke();
+    g.fillStyle = r.drill ? "#6b7280" : LoRaText.ROAD[r.level][1]; g.fill(); g.lineWidth = 2; g.strokeStyle = "#191c20"; g.stroke();
+    if (view.zoom < 7) return;
+    const text = LoRaText.roadCode(r);
+    g.font = "700 12px system-ui, sans-serif"; g.textAlign = "center";
+    g.lineWidth = 4; g.strokeStyle = "#fff"; g.strokeText(text, x, y + 27); g.fillStyle = "#191c20"; g.fillText(text, x, y + 27);
+  }
+
   async function checkLayer() {
     layerChecked = Date.now();
     const asked = layer;
@@ -217,9 +232,10 @@
     const volcano = volcanoesOn && chosenVolcano ? volcanoesHere().find(v => volcanoKey(v) === chosenVolcano) : null;
     const mark = marksOn && chosenMark ? marks.find(m => m.id === chosenMark) : null;
     const river = riversOn && chosenRiver ? riversHere().find(r => r.code === chosenRiver) : null;
-    infoBox.hidden = !list.length && !shaken && !volcano && !mark && !river;
-    if (shaken || volcano || mark || river) {
-      infoBox.replaceChildren(...(mark ? markLines(mark) : river ? riverLines(river) : volcano ? ["Vulcano", ...volcanoLines(volcano)] : ["Terremoto", ...quakeLines(shaken)]).map((text, i) => { const e = document.createElement("div"); e.className = i ? "" : "title"; e.textContent = text; return e; }));
+    const road = roadsOn && chosenRoad !== null ? roadsHere().find(r => r.id === chosenRoad) : null;
+    infoBox.hidden = !list.length && !shaken && !volcano && !mark && !river && !road;
+    if (shaken || volcano || mark || river || road) {
+      infoBox.replaceChildren(...(mark ? markLines(mark) : river ? riverLines(river) : road ? roadLines(road) : volcano ? ["Vulcano", ...volcanoLines(volcano)] : ["Terremoto", ...quakeLines(shaken)]).map((text, i) => { const e = document.createElement("div"); e.className = i ? "" : "title"; e.textContent = text; return e; }));
       return;
     }
     infoBox.replaceChildren(...list.flatMap((w, i) => [[i ? "" : w.station, "title"], [w.place, ""], [alertText(w), "alert" + w.alert.level], [longText(w), ""], [origin(w), now - w.ts > STALE ? "late" : "muted"]]
@@ -351,6 +367,14 @@
     }
     drawLegend(mode === "osm");
     canvas.dataset.background = bg.kind;
+    for (const r of roads) r.at = null;
+    if (roadsOn) {
+      const placed = {};  // più avvisi nello stesso posto: uno accanto all'altro
+      for (const r of roadsHere().sort((a, b) => a.level - b.level || a.ts - b.ts)) {
+        const spot = r.lat.toFixed(2) + "," + r.lon.toFixed(2), n = placed[spot] = (placed[spot] ?? -1) + 1;
+        drawRoad(r, worldX(r.lon, view.zoom) - left + 30 * n, worldY(r.lat, view.zoom) - top);
+      }
+    }
     for (const q of quakes) q.at = null;
     if (quakesOn) for (const q of quakesHere().filter(q => q.lat !== null).sort((a, b) => b.mag - a.mag)) drawQuake(q, worldX(q.lon, view.zoom) - left, worldY(q.lat, view.zoom) - top);
     for (const v of volcanoes) v.at = null;
@@ -438,7 +462,7 @@
       pick(null); done(latAt(p.y + top, view.zoom), lonAt(p.x + left, view.zoom)); return;
     }
     const mark = marksOn ? marks.filter(m => m.at && Math.hypot(p.x - m.at[0], p.y - m.at[1]) <= m.at[2]).pop() : null;
-    chosenMark = mark ? mark.id : null; chosenRiver = null;
+    chosenMark = mark ? mark.id : null; chosenRiver = chosenRoad = null;
     if (mark) { selected = chosenVolcano = chosenQuake = null; redraw(); return; }
     const hit = weather.slice().sort((a, b) => a.alert.level - b.alert.level).filter(w => w.box && p.x >= w.box[0] && p.x <= w.box[2] && p.y >= w.box[1] && p.y <= w.box[3]).pop();
     const blown = hit || !windOn ? null : weather.filter(w => w.windAt && Math.hypot(p.x - w.windAt[0], p.y - w.windAt[1]) <= 24).pop();
@@ -448,7 +472,9 @@
     chosenVolcano = volcano ? volcanoKey(volcano) : null;
     const shaken = selected || volcano || !quakesOn ? null : quakes.filter(near).sort((a, b) => a.mag - b.mag)[0];
     chosenQuake = shaken ? quakeKey(shaken) : null;
-    if (!selected && !volcano && !shaken && riversOn) {
+    const road = selected || volcano || shaken || !roadsOn ? null : roadsHere().filter(near).sort((a, b) => a.level - b.level || a.ts - b.ts).pop();
+    chosenRoad = road ? road.id : null;
+    if (!selected && !volcano && !shaken && !road && riversOn) {
       const river = riversHere().filter(near).sort((a, b) => riverRank(b) - riverRank(a) || Math.hypot(p.x - a.at[0], p.y - a.at[1]) - Math.hypot(p.x - b.at[0], p.y - b.at[1]))[0];
       chosenRiver = river ? river.code : null;
     }
@@ -524,6 +550,11 @@
     volcanoesOn = !volcanoesOn; localStorage.setItem("mapVolcanoes", volcanoesOn ? "si" : "no");
     volcanoButton.setAttribute("aria-pressed", String(volcanoesOn)); redraw();
   };
+  roadButton.setAttribute("aria-pressed", String(roadsOn));
+  roadButton.onclick = () => {
+    roadsOn = !roadsOn; localStorage.setItem("mapRoads", roadsOn ? "si" : "no");
+    roadButton.setAttribute("aria-pressed", String(roadsOn)); redraw();
+  };
   layerSelect.replaceChildren(...Object.entries(LAYERS).map(([id, l]) => new Option(l.name, id)), new Option("Nessuno strato", ""));
   layerSelect.value = layer;
   layerSelect.onchange = () => {
@@ -541,8 +572,8 @@
     colors: COLORS, quakeLines, quakesHere, POINTS, pick,
     riverLines, riverShort, riversHere, metres,
     riversToWatch: () => riversHere().filter(r => !riverOld(r) && (r.state === "first" || r.state === "second" || r.trend > 0)).sort((a, b) => riverRank(b) - riverRank(a) || b.change1 - a.change1),
-    showRiver(r) { chosenRiver = r.code; chosenMark = chosenQuake = chosenVolcano = selected = null; riversOn = true; riverButton.setAttribute("aria-pressed", "true"); view = { lat: r.lat, lon: r.lon, zoom: Math.max(view.zoom, 12) }; moved = true; redraw(); },
-    showPoint(m) { chosenMark = m.id; chosenRiver = chosenQuake = chosenVolcano = selected = null; marksOn = true; pointsButton.setAttribute("aria-pressed", "true"); view = { lat: m.lat, lon: m.lon, zoom: Math.max(view.zoom, 13) }; moved = true; redraw(); },
+    showRiver(r) { chosenRoad = null; chosenRiver = r.code; chosenMark = chosenQuake = chosenVolcano = selected = null; riversOn = true; riverButton.setAttribute("aria-pressed", "true"); view = { lat: r.lat, lon: r.lon, zoom: Math.max(view.zoom, 12) }; moved = true; redraw(); },
+    showPoint(m) { chosenRoad = null; chosenMark = m.id; chosenRiver = chosenQuake = chosenVolcano = selected = null; marksOn = true; pointsButton.setAttribute("aria-pressed", "true"); view = { lat: m.lat, lon: m.lon, zoom: Math.max(view.zoom, 13) }; moved = true; redraw(); },
     get internet() { return mode === "osm"; },
     // Posizione più recente di un operatore (a parità quella via radio) e quella che si può mostrare su questa mappa.
     operator(s, call) {
@@ -551,15 +582,15 @@
       own.sort((a, b) => order(b) - order(a));
       return { place: own[0], shown: own.find(here) };
     },
-    showQuake(q) { chosenQuake = quakeKey(q); chosenVolcano = selected = chosenMark = chosenRiver = null; quakesOn = true; quakeButton.setAttribute("aria-pressed", "true"); view = { lat: q.lat, lon: q.lon, zoom: Math.max(Math.min(view.zoom, 11), 9) }; moved = true; redraw(); },
+    showQuake(q) { chosenRoad = null; chosenQuake = quakeKey(q); chosenVolcano = selected = chosenMark = chosenRiver = null; quakesOn = true; quakeButton.setAttribute("aria-pressed", "true"); view = { lat: q.lat, lon: q.lon, zoom: Math.max(Math.min(view.zoom, 11), 9) }; moved = true; redraw(); },
     volcanoLines, volcanoesHere,
-    showVolcano(v) { chosenVolcano = volcanoKey(v); chosenQuake = selected = chosenMark = chosenRiver = null; volcanoesOn = true; volcanoButton.setAttribute("aria-pressed", "true"); view = { lat: v.lat, lon: v.lon, zoom: 9 }; moved = true; redraw(); },
+    showVolcano(v) { chosenRoad = null; chosenVolcano = volcanoKey(v); chosenQuake = selected = chosenMark = chosenRiver = null; volcanoesOn = true; volcanoButton.setAttribute("aria-pressed", "true"); view = { lat: v.lat, lon: v.lon, zoom: 9 }; moved = true; redraw(); },
     age, longText, alertText, origin, here,
     // onlyEvent: nella scheda Evento si vedono solo gli operatori e la nostra stazione.
     update(state, onlyEvent) {
       colors = Object.fromEntries(state.boards.map((b, i) => [b.id, COLORS[i % COLORS.length]]));
       const hadNone = !points.length;
-      now = state.now; weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes; rivers = state.rivers; marks = state.event ? state.event.points : [];
+      now = state.now; weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes; roads = state.roads; rivers = state.rivers; marks = state.event ? state.event.points : [];
       silentAfter = state.settings.silence_warn * 60;
       points = state.nodes.filter(here).filter(n => !n.double && n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own))
         .sort((a, b) => (b.internet ? 1 : 0) - (a.internet ? 1 : 0) || (a.operator ? 1 : 0) - (b.operator ? 1 : 0) || GRAVITY.indexOf(a.level) - GRAVITY.indexOf(b.level) || a.last_seen - b.last_seen);  // i più importanti sopra, poi i più recenti
