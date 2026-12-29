@@ -109,11 +109,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.hub.change_settings(data)
                 return self._json(200, {"ok": True})
             if self.path == "/api/dmr":
-                if "radio" in data:
-                    self.server.hub.change_dmr_radio(data["radio"], data["name"], data["call"])
+                hub, action, count = self.server.hub, data["action"], None
+                if action == "receive":
+                    hub.change_dmr(data)
+                elif action == "name":
+                    hub.change_dmr_name(data["use"], data["radio"], data["name"])
+                elif action == "event":
+                    hub.dmr_in_event(data["use"], data["radio"], data["inside"])
+                elif action == "all":
+                    count = hub.dmr_all_in_event()
                 else:
-                    self.server.hub.change_dmr(data)
-                return self._json(200, {"ok": True})
+                    raise ValueError("azione sconosciuta")
+                return self._json(200, {"ok": True, "count": count})
             if self.path == "/api/radio":
                 cat, action, found = self.server.hub.cat, data["action"], None
                 if action == "save":

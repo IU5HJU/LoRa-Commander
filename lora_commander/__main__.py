@@ -55,7 +55,8 @@ def main(argv=None) -> int:
         path = args.map or next(filter(os.path.exists, ("mappa.pmtiles", "mappa.mbtiles")), None)
         tiles = open_map(path) if path else None
         store = Store(args.db)
-        hub = Hub(boards, store, positions=positions, zone=zone, radio_file=Path(args.config).with_name("radio.json") if args.config else None)
+        hub = Hub(boards, store, positions=positions, zone=zone, radio_file=Path(args.config).with_name("radio.json") if args.config else None,
+                  radioid_file=Path(args.config).with_name("radioid.db") if args.config else None)
         server = Server((args.host, args.port), hub, tiles, login)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         print(f"lora-commander: avvio non riuscito: {exc!r}", file=sys.stderr)

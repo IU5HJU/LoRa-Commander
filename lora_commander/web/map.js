@@ -327,11 +327,11 @@
 
   // Operatore dell'evento: verde se si sente, rosso se non si sente più, grigio un suo apparato spento mentre un altro si sente.
   // Radio DMR: un colore solo loro, mai il rosso degli operatori in silenzio; grigie dopo un'ora.
-  const pointColor = p => p.board_id === "dmr" && !p.operator ? (now - p.last_seen > 3600 ? "#6b7280" : "#00838f") : !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.level === "alarm" ? "#b3261e" : p.level === "warn" ? "#f2c200" : now - Math.max(p.last_seen, p.confirmed || 0) > silentAfter ? "#6b7280" : "#1b7f3b";
-  const dmrShown = n => n.board_id !== "dmr" || dmrOn || n.operator;  // un operatore non sparisce mai
+  const pointColor = p => LoRaText.dmrBoard(p.board_id) && !p.operator ? (now - p.last_seen > 3600 ? "#6b7280" : "#00838f") : !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.level === "alarm" ? "#b3261e" : p.level === "warn" ? "#f2c200" : now - Math.max(p.last_seen, p.confirmed || 0) > silentAfter ? "#6b7280" : "#1b7f3b";
+  const dmrShown = n => !LoRaText.dmrBoard(n.board_id) || dmrOn || n.operator;  // un operatore non sparisce mai
   function pointName(p) {
     const name = (p.name || p.node_id) + (p.internet ? " (" + (p.network ? p.network + ", " : "") + "Internet)" : "");
-    if (p.board_id === "dmr" && !p.operator) return name + (now - p.last_seen > 600 ? " · " + age(now - p.last_seen) : "");
+    if (LoRaText.dmrBoard(p.board_id) && !p.operator) return name + (now - p.last_seen > 600 ? " · " + age(now - p.last_seen) : "");
     if (!p.operator || p.own) return name;
     return (p.level === "alarm" || p.level === "warn" ? "⚠ " : "") + name + " · " + (p.confirmed > p.last_seen ? "conferma " + age(now - p.confirmed) : age(now - p.last_seen)) + (p.located && Math.max(p.last_seen, p.confirmed || 0) - p.located > 600 ? " · posizione di " + age(now - p.located) : "");
   }
@@ -602,8 +602,8 @@
       const hadNone = !points.length;
       now = state.now; weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes; roads = state.roads; rivers = state.rivers; marks = state.event ? state.event.points : [];
       silentAfter = state.settings.silence_warn * 60;
-      dmrButton.hidden = !state.boards.some(b => b.id === "dmr");
-      nodesNow = state.nodes.filter(here).filter(n => !n.double && n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own || n.board_id === "dmr"))  // le radio DMR si vedono sempre
+      dmrButton.hidden = !state.boards.some(b => LoRaText.dmrBoard(b.id));
+      nodesNow = state.nodes.filter(here).filter(n => !n.double && n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own || LoRaText.dmrBoard(n.board_id)))  // le radio DMR si vedono sempre
         .sort((a, b) => (b.internet ? 1 : 0) - (a.internet ? 1 : 0) || (a.operator ? 1 : 0) - (b.operator ? 1 : 0) || GRAVITY.indexOf(a.level) - GRAVITY.indexOf(b.level) || a.last_seen - b.last_seen);  // i più importanti sopra, poi i più recenti
       points = nodesNow.filter(dmrShown);
       const entered = onlyEvent !== restricted && (onlyEvent || !moved);

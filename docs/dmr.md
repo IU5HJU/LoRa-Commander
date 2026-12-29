@@ -25,25 +25,32 @@ Il programma lo cerca in `~/dsd-fme/inst/bin` o fra i comandi del sistema.
 
 ## Usarlo
 
-Nella pagina **Motore**, sezione **Radio DMR**:
+Nella pagina **Motore**, sezione **Radio DMR**, ci sono due reti separate, ognuna con la sua **frequenza in MHz** (campo libero, da 24 a 1766),
+il suo **nome del gruppo** (campo libero) e i suoi nomi delle radio:
 
-- **Frequenza in MHz**: campo libero, da 24 a 1766.
-- **Nome del gruppo**: campo libero; all'inizio è «GRUPPO 1». Compare sulla mappa davanti a ogni radio.
-- **Ricezione accesa**: la scelta resta anche dopo un riavvio.
+- **Rete civile**: è quella normale. Le radio non sono di nessun radioamatore e contano con il loro ID.
+- **Rete radioamatoriale**: per i casi eccezionali. Gli ID che sono nell'elenco di RadioID si abbinano da soli al loro nominativo.
 
-Sotto c'è una riga per ogni radio ricevuta. **L'ID si vede sempre.** Si possono aggiungere:
+La chiavetta è una: dal menu si sceglie quale rete ricevere, o di spegnere. La scelta resta anche dopo un riavvio.
 
-- **Nome**, facoltativo, al massimo 8 caratteri: sulla mappa si legge «GRUPPO 1 · 1234 Alfa».
-- **Come sta nell'evento**:
-  - **Non nell'evento**, com'è all'inizio: si vede sulla mappa e basta. Il traffico DMR di base è civile, quindi una radio non è legata al
-    nominativo di nessuno.
-  - **Nell'evento con il suo ID**: la radio conta da sola, come un operatore, con i suoi avvisi di silenzio e le sue righe nel registro.
-    Si può anche scrivere `DMR1234` fra gli operatori, nella pagina principale.
-  - **È di** un operatore dell'evento, se chi la usa è un radioamatore: si legge «1234 Alfa · N0CALL», e ogni posizione vale come contatto
-    di quell'operatore, anche se di lui si segue solo un altro apparato. Un operatore può avere più radio. L'abbinamento resta negli
-    eventi successivi.
+Sotto c'è una riga per ogni radio ricevuta. **L'ID si vede sempre**; accanto si può mettere un **nome** di 8 caratteri al massimo.
+
+**Nell'evento.** Il tasto **Aggiungi all'evento** fa entrare la radio con il suo ID, come un operatore: ha i suoi avvisi di silenzio e le sue
+righe nel registro. **Aggiungi all'evento tutte le radio ricevute** lo fa per quelle della rete civile sentite nelle ultime 24 ore.
+Si può anche scrivere `DMR1234` fra gli operatori, nella pagina principale.
+
+**Abbinare una radio a un radioamatore.** Basta scrivere come nome il suo **nominativo**, per esempio IU0ABC: da quel momento ogni posizione vale
+come contatto di quell'operatore, anche se di lui si segue solo un altro apparato. Se la radio era nell'evento con il suo ID, al suo posto entra
+l'operatore. Con un altro nome l'abbinamento finisce.
 
 **Aggiungi radio** serve a prepararne una non ancora ricevuta.
+
+## L'elenco degli ID radioamatoriali
+
+Una volta alla settimana il programma scarica da [RadioID.net](https://radioid.net) l'elenco pubblico degli ID (circa 5 MB) e lo tiene in
+`radioid.db`, così funziona anche senza Internet. Conserva solo ID e nominativo, non i nomi delle persone.
+Sulla rete civile l'elenco **non abbina nulla da solo**, perché un ID civile può coincidere per caso con quello di un radioamatore: accanto alla radio
+compare solo il suggerimento «Per RadioID è …: abbina».
 
 Queste impostazioni stanno nell'archivio del Raspberry, non nei file del progetto.
 

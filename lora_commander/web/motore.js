@@ -70,7 +70,7 @@ function show() {
   const colored = r => { const e = el("span", "chip label road", r.level || !r.drill ? T.ROAD[r.level][0] : ""); e.style.borderLeftColor = r.drill ? "#6b7280" : T.ROAD[r.level][1]; return [e]; };
   natural("roads", s.roads, T.roadLines, "Ultime 24 ore, da messaggi via radio: non è una fonte ufficiale e la fine di un problema di solito non viene comunicata. In mappa restano 3 ore dopo l'ultimo avviso.", "avviso", "avvisi", "Nessun avviso sulle strade.", colored);
 
-  const [nodes, all] = pick(s.nodes.filter(n => n.board_id !== "dmr").sort((a, b) => (a.internet ? 1 : 0) - (b.internet ? 1 : 0) || b.last_seen - a.last_seen), words, n => (n.name || "") + " " + n.node_id + " " + (n.comment || ""));
+  const [nodes, all] = pick(s.nodes.filter(n => !T.dmrBoard(n.board_id)).sort((a, b) => (a.internet ? 1 : 0) - (b.internet ? 1 : 0) || b.last_seen - a.last_seen), words, n => (n.name || "") + " " + n.node_id + " " + (n.comment || ""));
   $("nodes-note").textContent = counted(all, all === 1 ? "stazione" : "stazioni");
   put("nodes", nodes.length ? nodes.map(n => {
     const from = (names[n.board_id] || n.board_id) + (n.network ? " · " + n.network : "");
