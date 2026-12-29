@@ -83,12 +83,12 @@ class BackupTest(unittest.TestCase):
         store.close()
         before = database.read_bytes()
         backup.reports(database, books, config)
-        found = sorted(books.iterdir())
+        found = sorted(books.glob("*.xlsx"))
         self.assertEqual([p.name[-8:] for p in found], ["-n1.xlsx", "-n2.xlsx"])
         self.assertEqual(database.read_bytes(), before)
         for _ in range(2):  # la seconda volta si riscrivono
-            backup.store_copy(database, self.root, DAY, found)
-        self.assertEqual(sorted(p.name for p in (self.folder / backup.REPORTS).iterdir()), [p.name for p in found])
+            backup.store_books(books, self.root)
+        self.assertEqual(sorted(p.name for p in (self.folder / backup.REPORTS).glob("*.xlsx")), [p.name for p in found])
         self.assertTrue(zipfile.is_zipfile(self.folder / backup.REPORTS / found[0].name))
 
     def test_broken_reports_do_not_stop_the_copy(self):

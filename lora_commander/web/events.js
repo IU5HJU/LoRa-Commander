@@ -47,6 +47,17 @@ window.EventPanel = function ($, el, changed) {
     list.onchange = () => { choosing = 0; drawn = ""; send("device", { calls: list.value }); };
     return [list];
   }
+  // Tutto l'evento, o una giornata: in un evento lungo il registro generale ha solo le posizioni più recenti.
+  function reports(e) {
+    if (e.days.length < 2) return [report(e.id)];
+    const list = document.createElement("select");
+    list.replaceChildren(new Option("Registro di una giornata…", ""), ...[...e.days].reverse().map(d => new Option(d.split("-").reverse().join("/"), d)));
+    list.className = "device"; list.setAttribute("aria-label", "Scarica il registro di una giornata di " + e.name);
+    list.onfocus = list.onpointerdown = () => { choosing = Date.now(); };
+    list.onblur = () => { choosing = 0; };
+    list.onchange = () => { choosing = 0; if (list.value) location.href = "api/event/" + e.id + "/" + list.value + ".xlsx"; list.value = ""; };
+    return [report(e.id), list];
+  }
   function report(id) {
     const a = el("a", "download label", "Scarica registro");
     a.href = "api/event/" + id + ".xlsx"; a.download = "";
@@ -75,7 +86,7 @@ window.EventPanel = function ($, el, changed) {
       const rows = event ? event.members.map(call => member(call, s)) : [];
       const quiet = level => (event ? event.members : []).filter(c => event.levels[c] === level).map(c => { const last = Math.max(event.contacts[c] || 0, event.online[c] || 0); return LoRaText.member(s, c) + " (" + (last ? LoRaMap.age(s.now - last) : "mai sentito") + ")"; });
       const silent = [["alarm", s.settings.silence_alarm], ["warn", s.settings.silence_warn]].map(([level, after]) => [level, after, quiet(level)]).filter(x => x[2].length);
-      const now = JSON.stringify([event && [event.id, event.name, event.blocked], silent, rows.map(r => r.textContent + r.firstChild.className), s.past_events]);
+      const now = JSON.stringify([event && [event.id, event.name, event.blocked, event.days.length], silent, rows.map(r => r.textContent + r.firstChild.className), s.past_events]);
       if (now === drawn || Date.now() - choosing < 30000) return;  // non si ridisegna un menu aperto
       drawn = now;
       $("map-silent").hidden = !silent.length;
@@ -91,10 +102,10 @@ window.EventPanel = function ($, el, changed) {
         $("event-blocked-box").hidden = !event.blocked.length;
         $("event-blocked").replaceChildren(...chips(event.blocked));
       }
-      $("event-report").replaceChildren(...(event ? [report(event.id)] : []));
+      $("event-report").replaceChildren(...(event ? reports(event) : []));
       $("event-past-title").hidden = !s.past_events.length;
       $("event-past").replaceChildren(...s.past_events.map(e => el("div", "past", el("div", "", e.name + " · " + when(e.opened)),
-        el("div", "picks", report(e.id), button("Riapri", () => { if (confirm("Riaprire l'evento «" + e.name + "»?")) send("reopen", { id: e.id }); })))));
+        el("div", "picks", ...reports(e), button("Riapri", () => { if (confirm("Riaprire l'evento «" + e.name + "»?")) send("reopen", { id: e.id }); })))));
     },
     // Riga in più sotto un messaggio diretto a noi da chi non è nell'evento.
     ask(m) {

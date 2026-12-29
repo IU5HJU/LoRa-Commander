@@ -248,7 +248,9 @@ function show(s) {
   $("summary").textContent = "Motore · " + up + " di " + s.boards.length + " schede online";
   // Il dettaglio sta nella pagina Motore: qui si dicono solo i problemi.
   const copy = s.backup, troubles = s.boards.filter(b => b.status !== "online").map(b => "scheda «" + b.name + "» non collegata" + (b.error ? ": " + b.error : "") + (b.last_contact ? ", ultimo dato " + LoRaMap.age(s.now - b.last_contact) : ""));
-  if (LoRaText.backupLate(s)) troubles.push("copia su chiavetta: " + (copy.message || "l'ultima è di " + LoRaMap.age(s.now - copy.time)));
+  if (LoRaText.backupLate(s)) troubles.push("copia su chiavetta: " + (copy.message || "") + (copy.time ? (copy.message ? ", " : "") + "l'ultima è di " + LoRaMap.age(s.now - copy.time) : ""));
+  if (LoRaText.diskLow(s)) troubles.push("spazio sulla SD quasi finito: restano " + LoRaText.gigabytes(s.disk.free));
+  if (s.disk && s.disk.error) troubles.push("archivio delle posizioni: " + s.disk.error);
   if (LoRaMap.internet) for (const [feed, what] of [[s.quake_feed, "terremoti"], [s.volcano_feed, "vulcani"]])
     if (feed && feed.failed) troubles.push(what + ": INGV non raggiungibile" + (feed.time ? ", in mappa i dati di " + LoRaMap.age(s.now - feed.time) : ""));
   const trouble = troubles.length ? "⚠ " + troubles.join(" · ") : "";

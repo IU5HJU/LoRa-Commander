@@ -5,11 +5,13 @@ import json
 import logging
 import re
 import secrets
+import shutil
 import threading
 import time
 from dataclasses import asdict, fields, replace
+from datetime import date
 from pathlib import Path
-from typing import Dict, Iterable, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 from .drivers import DRIVERS, Driver
@@ -20,6 +22,7 @@ from .drivers.aprs import DESTINATION, AprsDriver
 from .drivers.dmr import DmrDriver, Tuner
 from .clock import Clock
 from .events import DMR, Event, base, read_devices
+from .archive import Archive, days
 from .report import event_report
 from .filters import Filter
 from .multisend import MultiSend, recipients
@@ -171,7 +174,7 @@ class Board:
 class Hub:
     def __init__(self, boards: Iterable[dict], store: Store, first_delay: float = 1.0, max_delay: float = 60.0,
                  positions: Optional[dict] = None, zone: str = "Europe/Rome", radio_file: Optional[Path] = None,
-                 radioid_file: Optional[Path] = None):
+                 radioid_file: Optional[Path] = None, archive: Optional[Path] = None):
         self.store = store
         self.lock, self.ptt_test = threading.Lock(), threading.Lock()
         self.nodes: Dict[Tuple[str, str, bool], Node] = {}
@@ -204,6 +207,8 @@ class Hub:
         self.rivers = quakes.Feed(rivers.download, rivers.EVERY)
         self.river_held: Dict[str, int] = {}
         self.zone = ZoneInfo(zone)  # per gli orari del registro: quella del Raspberry può essere un'altra
+        self.archive = Archive(archive, store, self.zone) if archive else None
+        self.archive_error = ""
         self._delays = (first_delay, max_delay)
         self._stop = threading.Event()
         self._threads = []
@@ -548,6 +553,8 @@ class Hub:
         self.cat.start()
         self._start_dmr()
         self.radioid.start(self._stop, self._radioid_changed)
+        if self.archive:
+            threading.Thread(target=self._rotate, name="archivio", daemon=True).start()
         for board in self.boards.values():
             if dmr.is_board(board.id):
                 continue
@@ -722,14 +729,37 @@ class Hub:
         self.store.event_position(event.id, self.device(node.board_id, node.node_id), node.located or node.last_seen, node.lat, node.lon,
                                   self.boards[node.board_id].network(node.internet, node.network))
 
-    def report(self, event_id: int) -> Optional[Tuple[str, bytes]]:
+    def report(self, event_id: int, day: Optional[date] = None) -> Optional[Tuple[str, bytes]]:
         with self.lock:
             event = next((replace(e) for e in self.events if e.id == event_id), None)
-        if event is None:
+        if event is None or day and day not in self.event_days(event):
             return None
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
         return event_report(self.store, event, calls, {b.id: b.name for b in self.boards.values()}, self.zone,
-                            self.dmr_names(), {str(n["id"]): n["group"] for n in self.dmr["networks"]})
+                            self.dmr_names(), {str(n["id"]): n["group"] for n in self.dmr["networks"]}, self.archive, day)
+
+    def event_days(self, event: Event) -> List[date]:
+        return days(event.opened, event.closed or time.time(), self.zone)
+
+    def _rotate(self) -> None:
+        """Ogni ora: le giornate vecchie degli eventi passano nell'archivio a giorni."""
+        wait = 120.0
+        while not self._stop.wait(wait):
+            wait = 3600.0
+            try:
+                written, removed = self.archive.rotate(list(self.events), backup.copied(), time.time())
+                self.archive_error = ""
+                if written or removed:
+                    log.info("archivio: %d giornate scritte, %d posizioni tolte dall'archivio attivo", written, removed)
+            except Exception as exc:  # niente è stato tolto: si riprova
+                self.archive_error = str(exc) or type(exc).__name__
+                log.warning("archivio a giorni: %s", self.archive_error)
+
+    def disk(self) -> Optional[dict]:
+        if not self.archive:
+            return None
+        space, files = shutil.disk_usage(self.archive.folder.parent), list(self.archive.files())
+        return {"free": space.free, "total": space.total, "days": len(files), "size": sum(p.stat().st_size for p in files), "error": self.archive_error}
 
     def snapshot(self, chosen: Filter = Filter(), internet: bool = False, watch_rivers: bool = False) -> dict:
         """internet: la pagina mostra la mappa Internet, quindi si aggiungono i terremoti presi dalla rete.
@@ -737,7 +767,7 @@ class Hub:
         now = time.time()
         with self.lock:
             event = replace(self.event) if self.event else None  # una copia: un'altra postazione può cambiarlo
-            past = [{"id": e.id, "name": e.name, "opened": e.opened} for e in self.events if e.closed is not None][:5]
+            past = [{"id": e.id, "name": e.name, "opened": e.opened, "days": [str(d) for d in self.event_days(e)]} for e in self.events if e.closed is not None][:5]
             for key in [k for k, n in self.nodes.items() if n.internet and now - n.last_seen > INTERNET_AGE
                         and not (event and event.follows(n.node_id))]:
                 del self.nodes[key]
@@ -803,7 +833,7 @@ class Hub:
             info = {**asdict(event), "heard": {c: sorted(d.values(), key=lambda x: x["id"]) for c, d in devices.items()}, "pending": found["pending"], "contacts": contacts, "online": via_net, "confirmed": confirmed, "levels": levels,
                     "recipients": self.recipients(event, everyone),
                     "points": [asdict(p) for p in self.store.event_points(event.id) if p.removed is None],
-                    "rivers": self.store.event_rivers(event.id)}
+                    "days": [str(d) for d in self.event_days(event)], "rivers": self.store.event_rivers(event.id)}
             for n in nodes + far:
                 n["level"] = levels[base(n["station"])] if n["operator"] else ""
                 n["confirmed"] = found["confirmed"].get(n["node_id"].upper()) if n["operator"] else None  # non è una posizione: last_seen resta quello
@@ -832,6 +862,6 @@ class Hub:
                 "rivers": [{**asdict(r), "state": r.state, "trend": r.trend} for r in levels_now] if internet else [],
                 "river_alarms": river_alarms, "river_times": {r.code: r.ts for r in levels_now if r.level is not None},
                 "river_feed": self.rivers.state() if internet or watch_rivers else None,
-                "now": now, "clock": self.clock.state(), "backup": backup.state(), "boards": boards, "nodes": nodes + far, "weather": weather,
+                "now": now, "clock": self.clock.state(), "backup": backup.state(), "disk": self.disk(), "boards": boards, "nodes": nodes + far, "weather": weather,
                 "dmr": self.dmr_state(), "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

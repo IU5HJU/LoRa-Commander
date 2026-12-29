@@ -5,6 +5,7 @@ import json
 import sqlite3
 import threading
 import time
+from datetime import date, datetime
 from dataclasses import asdict, fields
 from typing import Iterable, List, Optional
 
@@ -258,6 +259,27 @@ class Store:
         with self._lock:
             return [dict(r) for r in self._db.execute(
                 "SELECT * FROM event_positions WHERE event_id = ? ORDER BY ts, station", (event_id,))]
+
+    def positions_between(self, event_id: int, since: float, until: float) -> List[dict]:
+        with self._lock:
+            return [{**dict(r), "network": r["network"] or None} for r in self._db.execute("SELECT station, ts, lat, lon, network FROM event_positions WHERE event_id = ? AND ts >= ? AND ts < ?"
+                                                      " ORDER BY ts, station", (event_id, since, until))]
+
+    def position_days(self, event_id: int, zone) -> List[date]:
+        """Giornate con posizioni nell'archivio attivo."""
+        with self._lock:
+            hours = self._db.execute("SELECT DISTINCT CAST(ts / 900 AS INTEGER) FROM event_positions WHERE event_id = ?", (event_id,)).fetchall()
+        return sorted({datetime.fromtimestamp(r[0] * 900, zone).date() for r in hours})
+
+    def last_positions(self, event_id: int) -> set:
+        with self._lock:
+            return {tuple(r) for r in self._db.execute("SELECT station, max(ts) FROM event_positions WHERE event_id = ? GROUP BY station", (event_id,))}
+
+    def drop_positions(self, event_id: int, keys: List[tuple]) -> int:
+        """Solo quelle già nell'archivio a giorni: vedi archive.py."""
+        with self._lock, self._db:
+            self._db.executemany("DELETE FROM event_positions WHERE event_id = ? AND station = ? AND ts = ?", [(event_id, *k) for k in keys])
+        return len(keys)
 
     def save_point(self, point: Point) -> None:
         data = asdict(point)

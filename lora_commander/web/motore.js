@@ -41,6 +41,8 @@ function show() {
   const feed = f => !f ? "non richiesta" : f.failed ? "non raggiungibile" + (f.time ? ", dati di " + ago(f.time) : "") : f.time ? "dati di " + ago(f.time) : "scarico…";
   put("sources", [
     ...(copy ? [row("Chiavetta USB", (copy.time ? "ultima copia dell'archivio " + ago(copy.time) : "ancora nessuna copia dell'archivio") + (copy.message ? " · " + copy.message : ""), T.backupLate(s))] : []),
+    ...(s.disk ? [row("Spazio sulla SD", "liberi " + T.gigabytes(s.disk.free) + " su " + T.gigabytes(s.disk.total) + (s.disk.days ? " · " + (s.disk.days === 1 ? "1 giornata archiviata" : s.disk.days + " giornate archiviate") : "")
+      + (s.disk.error ? " · archivio delle posizioni: " + s.disk.error : ""), T.diskLow(s) || s.disk.error)] : []),
     row("Orologio del Raspberry", s.clock.ok ? "sincronizzato" : "non sincronizzato: gli orari possono essere sbagliati", !s.clock.ok),
     row("Terremoti, INGV", feed(s.quake_feed), s.quake_feed && s.quake_feed.failed),
     row("Vulcani, INGV", feed(s.volcano_feed), s.volcano_feed && s.volcano_feed.failed),

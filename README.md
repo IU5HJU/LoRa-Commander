@@ -429,7 +429,7 @@ con l'opzione `--db` indicata nel file, per non consumare la scheda SD.
 ## Copia automatica su chiavetta USB
 
 L'archivio sta sulla SD, che si può guastare. Con questi tre file la copia parte **appena si inserisce una chiavetta** e poi
-ogni notte alle 3:15, ora italiana:
+ogni ora:
 
 ```
 sudo cp config/lora-commander-copia.{service,timer} /etc/systemd/system/
@@ -439,19 +439,31 @@ sudo udevadm control --reload
 sudo systemctl enable --now lora-commander-copia.timer
 ```
 
-- **Se la chiavetta manca non si ferma nulla.** Ogni copia contiene tutto l'archivio: appena la si inserisce si recuperano
-  anche i giorni saltati.
+- **Se la chiavetta manca non si ferma nulla.** Appena la si inserisce si recuperano anche i giorni saltati. Durante un evento la pagina
+  avvisa se l'ultima copia ha più di 3 ore.
 - La pagina **Motore** dice quando è stata fatta l'ultima copia e se c'è un problema. Quando scrive «ultima copia…
   adesso» la chiavetta si può togliere: fuori dalla copia non è mai in uso.
 - Va bene una chiavetta comune (FAT32, exFAT, NTFS, ext4). **Non viene formattata** e i suoi file non si toccano: le copie
   stanno nella cartella `LoRa-Commander-copie`, con le istruzioni per il ripristino. Restano gli ultimi 14 giorni.
-- Nella sottocartella `registri` c'è il **registro Excel di ogni evento**, aperto o chiuso, da leggere su qualunque PC. I registri
-  si riscrivono a ogni copia (per aggiungere appunti, salvarli con un altro nome) e non si cancellano mai da soli.
+- Nella sottocartella `registri` c'è il **registro Excel di ogni evento**, aperto o chiuso, e uno per ogni giornata. I registri
+  degli eventi e delle giornate in corso si riscrivono a ogni copia (per aggiungere appunti, salvarli con un altro nome) e non si cancellano mai da soli.
 - La prima chiavetta inserita diventa quella delle copie. Le altre si ignorano, così i dati non finiscono sulla chiavetta di
   un ospite; per usarne un'altra basta crearci la cartella `LoRa-Commander-copie`.
 - Le copie **non sono cifrate** e contengono nominativi, testi e posizioni: la chiavetta va custodita. `config.json`, che
   contiene la password, non viene copiato.
+- Per ripristinare servono il file `.db` più recente **e** la cartella `archivio`: vedi sotto e il `LEGGIMI.txt` sulla chiavetta.
 - Per farla subito: `sudo systemctl start lora-commander-copia`. L'esito è in `journalctl -u lora-commander-copia`.
+
+### Eventi che durano settimane o mesi
+
+L'archivio attivo tiene le posizioni degli ultimi **7 giorni**, più messaggi e operazioni di tutto l'evento. Le giornate più vecchie
+diventano un file compresso ciascuna (`archivio/evento-…/posizioni-2027-01-15.csv.gz`), sulla SD **e** sulla chiavetta.
+
+- Nessuna posizione si cancella: si tolgono dall'archivio attivo solo dopo aver riletto i due file e averli trovati uguali.
+- **Senza chiavetta non si toglie niente**: l'archivio attivo cresce e si alleggerisce alla prima copia riuscita.
+- Il registro generale ha tutti i messaggi e, oltre 30.000 posizioni, solo quelle delle giornate più recenti: lo dice nel primo foglio.
+  Le altre sono nei **registri di ogni giornata**, dal menu accanto a **Scarica registro** o sulla chiavetta.
+- Anche a evento chiuso nulla si cancella da solo. La pagina avvisa se sulla SD resta meno del 10% di spazio.
 
 ## Prove
 

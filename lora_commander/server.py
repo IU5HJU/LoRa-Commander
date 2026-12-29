@@ -7,6 +7,7 @@ import json
 import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from datetime import date
 from pathlib import Path
 from typing import Optional
 
@@ -18,7 +19,7 @@ from .maps import TilePack
 from .radar import LAYERS, LayerTimes
 
 WEB = Path(__file__).with_name("web")
-REPORT = re.compile(r"/api/event/(\d{1,9})\.xlsx")
+REPORT = re.compile(r"/api/event/(\d{1,9})(?:/(\d{4}-\d\d-\d\d))?\.xlsx")
 TILE = re.compile(r"/tiles/(\d{1,2})/(\d{1,7})/(\d{1,7})")
 MAX_BODY = 4096
 DEFAULT_LOGIN = ("lora", "commander")  # si cambia con "web" nel file di configurazione
@@ -73,9 +74,13 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/layer/") and self.path[11:] in LAYERS:
             self._json(200, {"time": self.server.layer_times.get(self.path[11:])})
         elif REPORT.fullmatch(self.path):
-            report = self.server.hub.report(int(REPORT.fullmatch(self.path)[1]))
+            number, day = REPORT.fullmatch(self.path).groups()
+            try:
+                report = self.server.hub.report(int(number), date.fromisoformat(day) if day else None)
+            except ValueError:  # 2027-02-30
+                report = None
             if report is None:
-                self._json(404, {"error": "evento sconosciuto"})
+                self._json(404, {"error": "evento o giornata sconosciuti"})
             else:
                 self._reply(200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", report[1], filename=report[0])
         elif self.path.partition("?")[0] == "/api/state":

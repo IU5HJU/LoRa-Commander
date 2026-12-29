@@ -53,7 +53,9 @@ window.LoRaText = (function () {
       "ultimo avviso " + age(now - r.ts) + (has(r.since) ? " · dalle " + clock(r.since) : "") + (r.ts - r.first > 60 ? " · segnalato la prima volta " + age(now - r.first) : ""),
       r.lat === null ? "posizione sconosciuta" : "posizione indicativa, " + (r.near.includes(" e ") ? "a metà fra " + r.near : "a " + r.near) + ": non è il punto sulla strada", ...sources(r, now)];
   }
-  // Copia su chiavetta: se manca non è un guasto; lo sono un errore o copie ferme da più di due giorni.
-  const backupLate = s => { const c = s.backup; return Boolean(c && (c.result === "error" || (c.result === "ok" && c.message) || (c.time && s.now - c.time > 2 * 86400))); };
-  return { isDmr, dmrBoard, member, ROAD, roadCode, roadLines, VOLCANO, volcanoName, quakeName, quakeLines, volcanoLines, backupLate, num, age, has, WIND, windLevel, longText, alertText, origin };
+  // Copia su chiavetta: è un problema un errore, o copie ferme da più di due giorni; con un evento aperto bastano 3 ore, o che non ce ne sia nessuna.
+  const backupLate = s => { const c = s.backup; return Boolean(c && (c.result === "error" || (c.result === "ok" && c.message) || (c.time ? s.now - c.time > (s.event ? 3 * 3600 : 2 * 86400) : s.event))); };
+  const gigabytes = n => (n / 1e9).toLocaleString("it-IT", { maximumFractionDigits: 1 }) + " GB";
+  const diskLow = s => Boolean(s.disk && s.disk.free < s.disk.total / 10);
+  return { isDmr, dmrBoard, member, ROAD, roadCode, roadLines, VOLCANO, volcanoName, quakeName, quakeLines, volcanoLines, backupLate, diskLow, gigabytes, num, age, has, WIND, windLevel, longText, alertText, origin };
 })();

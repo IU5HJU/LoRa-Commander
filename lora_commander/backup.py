@@ -1,13 +1,12 @@
 """Copia dell'archivio su una chiavetta USB: `python3 -m lora_commander.backup lora-commander.db config.json`, da root.
 
-Lo avviano systemd (ogni notte) e udev (appena si inserisce la chiavetta): vedi README. È separato dal programma: se la
+Lo avviano systemd (ogni ora) e udev (appena si inserisce la chiavetta): vedi README. È separato dal programma: se la
 chiavetta manca o è guasta, LoRa-Commander non se ne accorge. L'archivio contiene tutta la storia, quindi una copia sola
 recupera anche i giorni in cui la chiavetta non c'era. Non formatta e non tocca i file altrui: scrive solo in FOLDER.
 Con le copie ci sono i registri Excel di tutti gli eventi, da leggere su qualunque PC.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -17,11 +16,14 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 from contextlib import closing
 from datetime import datetime, tzinfo
 from pathlib import Path
-from typing import Iterable, List, Optional
+from typing import List, Optional
 from zoneinfo import ZoneInfo
+
+from . import archive
 
 FOLDER = "LoRa-Commander-copie"
 REPORTS = "registri"
@@ -32,13 +34,16 @@ NAME = re.compile(r"lora-commander-(\d{4}-\d\d-\d\d)-\d{6}\.db")
 GUIDE = """Copie dell'archivio di LoRa-Commander: messaggi, eventi, posizioni, meteo, terremoti e vulcani.
 Contengono nominativi, testi e posizioni: vanno trattate come riservate.
 
-Ogni file .db è completo: di solito basta il più recente. Per ripristinarlo sul Raspberry:
+Ogni file .db contiene tutto, tranne le posizioni degli eventi più vecchie di 7 giorni: quelle sono nella cartella "archivio",
+un file per giornata. Di solito basta il .db più recente, insieme a tutta la cartella "archivio". Per ripristinarli sul Raspberry:
   sudo systemctl stop lora-commander
   cp lora-commander-DATA-ORA.db /home/pi/LoRa-Commander/lora-commander.db
+  cp -r archivio /home/pi/LoRa-Commander/
   sudo systemctl start lora-commander
 Se la cartella di destinazione ha già un lora-commander.db, metterlo prima da parte.
+I file di "archivio" sono tabelle CSV compresse: si aprono anche senza il programma, con 7-Zip e un foglio di calcolo.
 
-La cartella "registri" contiene un file Excel per ogni evento, da aprire su qualunque PC. Vengono riscritti a ogni copia:
+La cartella "registri" contiene un file Excel per ogni evento, e una sottocartella con un file per ogni giornata. Vengono riscritti:
 per aggiungere appunti, salvarli con un altro nome. I registri non si cancellano mai da soli.
 """
 
@@ -65,14 +70,44 @@ def snapshot(database: Path, target: Path) -> None:
             raise Failure("l'archivio risulta danneggiato: copia non fatta, quelle precedenti restano")
 
 
-def _digest(path: Path, reread: bool = False) -> str:
-    with open(path, "rb") as file:
-        if reread:  # si vuole leggere dalla chiavetta, non dalla memoria
-            os.posix_fadvise(file.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
-        digest = hashlib.sha256()
-        while block := file.read(1 << 20):
-            digest.update(block)
-        return digest.hexdigest()
+_digest = archive.digest
+
+
+def copied() -> dict:
+    """Giornate dell'archivio che l'ultima copia ha riletto dalla chiavetta: file -> impronta. Vuoto se la chiavetta ora manca o ha un problema."""
+    try:
+        data = json.loads(STATE.read_text())
+        return dict(data["archive"]) if data["result"] == "ok" and time.time() - data["time"] < 7200 else {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def store_archive(source: Path, root: Path) -> tuple:
+    """Copia le giornate archiviate e le rilegge tutte. Ritorna le impronte di quelle uguali nei due posti e i problemi trovati."""
+    good, troubles = {}, []
+    for path in archive.Archive(source, None, None).files():
+        name = str(path.relative_to(source))
+        final = root / FOLDER / archive.FOLDER / name
+        mark = archive.digest(path)
+        try:
+            if not final.exists() or archive.digest(final, reread=True) != mark:
+                rows = archive.read(path)  # un file rovinato sulla SD non deve sostituire quello buono
+                if final.exists():
+                    try:
+                        old = archive.read(final)
+                    except (OSError, EOFError, ValueError, zlib.error):
+                        old = {}
+                    if any(key not in rows for key in old):
+                        troubles.append(f"{name}: sulla chiavetta ci sono posizioni che qui mancano, file non sostituito")
+                        continue
+                if shutil.disk_usage(root).free < path.stat().st_size + 1_000_000:
+                    raise Failure("chiavetta piena")
+                final.parent.mkdir(parents=True, exist_ok=True)
+                _write(path, final)
+            good[name] = mark
+        except (EOFError, ValueError, zlib.error) as error:
+            troubles.append(f"{name}: file rovinato sulla SD ({error})")
+    return good, troubles
 
 
 def surplus(folder: Path) -> List[Path]:
@@ -91,8 +126,15 @@ def surplus(folder: Path) -> List[Path]:
     return [path for paths in days.values() for path in paths if path not in keep]
 
 
-def reports(fresh: Path, folder: Path, config: Path) -> None:
-    """Registri di tutti gli eventi, uguali a quelli della pagina. Si lavora su una seconda copia: la prima resta intatta."""
+def _final(path: Path, end: float) -> bool:
+    """Il registro sulla chiavetta è già quello definitivo? Il margine è per le conferme in ritardo e per gli orari di FAT32."""
+    return path.exists() and path.stat().st_mtime > end + 3 * 3600
+
+
+def reports(fresh: Path, folder: Path, config: Path, days: Optional[Path] = None, present: Optional[Path] = None) -> None:
+    """Registri di tutti gli eventi, uguali a quelli della pagina, e di ogni giornata. Si lavora su una seconda copia: la prima resta intatta.
+
+    days: archivio a giorni; present: registri già sulla chiavetta, per non rifare quelli di giornate o eventi finiti."""
     from .hub import Hub  # qui, perché anche Hub usa questo modulo
     from .storage import Store
     settings = json.loads(config.read_text(encoding="utf-8"))
@@ -101,10 +143,20 @@ def reports(fresh: Path, folder: Path, config: Path) -> None:
     store = Store(str(work))
     try:
         # mai avviato: le schede non vengono contattate
-        hub = Hub(settings["boards"], store, positions=settings.get("positions"), zone=settings.get("timezone", "Europe/Rome"))
+        hub = Hub(settings["boards"], store, positions=settings.get("positions"), zone=settings.get("timezone", "Europe/Rome"), archive=days)
         for event in hub.events:
-            name, data = hub.report(event.id)
-            (folder / f"{Path(name).stem}-n{event.id}.xlsx").write_bytes(data)  # il numero distingue eventi con lo stesso nome
+            moment = datetime.fromtimestamp(event.opened, hub.zone)
+            jobs = [(None, f"n{event.id}.xlsx", event.closed or float("inf"))]
+            jobs += [(day, f"giornate-n{event.id}-{moment:%Y-%m-%d}/{day}.xlsx", archive.bounds(day, hub.zone)[1]) for day in hub.event_days(event)]
+            for day, tail, end in jobs:
+                if day and present and _final(present / tail, end):
+                    continue
+                if not day and present and any(_final(p, end) for p in present.glob(f"registro-*-{moment:%Y-%m-%d}-{tail}")):
+                    continue
+                name, data = hub.report(event.id, day)
+                target = folder / (tail if day else f"{Path(name).stem}-{tail}")  # il numero distingue eventi con lo stesso nome
+                target.parent.mkdir(exist_ok=True)
+                target.write_bytes(data)
     finally:
         store.close()
 
@@ -122,19 +174,16 @@ def _write(source: Path, final: Path) -> None:
     partial.replace(final)
 
 
-def store_copy(source: Path, root: Path, moment: datetime, books: Iterable[Path] = ()) -> Path:
+def store_copy(source: Path, root: Path, moment: datetime) -> Path:
     """Scrive la copia, la rilegge per confronto e solo dopo toglie quelle in più."""
     folder = root / FOLDER
     folder.mkdir(exist_ok=True)
     for left in folder.rglob("*.parziale"):  # chiavetta tolta a metà copia
         left.unlink()
-    if shutil.disk_usage(folder).free < sum(p.stat().st_size for p in (source, *books)) + 1_000_000:
+    if shutil.disk_usage(folder).free < source.stat().st_size + 1_000_000:
         raise Failure("chiavetta piena")
     final = folder / f"lora-commander-{moment:%Y-%m-%d-%H%M%S}.db"
     _write(source, final)
-    for book in books:
-        (folder / REPORTS).mkdir(exist_ok=True)
-        _write(book, folder / REPORTS / book.name)
     guide = folder / "LEGGIMI.txt"
     if not guide.exists() or guide.read_text(encoding="utf-8", errors="replace") != GUIDE:
         guide.write_text(GUIDE, encoding="utf-8")
@@ -142,6 +191,17 @@ def store_copy(source: Path, root: Path, moment: datetime, books: Iterable[Path]
         path.unlink()
     os.sync()
     return final
+
+
+def store_books(shelf: Path, root: Path) -> None:
+    target, books = root / FOLDER / REPORTS, sorted(shelf.rglob("*.xlsx"))
+    if shutil.disk_usage(root).free < sum(p.stat().st_size for p in books) + 1_000_000:
+        raise Failure("chiavetta piena")
+    for book in books:
+        final = target / book.relative_to(shelf)
+        final.parent.mkdir(parents=True, exist_ok=True)
+        _write(book, final)
+    os.sync()
 
 
 def _run(*command: str) -> str:
@@ -172,22 +232,17 @@ def sticks() -> List[dict]:
 
 
 def copy_all(database: Path, config: Path, known: Optional[str], zone: tzinfo) -> tuple:
-    """Esito, spiegazione e identificativo della chiavetta usata."""
+    """Esito, spiegazione, identificativo della chiavetta usata e giornate dell'archivio che ci sono sopra."""
     found = sticks()
     if not found:
-        return "missing", "chiavetta non inserita", known
-    errors, used, warning = [], None, ""
+        return "missing", "chiavetta non inserita", known, {}
+    errors, used, warnings, good = [], None, [], {}
+    days = database.resolve().with_name(archive.FOLDER)
     with tempfile.TemporaryDirectory(prefix="lora-copia-") as work:
         fresh, root = Path(work) / "archivio.db", Path(work) / "chiavetta"
         root.mkdir()
         snapshot(database, fresh)
-        books = Path(work) / "registri"
-        books.mkdir()
-        try:
-            reports(fresh, books, config)
-        except Exception as error:  # qualunque cosa succeda ai registri, l'archivio va copiato lo stesso
-            warning = f"registri Excel non aggiornati: {error}"
-        for device in found:
+        for number, device in enumerate(found):
             try:
                 _run("mount", "-t", SYSTEMS[device["fstype"]], "-o", "nosuid,nodev,noexec", device["path"], str(root))
                 try:
@@ -195,16 +250,27 @@ def copy_all(database: Path, config: Path, known: Optional[str], zone: tzinfo) -
                     if known and device["uuid"] != known and not (root / FOLDER).is_dir():
                         errors.append(f"chiavetta diversa dal solito, non usata: per usarla creare la cartella {FOLDER}")
                         continue
-                    store_copy(fresh, root, datetime.now(zone), sorted(books.glob("*.xlsx")))
-                    used = used or device["uuid"] or "senza-identificativo"
+                    now = datetime.now(zone)
+                    store_copy(fresh, root, now)  # prima l'archivio: è la cosa più importante
+                    marks, troubles = store_archive(days, root)
+                    warnings += troubles
+                    books = Path(work) / f"registri{number}"
+                    books.mkdir()
+                    try:
+                        reports(fresh, books, config, days, root / FOLDER / REPORTS)
+                        store_books(books, root)
+                    except Exception as error:  # qualunque cosa succeda ai registri, l'archivio è già copiato
+                        warnings.append(f"registri Excel non aggiornati: {error}")
+                    if not used:
+                        used, good = device["uuid"] or "senza-identificativo", marks
                 finally:
                     _run("umount", str(root))
             except (Failure, OSError, subprocess.TimeoutExpired) as error:
                 used = None
                 errors.append(str(error))
     if used:
-        return "ok", warning, used
-    return "error", "; ".join(errors), known
+        return "ok", "; ".join(warnings)[:300], used, good
+    return "error", "; ".join(errors), known, {}
 
 
 def main(database: str, config: str) -> int:
@@ -213,10 +279,10 @@ def main(database: str, config: str) -> int:
     except (OSError, ValueError):
         old = {}
     try:
-        result, message, stick = copy_all(Path(database), Path(config), old.get("stick"), ZoneInfo("Europe/Rome"))
+        result, message, stick, good = copy_all(Path(database), Path(config), old.get("stick"), ZoneInfo("Europe/Rome"))
     except (Failure, OSError, ValueError, sqlite3.Error, subprocess.TimeoutExpired) as error:
-        result, message, stick = "error", str(error), old.get("stick")
-    new = {"time": time.time() if result == "ok" else old.get("time"), "result": result, "message": message, "stick": stick}
+        result, message, stick, good = "error", str(error), old.get("stick"), {}
+    new = {"time": time.time() if result == "ok" else old.get("time"), "result": result, "message": message, "stick": stick, "archive": good}
     STATE.parent.mkdir(parents=True, exist_ok=True)
     draft = STATE.with_suffix(".tmp")
     draft.write_text(json.dumps(new))

@@ -1,9 +1,9 @@
 # /etc/systemd/system/lora-commander-copia.timer
 [Unit]
-Description=Copia notturna dell'archivio di LoRa-Commander
+Description=Copia ogni ora dell'archivio di LoRa-Commander
 
 [Timer]
-OnCalendar=*-*-* 03:15:00 Europe/Rome
+OnCalendar=*-*-* *:15:00
 Persistent=true
 
 [Install]

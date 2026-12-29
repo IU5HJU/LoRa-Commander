@@ -6,10 +6,11 @@ import re
 import time
 import unicodedata
 import zipfile
-from datetime import datetime, tzinfo
+from datetime import date, datetime, tzinfo
 from typing import Dict, Iterable, List, Optional, Tuple
 from xml.sax.saxutils import escape, quoteattr
 
+from .archive import Archive, bounds
 from .events import DMR, BEFORE, base
 from .points import KINDS as POINTS
 from .quakes import by_radio
@@ -27,6 +28,7 @@ COLORS = {"green": "verde", "yellow": "giallo", "orange": "arancione", "red": "r
 KINDS = {"aviation": "codice aviazione (VONA)", "civil": "allerta Protezione Civile", "": "allerta, tipo non indicato"}
 STATUS = {"accepted": "preso in carico", "heard": "ripetuto", "gateway": "arrivato a un gateway", "held": "in custodia",
           "failed": "nessuna conferma", "delivered": "consegnato"}
+MOST = 30_000  # posizioni nel registro generale: oltre, è lento da creare e da aprire
 MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 RELATIONS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PACKAGE = "http://schemas.openxmlformats.org/package/2006"
@@ -111,8 +113,9 @@ def _natural(store, since: float, until: float, local, note) -> List[list]:
 
 
 def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone: tzinfo, radios: Optional[Dict[str, str]] = None,
-                 groups: Optional[Dict[str, str]] = None) -> Tuple[str, bytes]:
-    """Nome del file e contenuto. Comprende anche chi è stato tolto o bloccato durante l'evento."""
+                 groups: Optional[Dict[str, str]] = None,
+                 archive: Optional[Archive] = None, day: Optional[date] = None) -> Tuple[str, bytes]:
+    """Nome del file e contenuto, di tutto l'evento o di una giornata. Comprende anche chi è stato tolto o bloccato durante l'evento."""
     def local(ts: float) -> datetime:
         return datetime.fromtimestamp(ts, zone)
 
@@ -122,8 +125,17 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
     ever = list(dict.fromkeys([*event.members, *(c for s in steps if s["action"] in ("open", "add")
                                                  for c in map(base, s["calls"].split()))]))
     since, until = event.opened - BEFORE, event.closed or now
+    start = None
+    if day:
+        first, end = bounds(day, zone)
+        if day == local(event.opened).date():  # la prima giornata comprende le 24 ore prima dell'apertura
+            first = since
+        since, until = max(since, first), min(until, end - 0.001)
+        steps = [s for s in steps if since <= s["ts"] <= until]
+        positions = archive.positions(event, since, until + 0.001) if archive else store.positions_between(event.id, since, until + 0.001)
+    else:
+        positions, start = archive.recent(event, MOST) if archive else (store.event_positions(event.id), None)
     messages = store.event_messages([*ever, *own], own, since, until)
-    positions = store.event_positions(event.id)
 
     def role(call: str) -> str:
         if DMR.fullmatch(call) and call not in event.blocked:
@@ -137,6 +149,7 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
     natural = _natural(store, since, until, local, note)
     summary = [["Voce", "Valore"], ["Evento", event.name], ["Aperto", local(event.opened)],
                ["Chiuso", local(event.closed) if event.closed else "ancora aperto"], ["Registro creato", local(now)],
+               *([["Giornata", f"{day:%d/%m/%Y}"]] if day else []),
                ["Operatori", ", ".join(event.members)], ["Bloccati", ", ".join(event.blocked)],
                ["Messaggi", len(messages)], ["Posizioni", len(positions)],
                ["Terremoti e vulcani", len(natural)],
@@ -144,6 +157,9 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
                         " 24 ore prima dell'apertura. Non ci sono i messaggi fra estranei all'evento."],
                ["Nota", "Terremoti e vulcani: solo quelli ricevuti via radio, non sono dati ufficiali. Il codice aviazione (VONA) di un"
                         " vulcano non è l'allerta per la popolazione."]]
+    if start:
+        summary.append(["Nota", f"Le posizioni sono troppe per un solo file: qui ci sono tutte dal {start:%d/%m/%Y}, e di prima solo l'ultima di ogni stazione."
+                                " Le altre sono nei registri di ogni giornata."])
     people = [["Nominativo", "Ruolo", "Apparati seguiti", "Messaggi", "Ultimo messaggio", "Ultima posizione", "Apparato", "Latitudine", "Longitudine", "Provenienza posizione"]]
     for call in [*ever, *(c for c in event.blocked if c not in ever)]:
         sent = [m["ts"] for m in messages if base(m["sender"]) == call]
@@ -170,7 +186,7 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
     points += [[POINTS[p.kind], p.name, p.note, p.lat, p.lon, *(local(t) if t else "" for t in (p.created, p.changed, p.removed))] for p in store.event_points(event.id)]
     plain = unicodedata.normalize("NFKD", event.name).encode("ascii", "ignore").decode().lower()
     slug = re.sub(r"[^a-z0-9]+", "-", plain).strip("-") or "evento"
-    name = f"registro-{slug}-{local(event.opened):%Y-%m-%d}.xlsx"
+    name = f"registro-{slug}-{f'giorno-{day}' if day else f'{local(event.opened):%Y-%m-%d}'}.xlsx"
     return name, workbook([("Evento", [22, 80], summary), ("Operatori", [14, 18, 20, 10, 20, 20, 14, 12, 12, 24], people),
                            ("Messaggi", [20, 10, 13, 13, 70, 20, 28, 18, 10, 9, 20], log),
                            ("Posizioni", [20, 14, 12, 12, 24, 20], track),
