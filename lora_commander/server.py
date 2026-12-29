@@ -113,9 +113,11 @@ class Handler(BaseHTTPRequestHandler):
                 if action == "receive":
                     hub.change_dmr(data)
                 elif action == "name":
-                    hub.change_dmr_name(data["use"], data["radio"], data["name"])
+                    hub.change_dmr_name(data["network"], data["radio"], data["name"])
                 elif action == "event":
-                    hub.dmr_in_event(data["use"], data["radio"], data["inside"])
+                    hub.dmr_in_event(data["network"], data["radio"], data["inside"])
+                elif action == "priority":
+                    hub.dmr_priority(data["network"])
                 elif action == "all":
                     count = hub.dmr_all_in_event()
                 else:

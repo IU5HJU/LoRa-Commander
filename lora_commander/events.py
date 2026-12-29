@@ -8,10 +8,10 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 from .filters import DIRECT
 
-CALL = re.compile(r"(?=[A-Z0-9]*[0-9])(?=[A-Z0-9]*[A-Z])(?:DMR[0-9]{1,8}|[A-Z0-9]{3,10})")
+CALL = re.compile(r"(?=[A-Z0-9]*[0-9])(?=[A-Z0-9]*[A-Z])(?:DMR[0-9]{1,8}(?:G[0-9]{1,2})?|[A-Z0-9]{3,10})")
 DEVICE = re.compile(CALL.pattern + r"-[A-Z0-9]{1,2}")
-RADIO = re.compile(r".+-DMR\d+")  # radio DMR abbinata a mano a un operatore (hub.device)
-DMR = re.compile(r"DMR0*([1-9]\d{0,7})")  # radio DMR che sta nell'evento da sola, con il suo ID: di base non è di un radioamatore
+RADIO = re.compile(r".+-DMR\d+(?:G\d+)?")  # radio DMR abbinata a mano a un operatore (hub.device)
+DMR = re.compile(r"DMR0*([1-9]\d{0,7})(G\d{1,2})?")  # radio DMR che sta nell'evento da sola, con il suo ID: di base non è di un radioamatore
 BEFORE = 86400  # spesso l'evento si apre a cose iniziate: si vedono anche i messaggi del giorno prima
 MAX_CALLS = 200
 SENDER = "substr(upper(sender) || '-', 1, instr(upper(sender) || '-', '-') - 1)"
@@ -27,7 +27,7 @@ def read_devices(text: str) -> Dict[str, List[str]]:
     """Operatori e apparati da seguire: "IU5HJU-9" segue solo quello, "IU5HJU" (elenco vuoto) tutti."""
     found, whole = {}, set()
     for word in re.split(r"[\s,;]+", text.strip().upper()):
-        word = DMR.sub(r"DMR\1", word.rstrip("-"))
+        word = DMR.sub(r"DMR\1\2", word.rstrip("-"))
         if not word:
             continue
         if CALL.fullmatch(word):

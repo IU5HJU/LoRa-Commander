@@ -17,7 +17,7 @@ from .model import Message, Node, Weather
 from .storage import Store
 from .cat import Cat
 from .drivers.aprs import DESTINATION
-from .drivers.dmr import DmrDriver
+from .drivers.dmr import DmrDriver, Tuner
 from .clock import Clock
 from .events import DMR, Event, base, read_devices
 from .report import event_report
@@ -66,8 +66,7 @@ class Board:
                     if getattr(node, f.name) is None:
                         setattr(node, f.name, getattr(previous, f.name))
             self.hub.nodes[key] = node
-            if node.board_id in dmr.USES:
-                self.hub.name_radio(node)
+            self.hub.name_radio(node)
             event = self.hub.event
             operator = event and event.follows(self.hub.device(node.board_id, node.node_id))
             # Da Internet contano solo gli operatori dell'evento: le altre stazioni non vanno in archivio.
@@ -191,7 +190,7 @@ class Hub:
         self.cat = Cat(store.settings().get("cat"), self.save_cat, ptt=lambda: self.radio["port"])
         self.dmr = dmr.load(store.settings().get("dmr"))
         self.radioid = RadioId(radioid_file)
-        self.dmr_lock, self.dmr_run = threading.Lock(), None
+        self.dmr_lock, self.tuner = threading.Lock(), None
         self.clock = Clock()
         self.quakes = store.quakes_since(time.time() - quakes.SHOWN)
         self.feed = quakes.Feed()
@@ -208,7 +207,7 @@ class Hub:
             if cfg.get("enabled") is False:  # preparata nel config ma non ancora in uso
                 continue
             board_id = str(cfg.get("id", ""))
-            if not board_id or board_id in self.boards or board_id in dmr.USES:
+            if not board_id or board_id in self.boards or dmr.is_board(board_id):
                 raise ValueError(f"id di scheda mancante, ripetuto o riservato: {board_id!r}")
             if cfg.get("driver") not in DRIVERS:
                 raise ValueError(f"scheda {board_id}: driver sconosciuto {cfg.get('driver')!r}")
@@ -216,8 +215,7 @@ class Hub:
             if cfg.get("network"):  # per esempio "LoRa APRS" per una scheda collegata con lo stesso driver
                 driver.network = str(cfg["network"])
             self.boards[board_id] = Board(self, board_id, str(cfg.get("name", board_id)), driver)
-        if self.dmr["on"]:
-            self.boards[dmr.BOARDS[self.dmr["use"]]] = self._dmr_board()
+        self.boards.update(self._dmr_boards({}))
         try:
             self.apply_radio()
         except (ValueError, OSError) as exc:  # una radio sbagliata non deve fermare tutto il resto
@@ -256,77 +254,107 @@ class Hub:
                 new.write_text(text, encoding="utf-8")
                 new.replace(self.radio_file)
 
+    def network_of(self, board_id: str) -> Optional[dict]:
+        """La rete DMR di una scheda; None per le altre schede e per le reti tolte."""
+        return next((n for n in self.dmr["networks"] if dmr.board_id(n) == board_id), None) if dmr.is_board(board_id) else None
+
     def _name_dmr(self) -> None:
         """Gruppo e nomi possono cambiare: vale anche per le radio già sentite."""
         for node in self.nodes.values():
-            if node.board_id in dmr.USES:
-                self.name_radio(node)
+            self.name_radio(node)
 
     def name_radio(self, node: Node) -> None:
-        use = dmr.USES[node.board_id]
-        node.name = dmr.label(self.dmr[use], node.node_id, self.dmr_call(use, node.node_id))
+        network = self.network_of(node.board_id)
+        if network:
+            node.name = dmr.label(network, node.node_id, self.dmr_call(network, node.node_id))
 
-    def dmr_call(self, use: str, radio: str) -> str:
-        """Di quale radioamatore è la radio. Sulla rete civile lo dice solo il nome scritto a mano: gli ID possono coincidere per caso."""
-        name = self.dmr[use]["radios"].get(radio, "")
-        return dmr.call_of(name) or (self.radioid.call(radio) if use == "ham" else "")
+    def dmr_call(self, network: dict, radio: str) -> str:
+        """Di quale radioamatore è la radio. Su una rete civile lo dice solo il nome scritto a mano: gli ID possono coincidere per caso."""
+        return dmr.call_of(network["radios"].get(radio, "")) or (self.radioid.call(radio) if network["kind"] == "ham" else "")
 
     def device(self, board_id: str, node_id: str, event: Optional[Event] = None) -> str:
         """Il nome con cui una stazione conta nell'evento. Una radio DMR conta con il suo ID (DMR1234); solo se è di un radioamatore
         vale come suo apparato (N0CALL-DMR1234), a meno che non sia già nell'evento da sola."""
-        if board_id not in dmr.USES:
+        network = self.network_of(board_id)
+        if not network:
             return node_id
-        alone, event = "DMR" + node_id, event or self.event
-        call = self.dmr_call(dmr.USES[board_id], node_id)
+        alone, event = dmr.member(network, node_id), event or self.event
+        call = self.dmr_call(network, node_id)
         return f"{call}-{alone}" if call and not (event and alone in event.members) else alone
 
     def change_dmr(self, data: dict) -> None:
+        """Le reti da ricevere. Chi manca dall'elenco si toglie."""
         with self.dmr_lock:
             old, new = self.dmr, dmr.checked(self.dmr, data)
             if new["on"] and not dmr.program():
                 raise ValueError("dsd-fme non è installato: le istruzioni sono in docs/dmr.md")
             self.store.save_settings({"dmr": new})
-            if (old["on"], new["on"]) == (False, False) or all(new[k] == old[k] for k in ("on", "use")) and new[new["use"]]["frequency"] == old[new["use"]]["frequency"]:
-                with self.lock:  # solo i nomi dei gruppi, o la rete che non si riceve: la ricezione non si interrompe
+            heard = [[(n["id"], n["frequency"]) for n in s["networks"] if s["on"] and n["on"]] for s in (old, new)]
+            if heard[0] == heard[1]:  # solo nomi, o reti che non si ricevono: la ricezione non si interrompe
+                with self.lock:
                     self.dmr = new
                     self._name_dmr()
                 return
             self._stop_dmr()
             with self.lock:
                 self.dmr = new
-                boards = {k: b for k, b in self.boards.items() if k not in dmr.USES}
-                active = dmr.BOARDS[new["use"]] if new["on"] else None
-                for key in [k for k in self.nodes if k[0] in dmr.USES and k[0] != active]:
+                kept = self._dmr_boards({k: b for k, b in self.boards.items() if dmr.is_board(k)})
+                self.boards = {**{k: b for k, b in self.boards.items() if not dmr.is_board(k)}, **kept}  # un dizionario nuovo: gli altri thread possono scorrere quello vecchio
+                for key in [k for k in self.nodes if dmr.is_board(k[0]) and k[0] not in kept]:
                     del self.nodes[key]
-                if active:
-                    boards[active] = self._dmr_board()
-                    for node in self.store.stations_since(time.time() - STATION_AGE):
-                        if node.board_id == active:
-                            self.nodes.setdefault((node.board_id, node.node_id, node.internet), node)
-                self.boards = boards  # un dizionario nuovo: gli altri thread possono scorrere quello vecchio
+                for node in self.store.stations_since(time.time() - STATION_AGE):
+                    if node.board_id in kept:
+                        self.nodes.setdefault((node.board_id, node.node_id, node.internet), node)
                 self._name_dmr()
             self._start_dmr()
 
-    def _dmr_board(self) -> Board:
-        use = self.dmr["use"]
-        return Board(self, dmr.BOARDS[use], dmr.TITLES[use], DmrDriver(dmr.BOARDS[use], self.dmr[use]))
+    def _dmr_boards(self, present: Dict[str, Board]) -> Dict[str, Board]:
+        """Una scheda per ogni rete da ricevere; quelle rimaste uguali conservano i loro conteggi."""
+        out = {}
+        for network in self.dmr["networks"] if self.dmr["on"] else ():
+            if network["on"]:
+                key = dmr.board_id(network)
+                board = present.get(key)
+                if board is None or board.driver.frequency != network["frequency"]:
+                    board = Board(self, key, "", DmrDriver(key, {"frequency": network["frequency"]}))
+                board.name = "DMR " + network["group"]
+                out[key] = board
+        return out
 
-    def change_dmr_name(self, use: str, radio: str, name: str) -> None:
+    def _dmr_network(self, number) -> dict:
+        network = next((n for n in self.dmr["networks"] if n["id"] == number), None)
+        if network is None:
+            raise ValueError("questa frequenza DMR non c'è più")
+        return network
+
+    def dmr_priority(self, number: Optional[int]) -> None:
+        """La rete da cui si ripassa a ogni salto; None = nessuna. Non interrompe l'ascolto in corso."""
+        with self.dmr_lock, self.lock:
+            if number is not None:
+                self._dmr_network(number)
+            self.dmr = {**self.dmr, "networks": [{**n, "priority": n["id"] == number} for n in self.dmr["networks"]]}
+            self.store.save_settings({"dmr": self.dmr})
+            if self.tuner:
+                self.tuner.priority = self._dmr_first()
+
+    def _dmr_first(self) -> Optional[str]:
+        return next((dmr.board_id(n) for n in self.dmr["networks"] if n["priority"] and n["on"]), None)
+
+    def change_dmr_name(self, number: int, radio: str, name: str) -> None:
         """Nome di una radio. Se è il nominativo di un radioamatore la radio diventa sua; se era nell'evento con l'ID, ci entra lui."""
-        if use not in dmr.BOARDS:
-            raise ValueError("rete sconosciuta")
         radio = dmr.number(radio)
         with self.dmr_lock:
             with self.lock:
-                event, alone, before = self.event, "DMR" + radio, self.dmr_call(use, radio)
-                network = {**self.dmr[use], "radios": dmr.named(self.dmr[use]["radios"], radio, name)}
-                self.dmr = {**self.dmr, use: network}
+                network = self._dmr_network(number)
+                event, alone, before = self.event, dmr.member(network, radio), self.dmr_call(network, radio)
+                network = {**network, "radios": dmr.named(network["radios"], radio, name)}
+                self.dmr = {**self.dmr, "networks": [network if n["id"] == number else n for n in self.dmr["networks"]]}
                 self.store.save_settings({"dmr": self.dmr})
                 self._name_dmr()
-                call = self.dmr_call(use, radio)
+                call = self.dmr_call(network, radio)
                 if not event or call == before:
                     return
-                inside = alone in event.members and use == self.dmr["use"]
+                inside = alone in event.members
                 if before in event.members or call in event.members or call and inside:
                     self.store.event_step(event.id, "radio" if call else "radio_off", [f"{call or before}-{alone}"])
             if inside and call:
@@ -334,69 +362,74 @@ class Hub:
                 if call not in event.members:
                     self.change_event("add", event.id, calls=call)
             with self.lock:
-                node = self.nodes.get((dmr.BOARDS[use], radio, False))
+                node = self.nodes.get((dmr.board_id(network), radio, False))
                 if node and node.lat is not None and call and event.follows(self.device(node.board_id, radio)):
                     self.keep_position(event, node)
 
-    def dmr_in_event(self, use: str, radio: str, inside: bool) -> None:
+    def dmr_in_event(self, number: int, radio: str, inside: bool) -> None:
         """Mette o toglie dall'evento una radio: con il suo ID, oppure con il suo operatore se è di un radioamatore."""
-        if use not in dmr.BOARDS or type(inside) is not bool:
+        if type(inside) is not bool:
             raise ValueError("richiesta non valida")
-        radio, event = dmr.number(radio), self.event
+        network, radio, event = self._dmr_network(number), dmr.number(radio), self.event
         if not event:
             raise ValueError("apri prima un evento")
-        call = self.dmr_call(use, radio)
+        call = self.dmr_call(network, radio)
         if call and not inside:
             raise ValueError(f"la radio vale per {call}: per toglierlo dall'evento usa la pagina principale")
-        self.change_event("add" if inside else "remove", event.id, calls=call or "DMR" + radio)
+        self.change_event("add" if inside else "remove", event.id, calls=call or dmr.member(network, radio))
 
     def dmr_all_in_event(self) -> int:
-        """Tutte le radio civili sentite nelle ultime 24 ore. Sulla rete radioamatoriale no: ci sono anche gli estranei."""
+        """Tutte le radio delle reti civili sentite nelle ultime 24 ore. Su quelle radioamatoriali no: ci sono anche gli estranei."""
         with self.lock:
             event, since = self.event, time.time() - 86400
             if not event:
                 raise ValueError("apri prima un evento")
-            heard = sorted((int(n.node_id) for n in self.nodes.values() if n.board_id == dmr.BOARDS["civil"] and n.last_seen > since))
-            calls = list(dict.fromkeys(self.dmr_call("civil", str(r)) or f"DMR{r}" for r in heard))
+            heard = [(self.network_of(n.board_id), n.node_id) for n in self.nodes.values() if dmr.is_board(n.board_id) and n.last_seen > since]
+            heard = sorted(((n, r) for n, r in heard if n and n["kind"] == "civil"), key=lambda x: (x[0]["id"], int(x[1])))
+            calls = list(dict.fromkeys(self.dmr_call(n, r) or dmr.member(n, r) for n, r in heard))
             calls = [c for c in calls if c not in event.members]
         if not calls:
             raise ValueError("nessuna radio da aggiungere: quelle ricevute nelle ultime 24 ore sono già nell'evento")
         self.change_event("add", event.id, calls=" ".join(calls))
         return len(calls)
 
+    def _dmr_owner(self, member: str) -> str:
+        """Il radioamatore a cui è abbinata una radio scritta come DMR1234 o DMR1234G2, se c'è."""
+        found = DMR.fullmatch(member)
+        network = found and next((n for n in self.dmr["networks"] if dmr.member(n, found[1]) == member), None)
+        return self.dmr_call(network, found[1]) if network else ""
+
+    def dmr_names(self) -> Dict[str, str]:
+        """Come si chiama nell'evento ogni radio con un nome: DMR1234 -> Alfa."""
+        return {dmr.member(n, r): name for n in self.dmr["networks"] for r, name in n["radios"].items()}
+
     def _radioid_changed(self) -> None:
         with self.lock:
             self._name_dmr()
 
     def _start_dmr(self) -> None:
-        board = self._dmr_active()
-        if board and not self._stop.is_set():
-            stop = threading.Event()
-            thread = threading.Thread(target=board.supervise, args=(stop, *self._delays), name="board-dmr", daemon=True)
-            self.dmr_run = (stop, thread)
-            thread.start()
+        boards = [b for b in self.boards.values() if dmr.is_board(b.id)]
+        if boards and not self._stop.is_set():
+            self.tuner = Tuner(boards, self._dmr_first())
+            self.tuner.start()
 
     def _stop_dmr(self) -> None:
-        """Aspetta che dsd-fme lasci la chiavetta: ce n'è una sola."""
-        if self.dmr_run:
-            stop, thread = self.dmr_run
-            stop.set()
-            thread.join(12)
-            self.dmr_run = None
+        if self.tuner:
+            self.tuner.stop()
+            self.tuner = None
 
     def dmr_state(self) -> dict:
-        board = self._dmr_active()
-        driver, use = board and board.driver, self.dmr["use"]
-        with self.lock:
-            listed = {n.node_id for n in self.nodes.values() if n.board_id == dmr.BOARDS[use]} | set(self.dmr[use]["radios"])
-        radios = {r: {"name": self.dmr[use]["radios"].get(r, ""), "call": self.dmr_call(use, r), "radioid": self.radioid.call(r)} for r in listed}
-        return {"on": self.dmr["on"], "use": use, **{k: {f: self.dmr[k][f] for f in ("frequency", "group")} for k in dmr.BOARDS},
-                "radios": radios, "names": {**self.dmr["ham"]["radios"], **self.dmr["civil"]["radios"]}, "radioid": self.radioid.state(),
-                "installed": bool(dmr.program()), "heard": driver.heard or None if driver else None,
-                "fixes": driver.fixes if driver else 0, "discarded": driver.discarded if driver else 0}
-
-    def _dmr_active(self) -> Optional[Board]:
-        return self.boards.get(dmr.BOARDS[self.dmr["use"]]) if self.dmr["on"] else None
+        networks, tuner = [], self.tuner
+        for n in self.dmr["networks"]:
+            key = dmr.board_id(n)
+            board = self.boards.get(key)
+            with self.lock:
+                listed = {x.node_id for x in self.nodes.values() if x.board_id == key} | set(n["radios"])
+            networks.append({**n, "board": key, "radios": {r: {"name": n["radios"].get(r, ""), "call": self.dmr_call(n, r), "radioid": self.radioid.call(r), "member": dmr.member(n, r)} for r in listed},
+                             "status": board and board.status, "error": board and board.error,
+                             **{f: getattr(board.driver, f) or None if board else None for f in ("heard", "asked", "listening", "fixes", "discarded", "visits", "rounds")}})
+        return {"on": self.dmr["on"], "networks": networks, "names": self.dmr_names(), "groups": {str(n["id"]): n["group"] for n in self.dmr["networks"]},
+                "dongles": tuner.dongles if tuner else None, "radioid": self.radioid.state(), "installed": bool(dmr.program())}
 
     def _volume(self) -> Optional[dict]:
         try:
@@ -499,7 +532,7 @@ class Hub:
         self._start_dmr()
         self.radioid.start(self._stop, self._radioid_changed)
         for board in self.boards.values():
-            if board.id in dmr.USES:
+            if dmr.is_board(board.id):
                 continue
             thread = threading.Thread(target=board.supervise, args=(self._stop, *self._delays),
                                       name=f"board-{board.id}", daemon=True)
@@ -595,10 +628,9 @@ class Hub:
     def _free_radios(self, action: str, calls: str) -> None:
         """Una radio già abbinata a un operatore non entra anche da sola: i suoi contatti non andrebbero più a lui."""
         for call in read_devices(calls) if action in ("open", "add") else ():
-            found = DMR.fullmatch(call)
-            owner = found and self.dmr_call(self.dmr["use"], found[1])
+            owner = self._dmr_owner(call)
             if owner:
-                raise ValueError(f"la radio DMR {found[1]} è di {owner}: aggiungi {owner} all'evento")
+                raise ValueError(f"la radio {call} è di {owner}: aggiungi {owner} all'evento")
 
     def change_point(self, action: str, event_id: int, point_id: Optional[int], data: dict) -> None:
         """Punti messi a mano sulla mappa dell'evento: add, edit, remove."""
@@ -663,7 +695,7 @@ class Hub:
             return None
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
         return event_report(self.store, event, calls, {b.id: b.name for b in self.boards.values()}, self.zone,
-                            {"DMR" + k: name for k, name in {**self.dmr["ham"]["radios"], **self.dmr["civil"]["radios"]}.items()})
+                            self.dmr_names(), {str(n["id"]): n["group"] for n in self.dmr["networks"]})
 
     def snapshot(self, chosen: Filter = Filter(), internet: bool = False, watch_rivers: bool = False) -> dict:
         """internet: la pagina mostra la mappa Internet, quindi si aggiungono i terremoti presi dalla rete.
@@ -723,7 +755,7 @@ class Hub:
                 if event.follows(call):
                     confirmed[base(call)] = max(ts, confirmed.get(base(call), 0))
             devices = {}  # apparati sentiti di ogni operatore, fra cui scegliere
-            for call, ts, net in [*((n["node_id"], n["last_seen"], n["internet"]) for n in everyone if n["board_id"] not in dmr.USES),
+            for call, ts, net in [*((n["node_id"], n["last_seen"], n["internet"]) for n in everyone if not dmr.is_board(n["board_id"])),
                                   *((c, ts, False) for c, ts in found["contacts"].items()),
                                   *((c, ts, True) for c, ts in found["contacts_net"].items())]:
                 if base(call) in contacts and "-" in call:

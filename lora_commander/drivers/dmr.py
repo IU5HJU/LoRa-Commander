@@ -1,63 +1,88 @@
-"""Radio DMR ricevute con una chiavetta RTL-SDR: avvia dsd-fme e ne legge le posizioni."""
+"""Radio DMR ricevute con una o più chiavette RTL-SDR: avvia dsd-fme e ne legge le posizioni.
+
+Ogni rete è una scheda. Con meno chiavette che reti si salta da una frequenza all'altra, dopo ROUNDS giri di interrogazione.
+"""
 from __future__ import annotations
 
+import logging
 import os
+import re
 import subprocess
 import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import Dict, List, Optional
 
 from .. import dmr
 from ..model import Node
-from .base import Driver, Sink
+from .base import Driver
 
 GAIN = 38
 START_SECONDS = 4.0
+ROUNDS = 2  # giri di interrogazione prima di cambiare frequenza
+QUIET = 60.0  # secondi senza segnale DMR: si passa oltre. Una rete vera tace anche 26 secondi fra una radio e l'altra
+EMPTY = 120.0  # c'è segnale ma nessuno chiede o manda posizioni
+LONGEST = 300.0  # in ogni caso le altre reti non aspettano di più
+RETRY = 10.0
 SYNC = b"Sync: +DMR", b"Sync: -DMR"
+REQUEST = re.compile(rb"LRRP SRC: \d+; Request from TGT: (\d+)")  # dsd-fme chiama TGT la radio interrogata
 CHIPS = {("0bda", "2832"), ("0bda", "2838")}
 USB = Path("/sys/bus/usb/devices")
 
+log = logging.getLogger("lora_commander")
 
-def plugged() -> bool:
+
+def plugged() -> int:
+    """Quante chiavette ci sono."""
+    found = 0
     for vendor in USB.glob("*/idVendor"):
         try:
-            if (vendor.read_text().strip(), vendor.with_name("idProduct").read_text().strip()) in CHIPS:
-                return True
+            found += (vendor.read_text().strip(), vendor.with_name("idProduct").read_text().strip()) in CHIPS
         except OSError:
             continue
-    return False
+    return found
 
 
 class DmrDriver(Driver):
+    """Una rete. Non si collega da sola: la fa ascoltare Tuner quando è il suo turno."""
     firmware = "Radio DMR (dsd-fme)"
     network = "DMR"
 
     def __init__(self, board_id: str, options: dict):
         super().__init__(board_id, options)
-        self.settings = options
-        self.info = f"{options['frequency']} MHz"
-        self.fixes = self.discarded = 0
+        self.frequency = options["frequency"]
+        self.fixes = self.discarded = self.visits = 0
         self.heard = 0.0  # ultimo segnale DMR
+        self.asked = 0.0  # ultima richiesta della centrale
+        self.listening: Optional[float] = None  # da quando la si ascolta; None = aspetta il suo turno
+        self.rounds = 0  # giri dell'ultimo ascolto
         self._last = b""
+        self._requests, self._answers = dmr.Rounds(), dmr.Rounds()
 
-    def command(self, output: str) -> list:
-        program = self.options.get("program") or dmr.program()
+    @property
+    def info(self) -> str:
+        return f"{self.frequency} MHz · " + ("in ascolto" if self.listening else "aspetta il suo turno")
+
+    def command(self, output: str, dongle: int) -> list:
+        program = dmr.program()
         if not program:
             raise OSError("dsd-fme non è installato: le istruzioni sono in docs/dmr.md")
         # -o null e -V 0: la voce non si riproduce e non si salva
-        return [program, "-fs", "-i", f"rtl:0:{self.settings['frequency']:.6f}M:{GAIN}:0:12:0:2", "-o", "null", "-V", "0", "-L", output]
+        return [program, "-fs", "-i", f"rtl:{dongle}:{self.frequency:.6f}M:{GAIN}:0:12:0:2", "-o", "null", "-V", "0", "-L", output]
 
-    def run(self, sink: Sink, stop: threading.Event) -> None:
-        if not plugged():
-            raise OSError("chiavetta SDR non collegata")
+    def listen(self, sink, dongle: int, stop: threading.Event, others) -> None:
+        """Ascolta finché tocca a un'altra rete: others() dice se ce n'è una che aspetta."""
         run = Path("/run/lora-commander")  # in memoria, per non consumare la SD
+        self._requests, self._answers, self._last, self.rounds = dmr.Rounds(), dmr.Rounds(), b"", 0
         with tempfile.TemporaryDirectory(prefix="dmr-", dir=run if os.access(run, os.W_OK) else None) as folder:
             output = Path(folder) / "posizioni"
-            process = subprocess.Popen(self.command(str(output)), cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            process = subprocess.Popen(self.command(str(output), dongle), cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             reader = threading.Thread(target=self._listen, args=(process.stderr,), name="dmr-log", daemon=True)
             reader.start()
-            started, ready, told, checked = time.monotonic(), False, 0.0, 0.0
+            started, begun, ready, told = time.monotonic(), time.time(), False, 0.0
+            self.listening = begun
+            self.visits += 1
             try:
                 while not stop.wait(0.5):
                     now = time.monotonic()
@@ -69,12 +94,12 @@ class DmrDriver(Driver):
                     if ready and self.heard > told:
                         told = self.heard
                         sink.online()
-                    if now - checked > 5:
-                        checked = now
-                        if not plugged():
-                            raise OSError("chiavetta SDR scollegata")
                     self.collect(output, sink)
+                    self.rounds = max(self._requests.count, self._answers.count)
+                    if ready and self._enough(now - started, time.time() - max(self.heard, begun)) and others():
+                        return
             finally:
+                self.listening = None
                 process.terminate()
                 try:
                     process.wait(5)
@@ -83,16 +108,26 @@ class DmrDriver(Driver):
                     process.wait()
                 reader.join(5)
                 process.stderr.close()
+                self.collect(output, sink)
+
+    def _enough(self, seconds: float, silence: float) -> bool:
+        empty = not (self._requests.any or self._answers.any)
+        return self.rounds >= ROUNDS or silence > QUIET or empty and seconds > EMPTY or seconds > LONGEST
 
     def _listen(self, pipe) -> None:
-        """Le righe di dsd-fme servono solo a sapere se c'è segnale: il contenuto non si tiene."""
+        """Le righe di dsd-fme dicono solo se c'è segnale e a chi la centrale chiede la posizione: non si tengono."""
+        begun = time.time()
         for line in pipe:
-            if any(s in line for s in SYNC):
+            asked = REQUEST.search(line)
+            if asked:
+                self.asked = time.time()
+                self._requests.heard(asked[1].decode(), time.monotonic())
+            elif any(s in line for s in SYNC):
                 self.heard = time.time()
-            elif not self.heard and line.strip():
+            elif self.heard < begun and line.strip():
                 self._last = line
 
-    def collect(self, output: Path, sink: Sink) -> None:
+    def collect(self, output: Path, sink) -> None:
         """Si sposta il file prima di leggerlo: dsd-fme lo riapre a ogni riga, così non cresce e non si perde niente."""
         taken = output.with_suffix(".letto")
         try:
@@ -111,7 +146,92 @@ class DmrDriver(Driver):
             if fix is None:
                 continue
             self.fixes += 1
+            self._answers.heard(fix.radio, time.monotonic())
             moving = fix.speed is not None and fix.speed >= 1
             comment = f"{fix.speed:.0f} km/h" + (f", direzione {fix.course}°" if fix.course is not None else "") if moving else "ferma" if fix.speed is not None else None
             # L'ora è quella di ricezione: quella nel pacchetto dipende dall'orologio della radio
             sink.node(Node(self.board_id, fix.radio, last_seen=time.time(), lat=fix.lat, lon=fix.lon, comment=comment))
+
+
+class Tuner:
+    """Divide le reti fra le chiavette. Se bastano, ognuna resta sulla sua; altrimenti si salta, passando ogni volta dalla prioritaria.
+    Con più chiavette che non bastano, la prioritaria ne ha una tutta sua."""
+
+    def __init__(self, boards: List, priority: Optional[str] = None):
+        self.boards, self.priority = {b.id: b for b in boards}, priority
+        self.dongles = 0
+        self._lock, self._stop = threading.Lock(), threading.Event()
+        self._busy: set = set()
+        self._ended: Dict[str, float] = {}  # quando si è smesso di ascoltare ogni rete
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._supervise, name="dmr-tuner", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Aspetta che dsd-fme lasci le chiavette."""
+        self._stop.set()
+        if self._thread:
+            self._thread.join(15)
+
+    def _supervise(self) -> None:
+        """Se si aggiunge o si toglie una chiavetta la divisione ricomincia."""
+        while not self._stop.is_set():
+            self.dongles = plugged()
+            if not self.dongles:
+                self._all("offline", "chiavetta SDR non collegata")
+                self._stop.wait(5)
+                continue
+            self._all("online", "")  # chi aspetta il suo turno non è un guasto
+            self._busy.clear()
+            again = threading.Event()
+            workers = [threading.Thread(target=self._work, args=(i, again), name=f"dmr-{i}", daemon=True) for i in range(min(self.dongles, len(self.boards)))]
+            for worker in workers:
+                worker.start()
+            while not self._stop.wait(2) and plugged() == self.dongles:
+                pass
+            again.set()
+            for worker in workers:
+                worker.join(12)
+        self._all("offline", "")
+
+    def _all(self, status: str, error: str) -> None:
+        for board in self.boards.values():
+            board.status, board.error = status, error
+
+    def take(self, previous: Optional[str]) -> Optional[str]:
+        """La prossima rete da ascoltare, fra quelle che nessun'altra chiavetta sta ascoltando."""
+        with self._lock:
+            if previous:
+                self._busy.discard(previous)
+                self._ended[previous] = time.monotonic()
+            free = [b for b in self.boards if b not in self._busy]
+            fresh = [b for b in free if b != previous] or free
+            if not fresh:
+                return None
+            chosen = self.priority if self.priority in fresh else min(fresh, key=lambda b: self._ended.get(b, 0.0))
+            self._busy.add(chosen)
+            return chosen
+
+    def waiting(self, current: str) -> bool:
+        """Un'altra rete aspetta, e questa può lasciarle la chiavetta?"""
+        with self._lock:
+            if current == self.priority and min(self.dongles, len(self.boards)) > 1:
+                return False
+            return any(b not in self._busy for b in self.boards)
+
+    def _work(self, dongle: int, stop: threading.Event) -> None:
+        current = None
+        while not stop.is_set():
+            current = self.take(current)
+            if current is None:
+                stop.wait(2)
+                continue
+            board = self.boards[current]
+            try:
+                board.driver.listen(board, dongle, stop, lambda: self.waiting(current))
+            except Exception as exc:  # una rete guasta non deve fermare le altre
+                board.status, board.error = "offline", str(exc) or type(exc).__name__
+                log.warning("scheda %s: %s", board.id, board.error)
+                stop.wait(RETRY)

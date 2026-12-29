@@ -18,23 +18,14 @@
     <div class="label muted">Posizioni (LRRP) delle radio del gruppo, ricevute con la chiavetta SDR. La voce non si ascolta e non si registra.</div>
     <div id="dmr-state" class="verdict" role="status"></div>
     <form id="dmr-form">
-      <div class="cat">
-        <fieldset><legend>Rete civile</legend>
-          <label class="label">Frequenza in MHz<input id="dmr-civil-frequency" inputmode="decimal" autocomplete="off" placeholder="Per esempio 446.00625"></label>
-          <label class="label">Nome del gruppo<input id="dmr-civil-group" maxlength="40" autocomplete="off" required></label></fieldset>
-        <fieldset><legend>Rete radioamatoriale, casi eccezionali</legend>
-          <label class="label">Frequenza in MHz<input id="dmr-ham-frequency" inputmode="decimal" autocomplete="off" placeholder="Per esempio 433.45"></label>
-          <label class="label">Nome del gruppo<input id="dmr-ham-group" maxlength="40" autocomplete="off" required></label></fieldset>
-      </div>
-      <div class="tools"><select id="dmr-use" aria-label="Che cosa ricevere"><option value="">Ricezione spenta</option><option value="civil">Ricevi la rete civile</option><option value="ham">Ricevi la rete radioamatoriale</option></select>
-        <button type="submit" id="dmr-save">Salva</button><span id="dmr-message" class="label" role="alert"></span></div>
-      <div class="label muted">La chiavetta è una: si riceve una rete alla volta.</div>
+      <div id="dmr-networks" class="cat"></div>
+      <label class="alarm-option"><input type="checkbox" id="dmr-on"> <span>Ricezione DMR accesa</span></label>
+      <div class="tools"><button type="submit" id="dmr-save">Salva</button><button type="button" id="dmr-new" class="quiet">Aggiungi una frequenza</button><span id="dmr-message" class="label" role="alert"></span></div>
     </form>
     <div class="label muted" id="dmr-radioid"></div>
     <div class="label muted" id="dmr-note"></div>
     <div class="tools"><button type="button" id="dmr-all" class="quiet">Aggiungi all'evento tutte le radio ricevute</button><span id="dmr-all-message" class="label" role="alert"></span></div>
-    <div class="panel rows" id="dmr-radios"></div>
-    <form id="dmr-add" class="dmr-pair"><input id="dmr-id" inputmode="numeric" maxlength="8" placeholder="Altro ID" aria-label="ID di una radio non ancora ricevuta" autocomplete="off" required><button type="submit" class="quiet">Aggiungi radio</button></form></section>
+    <div id="dmr-radios"></div></section>
   <section><h2>Archivio e fonti Internet</h2><div class="panel rows" id="sources"></div></section>
   <div class="tools">
     <input id="search" type="search" placeholder="Cerca stazione, luogo, strada o vulcano" aria-label="Cerca" autocomplete="off">

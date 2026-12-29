@@ -11,14 +11,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-# Due reti separate: quella civile è la normale, quella radioamatoriale serve in casi eccezionali. Una chiavetta ne riceve una alla volta.
-BOARDS = {"civil": "dmr", "ham": "dmr-ham"}  # rete -> id della scheda: vale anche per le posizioni in archivio
-USES = {board: use for use, board in BOARDS.items()}
-TITLES = {"civil": "Radio DMR", "ham": "Radio DMR radioamatori"}
-DEFAULT = {"on": False, "use": "civil", "civil": {"frequency": None, "group": "GRUPPO 1", "radios": {}},  # radios: ID -> nome
-           "ham": {"frequency": None, "group": "RADIOAMATORI", "radios": {}}}
+# Ogni rete ha la sua frequenza, il suo gruppo e i suoi nomi. Quelle civili sono le normali, le radioamatoriali un caso eccezionale.
+KINDS = ("civil", "ham")
+MOST = 10  # reti
+FIRST = {"id": 1, "kind": "civil", "frequency": None, "group": "GRUPPO 1", "on": True, "priority": False, "radios": {}}  # radios: ID -> nome
+DEFAULT = {"on": False, "next": 2, "networks": [FIRST]}  # next: i numeri delle reti tolte non si riusano, stanno nei registri
 CALL = re.compile(r"(?:[A-Z]{1,2}|[A-Z][0-9]|[0-9][A-Z])[0-9][A-Z]{2,4}")  # nominativo di una persona: IU5ABC, I5ABC, 9A1AB
 NAME = 8  # caratteri del nome accanto all'ID
+AGAIN = 15.0  # secondi: sotto, la stessa radio è un secondo tentativo e non un altro giro
 LOW, HIGH = 24.0, 1766.0  # MHz che le chiavette con R820T ricevono
 AREA = (34.0, 49.0, 5.0, 20.0)  # Italia e dintorni: un pacchetto rovinato mette la radio dall'altra parte del mondo
 
@@ -38,35 +38,66 @@ def program() -> Optional[str]:
     return shutil.which("dsd-fme") or (str(own) if own.is_file() else None)
 
 
+def board_id(network: dict) -> str:
+    """L'id della scheda: vale anche per le posizioni in archivio."""
+    return "dmr" if network["id"] == 1 else f"dmr-{network['id']}"
+
+
+def is_board(board: str) -> bool:
+    return board == "dmr" or board.startswith("dmr-")
+
+
+def member(network: dict, radio: str) -> str:
+    """Una radio nell'evento con il suo ID. Lo stesso ID su due reti sono due radio: dalla seconda in poi c'è il numero della rete."""
+    return f"DMR{radio}" + ("" if network["id"] == 1 else f"G{network['id']}")
+
+
 def load(saved: Optional[dict]) -> dict:
-    """Impostazioni dall'archivio, anche di quando la rete era una sola."""
+    """Impostazioni dall'archivio, anche di quando la rete era una, o una civile e una radioamatoriale."""
     saved = saved or {}
-    if "group" in saved:
-        radios = {k: r.get("name") or r.get("call", "") for k, r in (saved.get("radios") or {}).items()}
-        saved = {"on": saved.get("on", False), "civil": {"frequency": saved.get("frequency"), "group": saved["group"], "radios": radios}}
-    return {**DEFAULT, **{k: v for k, v in saved.items() if k in DEFAULT}}
+    if "networks" in saved:
+        return {**DEFAULT, **saved}
+    if "group" in saved:  # la prima versione: una rete sola, con i nomi in due forme diverse
+        radios = {k: r.get("name") or r.get("call", "") for k, r in (saved.get("radios") or {}).items()} or dict(saved.get("names") or {})
+        saved = {"on": saved.get("on"), "civil": {"frequency": saved.get("frequency"), "group": saved["group"], "radios": radios}}
+    networks = []
+    for number, kind in enumerate(KINDS, 1):
+        old = saved.get(kind)
+        if old and (kind == "civil" or old["frequency"] or old["radios"]):
+            networks.append({**FIRST, **old, "id": number, "kind": kind, "on": saved.get("use", "civil") == kind})
+    return {"on": bool(saved.get("on")), "next": len(networks or [1]) + 1, "networks": networks or [FIRST]}
 
 
 def checked(current: dict, data: dict) -> dict:
-    """Che cosa ricevere, frequenza e gruppo delle due reti, o ValueError con una frase da mostrare."""
-    on, use = data["on"], data["use"]
-    if type(on) is not bool or use not in BOARDS:
-        raise ValueError("impostazioni della radio DMR non valide")
-    new = {**current, "on": on, "use": use}
-    for kind, title in (("civil", "rete civile"), ("ham", "rete radioamatoriale")):
-        group, text = data[kind]["group"], str(data[kind]["frequency"] or "").strip().replace(",", ".")
+    """Le reti scritte nella pagina, o ValueError con una frase da mostrare."""
+    if type(data["on"]) is not bool or not isinstance(data["networks"], list) or not 1 <= len(data["networks"]) <= MOST:
+        raise ValueError(f"le frequenze DMR possono essere da 1 a {MOST}")
+    known, new, upcoming = {n["id"]: n for n in current["networks"]}, [], current["next"]
+    for row in data["networks"]:
+        group, text = " ".join(row["group"].split()), str(row["frequency"] or "").strip().replace(",", ".")
+        if not 1 <= len(group) <= 40:
+            raise ValueError("il nome del gruppo deve avere da 1 a 40 caratteri")
+        if row["kind"] not in KINDS or type(row["on"]) is not bool:
+            raise ValueError(f"{group}: impostazioni non valide")
         frequency = None
         if text:
             if not re.fullmatch(r"\d{2,4}(\.\d{1,6})?", text) or not LOW <= float(text) <= HIGH:
-                raise ValueError(f"{title}: la frequenza va scritta in MHz, da {LOW:g} a {HIGH:g}, per esempio 446.00625")
+                raise ValueError(f"{group}: la frequenza va scritta in MHz, da {LOW:g} a {HIGH:g}, per esempio 446.00625")
             frequency = float(text)
-        elif on and use == kind:
-            raise ValueError(f"{title}: scrivi la frequenza in MHz")
-        group = " ".join(group.split())
-        if not 1 <= len(group) <= 40:
-            raise ValueError(f"{title}: il nome del gruppo deve avere da 1 a 40 caratteri")
-        new[kind] = {**current[kind], "frequency": frequency, "group": group}
-    return new
+        elif data["on"] and row["on"]:
+            raise ValueError(f"{group}: scrivi la frequenza in MHz")
+        old = known.pop(row.get("id"), None)
+        if old is None:
+            if row.get("id") is not None:
+                raise ValueError(f"{group}: questa frequenza è già stata tolta, ricarica la pagina")
+            old, upcoming = {**FIRST, "id": upcoming, "radios": {}}, upcoming + 1
+        new.append({**old, "kind": row["kind"], "frequency": frequency, "group": group, "on": row["on"]})
+    used = [n["frequency"] for n in new if n["on"] and n["frequency"]]
+    if len(set(used)) < len(used):
+        raise ValueError("la stessa frequenza è scritta due volte")
+    if len({n["group"].upper() for n in new}) < len(new):
+        raise ValueError("due gruppi hanno lo stesso nome: sulla mappa non si distinguerebbero")
+    return {"on": data["on"], "next": upcoming, "networks": new}
 
 
 def call_of(name: str) -> str:
@@ -99,6 +130,21 @@ def named(radios: dict, radio: str, name: str) -> dict:
 def label(network: dict, radio: str, call: str = "") -> str:
     """L'ID c'è sempre: «GRUPPO 1 · 1234 Alfa». Senza un nome si mostra il nominativo, se si conosce."""
     return f"{network['group']} · {radio} {network['radios'].get(radio) or call}".rstrip()
+
+
+class Rounds:
+    """Conta i giri di interrogazione. La centrale chiede la posizione a una radio dopo l'altra: quando ne torna una già sentita
+    il giro è finito. Una ripetizione ravvicinata è solo un secondo tentativo."""
+
+    def __init__(self) -> None:
+        self.count, self.any, self._seen = 0, False, {}
+
+    def heard(self, radio: str, now: float) -> None:
+        self.any = True
+        if radio not in self._seen:
+            self._seen[radio] = now
+        elif now - self._seen[radio] >= AGAIN:
+            self.count, self._seen = self.count + 1, {radio: now}
 
 
 def parse(line: str) -> Optional[Fix]:

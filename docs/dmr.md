@@ -25,18 +25,31 @@ Il programma lo cerca in `~/dsd-fme/inst/bin` o fra i comandi del sistema.
 
 ## Usarlo
 
-Nella pagina **Motore**, sezione **Radio DMR**, ci sono due reti separate, ognuna con la sua **frequenza in MHz** (campo libero, da 24 a 1766),
-il suo **nome del gruppo** (campo libero) e i suoi nomi delle radio:
+Nella pagina **Motore**, sezione **Radio DMR**, c'è una scheda per ogni frequenza, fino a 10; **Aggiungi una frequenza** ne prepara un'altra.
+Ognuna ha la sua **frequenza in MHz** (campo libero, da 24 a 1766), il suo **nome del gruppo** (campo libero), i suoi nomi delle radio e il tipo di rete:
 
-- **Rete civile**: è quella normale. Le radio non sono di nessun radioamatore e contano con il loro ID.
-- **Rete radioamatoriale**: per i casi eccezionali. Gli ID che sono nell'elenco di RadioID si abbinano da soli al loro nominativo.
+- **Civile**: è quella normale. Le radio non sono di nessun radioamatore e contano con il loro ID.
+- **Radioamatoriale**: per i casi eccezionali. Gli ID che sono nell'elenco di RadioID si abbinano da soli al loro nominativo.
 
-La chiavetta è una: dal menu si sceglie quale rete ricevere, o di spegnere. La scelta resta anche dopo un riavvio.
+La spunta **Da ricevere** esclude una frequenza senza perdere i suoi nomi. Le scelte restano anche dopo un riavvio.
+
+### Più frequenze, una o più chiavette
+
+- **Chiavette quante le frequenze:** ognuna resta sulla sua, senza salti. Si collegano e basta; se se ne aggiunge o toglie una, la divisione si rifà da sola.
+- **Meno chiavette che frequenze:** si salta da una all'altra. Nelle reti Motorola la centrale chiede la posizione a una radio dopo l'altra: si resta
+  per **2 giri di interrogazione**, contati dalle richieste della centrale o dalle risposte delle radio, poi si cambia.
+- Si cambia prima se non c'è segnale DMR per 60 secondi, o se in 2 minuti nessuno chiede o manda posizioni; in ogni caso dopo 5 minuti.
+- **Priorità**, su una sola frequenza: a ogni salto si ripassa da lei. Con A prioritaria: A, B, A, C, A… Se le chiavette sono più di una ma non
+  bastano, la prioritaria ne ha una tutta sua.
+
+Mentre si ascolta una frequenza **le posizioni mandate sulle altre si perdono**: la radio si aggiorna al turno dopo.
+
+Lo stesso ID su due frequenze sono due radio diverse: nell'evento quelle dalla seconda frequenza in poi si scrivono con il numero della rete, `DMR1234G2`.
 
 Sotto c'è una riga per ogni radio ricevuta. **L'ID si vede sempre**; accanto si può mettere un **nome** di 8 caratteri al massimo.
 
 **Nell'evento.** Il tasto **Aggiungi all'evento** fa entrare la radio con il suo ID, come un operatore: ha i suoi avvisi di silenzio e le sue
-righe nel registro. **Aggiungi all'evento tutte le radio ricevute** lo fa per quelle della rete civile sentite nelle ultime 24 ore.
+righe nel registro. **Aggiungi all'evento tutte le radio ricevute** lo fa per quelle delle reti civili sentite nelle ultime 24 ore.
 Si può anche scrivere `DMR1234` fra gli operatori, nella pagina principale.
 
 **Abbinare una radio a un radioamatore.** Basta scrivere come nome il suo **nominativo**, per esempio IU0ABC: da quel momento ogni posizione vale
@@ -49,7 +62,7 @@ l'operatore. Con un altro nome l'abbinamento finisce.
 
 Una volta alla settimana il programma scarica da [RadioID.net](https://radioid.net) l'elenco pubblico degli ID (circa 5 MB) e lo tiene in
 `radioid.db`, così funziona anche senza Internet. Conserva solo ID e nominativo, non i nomi delle persone.
-Sulla rete civile l'elenco **non abbina nulla da solo**, perché un ID civile può coincidere per caso con quello di un radioamatore: accanto alla radio
+Sulle reti civili l'elenco **non abbina nulla da solo**, perché un ID civile può coincidere per caso con quello di un radioamatore: accanto alla radio
 compare solo il suggerimento «Per RadioID è …: abbina».
 
 Queste impostazioni stanno nell'archivio del Raspberry, non nei file del progetto.
@@ -62,10 +75,11 @@ Quelle nell'evento hanno i colori degli operatori. Si nascondono da **☰ Strati
 
 - L'ora mostrata è quella di ricezione. Una radio senza GPS agganciato può mandare una posizione vecchia o nessuna.
 - Le posizioni fuori dall'Italia e dintorni si scartano: vengono da pacchetti rovinati. Il Motore dice quante.
-- Si riceve **una frequenza** alla volta, e i dati cifrati non si leggono.
+- Ogni chiavetta riceve **una frequenza** alla volta, e i dati cifrati non si leggono.
 - Resta solo l'ultima posizione di ogni radio, visibile per 7 giorni: niente percorsi.
 - Una radio che parla ma non manda la posizione non compare e non vale come contatto.
 - Una radio può mandare la posizione da sola: vuol dire che è accesa e in portata, non che l'operatore risponde.
 - Alle radio DMR non si può scrivere: l'invio agli operatori dell'evento le salta e lo dice.
 
-**Stato:** provato il 29 dicembre 2026 con una chiavetta RTL2838 (R820T) su un Raspberry Pi 4 e una rete DMR vera.
+**Stato:** provato il 29 dicembre 2026 con una chiavetta RTL2838 (R820T) su un Raspberry Pi 4 e due reti DMR vere, saltando da una all'altra.
+Più chiavette insieme e la priorità sono provate solo con dati finti.
