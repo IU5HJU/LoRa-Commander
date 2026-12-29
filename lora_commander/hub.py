@@ -65,8 +65,10 @@ class Board:
                     if getattr(node, f.name) is None:
                         setattr(node, f.name, getattr(previous, f.name))
             self.hub.nodes[key] = node
+            if node.board_id == dmr.BOARD:
+                node.name = dmr.label(self.hub.dmr, node.node_id)
             event = self.hub.event
-            operator = event and event.follows(node.node_id)
+            operator = event and event.follows(self.hub.device(node.board_id, node.node_id))
             # Da Internet contano solo gli operatori dell'evento: le altre stazioni non vanno in archivio.
             if node.lat is None or (node.internet and not operator):
                 return
@@ -185,7 +187,7 @@ class Hub:
         self.radio = {**radio.DEFAULT, **(store.settings().get("radio") or {})}
         self.radio_file, self.cards = radio_file, radio.cards
         self.cat = Cat(store.settings().get("cat"), self.save_cat, ptt=lambda: self.radio["port"])
-        self.dmr = {**dmr.DEFAULT, **(store.settings().get("dmr") or {})}
+        self.dmr = {**dmr.DEFAULT, **{k: v for k, v in (store.settings().get("dmr") or {}).items() if k in dmr.DEFAULT}}
         self.dmr_lock, self.dmr_run = threading.Lock(), None
         self.clock = Clock()
         self.quakes = store.quakes_since(time.time() - quakes.SHOWN)
@@ -252,25 +254,35 @@ class Hub:
                 new.replace(self.radio_file)
 
     def _name_dmr(self) -> None:
-        """Il nome del gruppo può cambiare: vale anche per le radio già sentite."""
+        """Gruppo, nomi e operatori possono cambiare: vale anche per le radio già sentite."""
         for node in self.nodes.values():
             if node.board_id == dmr.BOARD:
                 node.name = dmr.label(self.dmr, node.node_id)
+
+    def device(self, board_id: str, node_id: str) -> str:
+        """Il nome con cui una stazione conta nell'evento: una radio DMR abbinata vale come apparato del suo operatore."""
+        return dmr.device(self.dmr, node_id) if board_id == dmr.BOARD else node_id
 
     def change_dmr(self, data: dict) -> None:
         new = dmr.checked(data)
         with self.dmr_lock:
             if new["on"] and not dmr.program():
                 raise ValueError("dsd-fme non è installato: le istruzioni sono in docs/dmr.md")
+            same = all(new[k] == self.dmr[k] for k in ("on", "frequency"))
+            new = {**self.dmr, **new}
             self.store.save_settings({"dmr": new})
+            if same:  # solo il nome del gruppo: la ricezione non si interrompe
+                with self.lock:
+                    self.dmr = new
+                    self._name_dmr()
+                return
             self._stop_dmr()
             with self.lock:
                 self.dmr = new
                 boards = {k: b for k, b in self.boards.items() if k != dmr.BOARD}
                 if new["on"]:
                     boards[dmr.BOARD] = Board(self, dmr.BOARD, "Radio DMR", DmrDriver(dmr.BOARD, new))
-                    since = time.time() - STATION_AGE
-                    for node in self.store.stations_since(since):
+                    for node in self.store.stations_since(time.time() - STATION_AGE):
                         if node.board_id == dmr.BOARD:
                             self.nodes.setdefault((node.board_id, node.node_id, node.internet), node)
                 else:
@@ -279,6 +291,23 @@ class Hub:
                 self.boards = boards  # un dizionario nuovo: gli altri thread possono scorrere quello vecchio
                 self._name_dmr()
             self._start_dmr()
+
+    def change_dmr_radio(self, radio: str, name: str, call: str) -> None:
+        """Nome e operatore di una radio."""
+        with self.dmr_lock, self.lock:
+            event = self.event
+            radios = dmr.paired(self.dmr["radios"], radio, name, call, event.members if event else ())
+            radio = str(int(radio))
+            before = self.device(dmr.BOARD, radio)
+            self.dmr = {**self.dmr, "radios": radios}
+            self.store.save_settings({"dmr": self.dmr})
+            self._name_dmr()
+            after = self.device(dmr.BOARD, radio)
+            if event and after != before:
+                self.store.event_step(event.id, "radio" if after != radio else "radio_off", [after if after != radio else before])
+            node = self.nodes.get((dmr.BOARD, radio, False))
+            if event and node and node.lat is not None and event.follows(self.device(node.board_id, node.node_id)):
+                self.keep_position(event, node)
 
     def _start_dmr(self) -> None:
         board = self.boards.get(dmr.BOARD)
@@ -490,7 +519,7 @@ class Hub:
             if action in ("open", "reopen", "close") and not self.clock.state()["ok"]:
                 self.store.event_step(event.id, "clock", [])
             for node in self.nodes.values():  # da dove parte ogni operatore
-                if node.lat is not None and base(node.node_id) in touched and event.follows(node.node_id):
+                if node.lat is not None and base(self.device(node.board_id, node.node_id)) in touched and event.follows(self.device(node.board_id, node.node_id)):
                     self.keep_position(event, node)
 
     def change_point(self, action: str, event_id: int, point_id: Optional[int], data: dict) -> None:
@@ -546,7 +575,7 @@ class Hub:
             self.settings = new
 
     def keep_position(self, event: Event, node: Node) -> None:
-        self.store.event_position(event.id, node.node_id, node.located or node.last_seen, node.lat, node.lon,
+        self.store.event_position(event.id, self.device(node.board_id, node.node_id), node.located or node.last_seen, node.lat, node.lon,
                                   self.boards[node.board_id].network(node.internet, node.network))
 
     def report(self, event_id: int) -> Optional[Tuple[str, bytes]]:
@@ -568,6 +597,8 @@ class Hub:
                         and not (event and event.follows(n.node_id))]:
                 del self.nodes[key]
             everyone = sorted((asdict(n) for n in self.nodes.values()), key=lambda n: -n["last_seen"])
+            for n in everyone:
+                n["station"] = self.device(n["board_id"], n["node_id"])
             nodes = [n for n in everyone if not n["internet"]]
             # gli operatori servono sempre, per i contatti: sulle mappe solo radio la pagina non li disegna
             far = [n for n in everyone if n["internet"] and (internet or event and event.follows(n["node_id"]))]
@@ -598,7 +629,7 @@ class Hub:
         info = None
         if event:
             contacts = {call: None for call in event.members}
-            heard = [(n["node_id"], n["last_seen"]) for n in nodes] + [(w["station"], w["ts"]) for w in weather if not w["internet"]]
+            heard = [(n["station"], n["last_seen"]) for n in nodes] + [(w["station"], w["ts"]) for w in weather if not w["internet"]]
             for call, ts in [*heard, *found["contacts"].items()]:
                 if event.follows(call):
                     contacts[base(call)] = max(ts, contacts[base(call)] or 0)
@@ -613,7 +644,7 @@ class Hub:
                 if event.follows(call):
                     confirmed[base(call)] = max(ts, confirmed.get(base(call), 0))
             devices = {}  # apparati sentiti di ogni operatore, fra cui scegliere
-            for call, ts, net in [*((n["node_id"], n["last_seen"], n["internet"]) for n in everyone),
+            for call, ts, net in [*((n["node_id"], n["last_seen"], n["internet"]) for n in everyone if n["board_id"] != dmr.BOARD),
                                   *((c, ts, False) for c, ts in found["contacts"].items()),
                                   *((c, ts, True) for c, ts in found["contacts_net"].items())]:
                 if base(call) in contacts and "-" in call:
@@ -625,8 +656,8 @@ class Hub:
                     "points": [asdict(p) for p in self.store.event_points(event.id) if p.removed is None],
                     "rivers": self.store.event_rivers(event.id)}
             for n in nodes + far:
-                n["operator"] = event.follows(n["node_id"])
-                n["level"] = levels[base(n["node_id"])] if n["operator"] else ""
+                n["operator"] = event.follows(n["station"])
+                n["level"] = levels[base(n["station"])] if n["operator"] else ""
                 n["confirmed"] = found["confirmed"].get(n["node_id"].upper()) if n["operator"] else None  # non è una posizione: last_seen resta quello
         # l'avviso guarda solo i dati via radio, qualunque mappa sia aperta
         own = [(n["lat"], n["lon"]) for n in nodes if n["lat"] is not None and (n["own"] or n["node_id"].upper() in {c.upper() for c in calls})]

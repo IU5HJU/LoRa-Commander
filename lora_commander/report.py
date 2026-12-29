@@ -21,6 +21,7 @@ ACTIONS = {"open": "Evento aperto", "reopen": "Evento riaperto", "close": "Event
            "send_stop": "Messaggio agli operatori fermato, non inviato a",
            "point_add": "Punto aggiunto", "point_edit": "Punto modificato", "point_remove": "Punto tolto",
            "river_add": "Idrometri seguiti, aggiunti", "river_remove": "Idrometri seguiti, tolti",
+           "radio": "Radio DMR abbinata", "radio_off": "Radio DMR non più abbinata",
            "clock": "ATTENZIONE: orologio non sincronizzato, orari da verificare"}
 COLORS = {"green": "verde", "yellow": "giallo", "orange": "arancione", "red": "rosso"}
 KINDS = {"aviation": "codice aviazione (VONA)", "civil": "allerta Protezione Civile", "": "allerta, tipo non indicato"}

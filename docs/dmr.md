@@ -29,13 +29,22 @@ Nella pagina **Motore**, sezione **Radio DMR**:
 
 - **Frequenza in MHz**: campo libero, da 24 a 1766.
 - **Nome del gruppo**: campo libero; all'inizio è «GRUPPO 1». Compare sulla mappa davanti a ogni radio.
-- **Nomi delle radio**, facoltativi: una riga per radio, `1234 = Squadra A`. Senza, si vede il numero (ID).
 - **Ricezione accesa**: la scelta resta anche dopo un riavvio.
+
+Sotto c'è una riga per ogni radio ricevuta. **L'ID si vede sempre.** Si possono aggiungere:
+
+- **Nome**, facoltativo, al massimo 8 caratteri: sulla mappa si legge «GRUPPO 1 · 1234 Alfa».
+- **Operatore**, scelto fra quelli dell'evento aperto: si legge «1234 Alfa · N0CALL». Da quel momento ogni posizione della radio vale come
+  contatto dell'operatore, per gli avvisi di silenzio e per il registro, anche se di lui si segue solo un altro apparato.
+  Un operatore può avere più radio. L'abbinamento resta anche negli eventi successivi.
+
+**Aggiungi radio** serve a prepararne una non ancora ricevuta.
 
 Queste impostazioni stanno nell'archivio del Raspberry, non nei file del progetto.
 
 Sulla mappa le radio sono punti come le altre stazioni, su ogni mappa perché arrivano via radio. Sono verde acqua; dopo 10 minuti
-senza notizie compare l'età della posizione, dopo un'ora diventano grigie. Si nascondono da **☰ Strati → Radio DMR**.
+senza notizie compare l'età della posizione, dopo un'ora diventano grigie. Si vedono tutte, anche nella vista dell'evento.
+Quelle di un operatore hanno i colori degli operatori. Si nascondono da **☰ Strati → Radio DMR**, tranne quelle degli operatori dell'evento.
 
 ## Da sapere
 
@@ -43,6 +52,8 @@ senza notizie compare l'età della posizione, dopo un'ora diventano grigie. Si n
 - Le posizioni fuori dall'Italia e dintorni si scartano: vengono da pacchetti rovinati. Il Motore dice quante.
 - Si riceve **una frequenza** alla volta, e i dati cifrati non si leggono.
 - Resta solo l'ultima posizione di ogni radio, visibile per 7 giorni: niente percorsi.
-- Le radio DMR non sono ancora abbinate agli operatori dell'evento, quindi non contano per gli avvisi di silenzio e non stanno nel registro.
+- Una radio che parla ma non manda la posizione non compare e non vale come contatto.
+- Una radio può mandare la posizione da sola: vuol dire che è accesa e in portata, non che l'operatore risponde.
+- Per scrivere a un operatore serve un altro apparato: verso le radio DMR non si trasmette.
 
 **Stato:** provato il 29 dicembre 2026 con una chiavetta RTL2838 (R820T) su un Raspberry Pi 4 e una rete DMR vera.

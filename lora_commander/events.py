@@ -10,6 +10,7 @@ from .filters import DIRECT
 
 CALL = re.compile(r"(?=[A-Z0-9]*[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{3,10}")
 DEVICE = re.compile(CALL.pattern + r"-[A-Z0-9]{1,2}")
+RADIO = re.compile(r".+-DMR\d+")  # radio DMR abbinata a mano a un operatore (dmr.device)
 BEFORE = 86400  # spesso l'evento si apre a cose iniziate: si vedono anche i messaggi del giorno prima
 MAX_CALLS = 200
 SENDER = "substr(upper(sender) || '-', 1, instr(upper(sender) || '-', '-') - 1)"
@@ -87,8 +88,8 @@ class Event:
 
     def follows(self, device: Optional[str]) -> bool:
         """Questo apparato è di un operatore ed è fra quelli da seguire?"""
-        call = base(device)
-        return call in self.members and (call not in self.devices or (device or "").strip().upper() in self.devices[call])
+        call, device = base(device), (device or "").strip().upper()
+        return call in self.members and (call not in self.devices or device in self.devices[call] or bool(RADIO.fullmatch(device)))
 
     def start(self, action: str, calls: Dict[str, List[str]], ts: float) -> None:
         """Da quando si aspetta il primo contatto: chi entra ora, o cambia apparato, non è già in ritardo."""

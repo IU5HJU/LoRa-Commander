@@ -109,7 +109,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.hub.change_settings(data)
                 return self._json(200, {"ok": True})
             if self.path == "/api/dmr":
-                self.server.hub.change_dmr(data)
+                if "radio" in data:
+                    self.server.hub.change_dmr_radio(data["radio"], data["name"], data["call"])
+                else:
+                    self.server.hub.change_dmr(data)
                 return self._json(200, {"ok": True})
             if self.path == "/api/radio":
                 cat, action, found = self.server.hub.cat, data["action"], None

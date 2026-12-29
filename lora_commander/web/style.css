@@ -207,5 +207,6 @@ main.engine { display:block; max-width:1100px; margin:0 auto; padding:16px; }
 .road { flex:none; align-self:flex-start; width:112px; white-space:normal; border-left:8px solid; border-radius:4px; background:var(--container-high); }
 
 .cat input { min-width:0; width:100%; }
-.dmr-names { display:grid; gap:4px; margin-top:10px; } .dmr-names textarea { width:100%; font:inherit; color:inherit; background:transparent; border:1px solid var(--outline); border-radius:4px; padding:10px; resize:vertical; }
+#dmr-form, form.dmr-pair { border:0; padding:0; } form.dmr-pair { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px; } .dmr-pair input { width:9.5em; } .dmr-pair select { width:auto; max-width:100%; }
 #dmr-form { margin:10px 0; }
+#dmr-radios .body { flex:1; } .dmr-go { margin-left:auto; }

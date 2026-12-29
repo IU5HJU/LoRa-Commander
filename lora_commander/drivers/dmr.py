@@ -36,7 +36,7 @@ class DmrDriver(Driver):
     def __init__(self, board_id: str, options: dict):
         super().__init__(board_id, options)
         self.settings = options
-        self.info = f"{options['frequency']:g} MHz · {options['group']}"
+        self.info = f"{options['frequency']} MHz"
         self.fixes = self.discarded = 0
         self.heard = 0.0  # ultimo segnale DMR
         self._last = b""
@@ -114,4 +114,4 @@ class DmrDriver(Driver):
             moving = fix.speed is not None and fix.speed >= 1
             comment = f"{fix.speed:.0f} km/h" + (f", direzione {fix.course}°" if fix.course is not None else "") if moving else "ferma" if fix.speed is not None else None
             # L'ora è quella di ricezione: quella nel pacchetto dipende dall'orologio della radio
-            sink.node(Node(self.board_id, fix.radio, name=dmr.label(self.settings, fix.radio), last_seen=time.time(), lat=fix.lat, lon=fix.lon, comment=comment))
+            sink.node(Node(self.board_id, fix.radio, last_seen=time.time(), lat=fix.lat, lon=fix.lon, comment=comment))

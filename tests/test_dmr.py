@@ -8,7 +8,8 @@ from unittest import mock
 
 from lora_commander import dmr
 from lora_commander.drivers.dmr import DmrDriver
-from lora_commander.hub import Hub
+from lora_commander.hub import Board, Hub
+from lora_commander.model import Node
 from lora_commander.storage import Store
 
 GOOD = "2026/12/29\t06:38:20\t00001234\t43.76000\t11.25000\t12.300\t 90\t"
@@ -41,11 +42,10 @@ class DmrTest(unittest.TestCase):
                 dmr.parse(line)
 
     def test_settings(self):
-        base = {"on": True, "frequency": " 446,00625 ", "group": "  Gruppo   A ", "names": {"0012": " Squadra 1 "}}
-        self.assertEqual(dmr.checked(base), {"on": True, "frequency": 446.00625, "group": "Gruppo A", "names": {"12": "Squadra 1"}})
+        base = {"on": True, "frequency": " 446,00625 ", "group": "  Gruppo   A "}
+        self.assertEqual(dmr.checked(base), {"on": True, "frequency": 446.00625, "group": "Gruppo A"})
         self.assertIsNone(dmr.checked({**base, "on": False, "frequency": ""})["frequency"])
-        for wrong in ({"frequency": ""}, {"frequency": "5"}, {"frequency": "1e3"}, {"frequency": "446; ls"}, {"frequency": "9999"}, {"group": " "}, {"group": "x" * 41},
-                      {"names": {"abc": "x"}}, {"names": {"1": ""}}, {"names": []}, {"on": 1}):
+        for wrong in ({"frequency": ""}, {"frequency": "5"}, {"frequency": "1e3"}, {"frequency": "446; ls"}, {"frequency": "9999"}, {"group": " "}, {"group": "x" * 41}, {"on": 1}):
             with self.assertRaises(ValueError, msg=wrong):
                 dmr.checked({**base, **wrong})
         self.assertEqual(dmr.label(dmr.DEFAULT, "12"), "GRUPPO 1 · 12")
@@ -62,7 +62,7 @@ class DmrTest(unittest.TestCase):
                 hub.start()
                 self.addCleanup(hub.stop)
                 self.assertEqual(hub.snapshot()["boards"], [])  # spenta finché non la si accende
-                data = {"on": True, "frequency": "446.00625", "group": "GRUPPO 1", "names": {}}
+                data = {"on": True, "frequency": "446.00625", "group": "GRUPPO 1"}
                 hub.change_dmr(data)
                 wait_for(lambda: hub.snapshot()["nodes"] and hub.dmr_state()["discarded"])
                 node = hub.snapshot()["nodes"][0]
@@ -70,14 +70,53 @@ class DmrTest(unittest.TestCase):
                 self.assertEqual(len(hub.snapshot()["nodes"]), 1)  # quella impossibile non si mostra
                 wait_for(lambda: hub.boards["dmr"].status == "online" and hub.dmr_state()["heard"])
                 args = (Path(folder) / "args").read_text()
+                self.assertEqual(hub.boards["dmr"].driver.info, "446.00625 MHz")
                 self.assertIn("rtl:0:446.006250M:", args)
                 self.assertIn("-o null -V 0", args)  # niente voce
-                hub.change_dmr({**data, "group": "Squadre", "names": {"1234": "Alfa"}})
-                self.assertEqual(hub.snapshot()["nodes"][0]["name"], "Squadre · Alfa")
+                (Path(folder) / "args").unlink()
+                hub.change_dmr({**data, "group": "Squadre"})
+                hub.change_dmr_radio("1234", "Alfa", "")
+                self.assertEqual(hub.snapshot()["nodes"][0]["name"], "Squadre · 1234 Alfa")
+                self.assertFalse((Path(folder) / "args").exists())  # la ricezione non è ripartita
                 hub.change_dmr({**data, "on": False})
                 self.assertEqual((hub.snapshot()["nodes"], hub.snapshot()["boards"]), ([], []))
                 again = Hub([], store)  # dopo un riavvio
                 self.assertEqual((again.dmr["on"], again.dmr["frequency"]), (False, 446.00625))
+
+    def test_pairing(self):
+        self.assertEqual(dmr.paired({}, "0012", " Alfa  1 ", "n0call-9", ["N0CALL"]), {"12": {"name": "Alfa 1", "call": "N0CALL"}})
+        self.assertEqual(dmr.paired({"12": {"name": "x", "call": ""}}, "12", "", "", []), {})
+        old = {"12": {"name": "", "call": "N0OLD"}}  # abbinata in un altro evento: si può ancora darle un nome
+        self.assertEqual(dmr.paired(old, "12", "Beta", "N0OLD", [])["12"], {"name": "Beta", "call": "N0OLD"})
+        for radio, name, call in (("12", "nove cara", ""), ("0", "x", ""), ("a", "x", ""), ("123456789", "x", ""), ("12", "", "N1CALL"), ("12", None, "")):
+            with self.assertRaises(ValueError, msg=(radio, name, call)):
+                dmr.paired({}, radio, name, call, ["N0CALL"])
+        settings = {"group": "GRUPPO 1", "radios": {"1": {"name": "Alfa", "call": "N0CALL"}, "2": {"name": "", "call": "N0CALL"}, "3": {"name": "Beta", "call": ""}}}
+        self.assertEqual([dmr.label(settings, r) for r in "1234"], ["1 Alfa · N0CALL", "2 · N0CALL", "GRUPPO 1 · 3 Beta", "GRUPPO 1 · 4"])
+
+    def test_counts_for_the_operator(self):
+        hub = Hub([], Store())
+        board = hub.boards["dmr"] = Board(hub, "dmr", "Radio DMR", DmrDriver("dmr", {**dmr.DEFAULT, "frequency": 446.0}))
+        hub.change_event("open", name="Prova", calls="N0CALL-9 N1CALL")  # di N0CALL si segue solo un apparato
+        hear = lambda lat: board.node(Node("dmr", "1234", last_seen=time.time(), lat=lat, lon=11.0))
+        hear(43.0)
+        s = hub.snapshot()
+        self.assertEqual((s["event"]["contacts"], s["nodes"][0]["operator"], s["nodes"][0]["name"]), ({"N0CALL": None, "N1CALL": None}, False, "GRUPPO 1 · 1234"))
+        hub.change_dmr_radio("1234", "", "N0CALL")
+        s = hub.snapshot()
+        node = s["nodes"][0]
+        self.assertTrue(s["event"]["contacts"]["N0CALL"])
+        self.assertIsNone(s["event"]["contacts"]["N1CALL"])
+        self.assertEqual((s["event"]["levels"]["N0CALL"], node["operator"], node["level"], node["station"], node["name"]), ("ok", True, "ok", "N0CALL-DMR1234", "1234 · N0CALL"))
+        self.assertEqual(s["event"]["heard"], {})  # non è un apparato a cui scrivere
+        hear(43.1)
+        number = hub.event.id
+        self.assertEqual([(p["station"], p["lat"], p["network"]) for p in hub.store.event_positions(number)], [("N0CALL-DMR1234", 43.0, "DMR"), ("N0CALL-DMR1234", 43.1, "DMR")])
+        hub.change_dmr_radio("1234", "Alfa", "")
+        s = hub.snapshot()
+        self.assertEqual((s["nodes"][0]["operator"], s["nodes"][0]["name"], s["event"]["contacts"]["N0CALL"]), (False, "GRUPPO 1 · 1234 Alfa", None))
+        self.assertEqual([x["action"] for x in hub.store.event_steps(number)], ["open", "radio", "radio_off"])
+        self.assertTrue(hub.report(number)[1])
 
     def test_without_dongle(self):
         with mock.patch("lora_commander.drivers.dmr.plugged", return_value=False), self.assertRaisesRegex(OSError, "chiavetta"):

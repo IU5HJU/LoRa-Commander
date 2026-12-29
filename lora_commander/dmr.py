@@ -9,10 +9,13 @@ import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, Optional
+
+from .events import base
 
 BOARD = "dmr"  # id della scheda: vale anche per le posizioni in archivio
-DEFAULT = {"on": False, "frequency": None, "group": "GRUPPO 1", "names": {}}
+DEFAULT = {"on": False, "frequency": None, "group": "GRUPPO 1", "radios": {}}  # radios: ID -> nome e operatore
+NAME = 8  # caratteri del nome accanto all'ID
 LOW, HIGH = 24.0, 1766.0  # MHz che le chiavette con R820T ricevono
 AREA = (34.0, 49.0, 5.0, 20.0)  # Italia e dintorni: un pacchetto rovinato mette la radio dall'altra parte del mondo
 
@@ -33,9 +36,9 @@ def program() -> Optional[str]:
 
 
 def checked(data: dict) -> dict:
-    """Impostazioni dalla pagina, o ValueError con una frase da mostrare."""
-    on, group, names = data.get("on"), data.get("group"), data.get("names")
-    if type(on) is not bool or not isinstance(group, str) or not isinstance(names, dict):
+    """Ricezione, frequenza e gruppo scritti nella pagina, o ValueError con una frase da mostrare."""
+    on, group = data.get("on"), data.get("group")
+    if type(on) is not bool or not isinstance(group, str):
         raise ValueError("impostazioni della radio DMR non valide")
     text = str(data.get("frequency") or "").strip().replace(",", ".")
     frequency = None
@@ -48,19 +51,37 @@ def checked(data: dict) -> dict:
     group = " ".join(group.split())
     if not 1 <= len(group) <= 40:
         raise ValueError("il nome del gruppo deve avere da 1 a 40 caratteri")
-    clean = {}
-    for radio, name in names.items():
-        name = " ".join(str(name).split())
-        if not re.fullmatch(r"\d{1,8}", radio) or not 1 <= len(name) <= 40:
-            raise ValueError(f"nome di radio non valido: {radio[:20]} = {name[:20]}; si scrive ID = nome, uno per riga")
-        clean[str(int(radio))] = name
-    if len(clean) > 500:
-        raise ValueError("troppi nomi: al massimo 500")
-    return {"on": on, "frequency": frequency, "group": group, "names": clean}
+    return {"on": on, "frequency": frequency, "group": group}
+
+
+def paired(radios: dict, radio: str, name: str, call: str, members: Iterable[str]) -> dict:
+    """Le radio conosciute dopo aver dato a una un nome, un operatore dell'evento, o nessuno dei due."""
+    if not all(isinstance(v, str) for v in (radio, name, call)) or not re.fullmatch(r"\d{1,8}", radio.strip()) or not int(radio):
+        raise ValueError("l'ID della radio è un numero, al massimo di 8 cifre")
+    radio, name, call = str(int(radio)), " ".join(name.split()), base(call)
+    if len(name) > NAME:
+        raise ValueError(f"il nome può avere al massimo {NAME} caratteri: l'ID si vede sempre")
+    if call and call not in members and call != radios.get(radio, {}).get("call"):
+        raise ValueError(f"{call} non è un operatore dell'evento aperto")
+    radios = {k: v for k, v in radios.items() if k != radio}
+    if name or call:
+        radios[radio] = {"name": name, "call": call}
+    if len(radios) > 500:
+        raise ValueError("troppe radio: al massimo 500")
+    return radios
 
 
 def label(settings: dict, radio: str) -> str:
-    return f"{settings['group']} · {settings['names'].get(radio) or radio}"
+    """L'ID c'è sempre: «GRUPPO 1 · 1234 Alfa», oppure «1234 Alfa · N0CALL» se la radio è di un operatore."""
+    known = settings["radios"].get(radio, {})
+    shown = " ".join(filter(None, [radio, known.get("name")]))
+    return f"{shown} · {known['call']}" if known.get("call") else f"{settings['group']} · {shown}"
+
+
+def device(settings: dict, radio: str) -> str:
+    """Come la radio compare nell'evento: apparato di un operatore (N0CALL-DMR1234), oppure solo il suo ID."""
+    call = settings["radios"].get(radio, {}).get("call")
+    return f"{call}-DMR{radio}" if call else radio
 
 
 def parse(line: str) -> Optional[Fix]:
