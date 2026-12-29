@@ -40,6 +40,8 @@ class ParserTest(unittest.TestCase):
     def test_messages_and_garbage(self):
         message = packet(":N0CALL-9 :ciao{12")
         self.assertEqual((message.addressee, message.text, message.number), ("N0CALL-9", "ciao", "12"))
+        self.assertEqual(packet(":N0CALL-9 :ciao{12\r").number, "12")  # Yaesu FT5D
+        self.assertEqual((packet(":N0CALL-9 :ack739\r").kind, packet(":N0CALL-9 :ack739\r").number), ("ack", "739"))
         for info in ("", "!", "!99", "=/abc", "`abcde>/x", ":N0CALL-9 :ackabcdefg", ">solo stato", ";corto"):
             self.assertEqual(packet(info, "PPPPPP").kind, "other", info)
 

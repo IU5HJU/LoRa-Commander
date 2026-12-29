@@ -141,7 +141,7 @@ def _content(sender: str, destination: str, info: bytes, depth: int) -> Packet:
         if addressee == sender or re.match(r"(ack|rej)\w{1,5}\}?", body):
             return other  # definizioni di telemetria e ricevute
         body, _, number = body.partition("{")
-        return Packet("message", sender, addressee=addressee, text=body.rstrip(), number=number)
+        return Packet("message", sender, addressee=addressee, text=body.rstrip(), number=number.strip())  # gli Yaesu chiudono con un a capo
     if kind == "}" and depth == 0:  # traffico di terze parti (arrivato da un iGate)
         match = re.match(r"\}([^\s>:,]{1,9})>([^\s>:,]{1,9})[^:]*:", text)  # su Internet ci sono anche SSID con lettere
         if match:
