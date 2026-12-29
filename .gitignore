@@ -12,4 +12,5 @@ __pycache__/
 /radio.json
 /radioid.new
 /archivio/
-/modem.conf
+/bollettini.json
+/bollettini.new

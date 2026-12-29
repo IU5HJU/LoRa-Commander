@@ -20,6 +20,7 @@ from .storage import Store
 from .cat import Cat
 from .drivers.aprs import DESTINATION, AprsDriver
 from .drivers.bulletin import BulletinDriver
+from . import bulletin_radio
 from .drivers.dmr import DmrDriver, Tuner
 from .clock import Clock
 from .events import DMR, Event, base, read_devices
@@ -231,7 +232,7 @@ class Hub:
         self.archive = Archive(archive, store, self.zone) if archive else None
         self.archive_error = ""
         self._delays = (first_delay, max_delay)
-        self._stop = threading.Event()
+        self._stop, self.started = threading.Event(), False
         self._threads = []
         for cfg in boards:
             if cfg.get("enabled") is False:  # preparata nel config ma non ancora in uso
@@ -257,13 +258,22 @@ class Hub:
                 road = board and roads.from_text(board.network(bool(m["internet"])), m["sender"], m["text"], m["ts"], self.zone)
                 if road:
                     board.road(road, bool(m["internet"]))
-        for driver in self._bulletins("bridge"):
-            driver.source, driver.live = self.bulletin_data, lambda: self.bulletins_live
-        if self.central:
-            try:
-                self.central.load(store.last_known("bollettini"))
-            except (KeyError, TypeError) as error:
-                log.warning("bollettini salvati non leggibili: %s", error)
+        self.bulletin_lock, self.bulletin_stop, self.bulletin_thread = threading.Lock(), threading.Event(), None
+        self.bulletin_file = radio_file.with_name(bulletin_radio.FILE) if radio_file else None
+        known = next((b for b in self.boards.values() if isinstance(b.driver, BulletinDriver)), None)
+        self.bulletin_id = known.id if known else "bollettini"
+        self.bulletin_radio = bulletin_radio.from_options(known.driver.options) if known else dict(bulletin_radio.DEFAULT)
+        try:
+            saved = bulletin_radio.load(self.bulletin_file) if self.bulletin_file else None
+            if saved:  # la pagina Motore vale più del config.json
+                self.boards.pop(self.bulletin_id, None)
+                self.bulletin_radio = saved
+                if saved["role"] != "off":
+                    self.boards[self.bulletin_id] = self._bulletin_board(saved)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:  # non deve fermare tutto il resto
+            log.warning("radio dei bollettini spenta: %s", error)
+            self.bulletin_radio = {**bulletin_radio.DEFAULT}
+        self._link_bulletins()
         aprs_boards = [b.driver for b in self.boards.values() if isinstance(b.driver, AprsDriver)]
         for driver in aprs_boards:
             driver.peers = aprs_boards
@@ -490,10 +500,17 @@ class Hub:
     def save_cat(self, config: Optional[dict]) -> None:
         if self.radio["ptt"] == "CAT":
             raise ValueError("il PTT passa dal CAT: prima scegli un altro PTT")
+        self._not_of_bulletins(None, config and config["port"])
         self.store.save_settings({"cat": config})
+
+    def _not_of_bulletins(self, card: Optional[str], port: Optional[str]) -> None:
+        r = self.bulletin_radio
+        if r["role"] != "off" and (card and card == r["audio"] or port and port == r["serial"]):
+            raise ValueError("questa scheda audio o questa porta è della radio dei bollettini: scegline un'altra")
 
     def change_radio(self, data: dict) -> None:
         with self.lock:
+            self._not_of_bulletins(data.get("audio"), data.get("port"))
             new = radio.checked({"volume": self.radio["volume"], **data}, self.cards(), self.cat.ports(), self.cat.config)
             old, self.radio = self.radio, new
             try:
@@ -578,15 +595,17 @@ class Hub:
                 "volume": self._volume(), "radio": self.radio, "inputs": [c["id"] for c in self.cards()]}
 
     def start(self) -> None:
+        self.started = True
         self.cat.start()
         self._start_dmr()
+        self._start_bulletins()
         self.radioid.start(self._stop, self._radioid_changed)
         if self.archive:
             threading.Thread(target=self._rotate, name="archivio", daemon=True).start()
         if self.probe:
             threading.Thread(target=self._watch, name="internet", daemon=True).start()
         for board in self.boards.values():
-            if dmr.is_board(board.id):
+            if dmr.is_board(board.id) or board.id == self.bulletin_id:
                 continue
             thread = threading.Thread(target=board.supervise, args=(self._stop, *self._delays),
                                       name=f"board-{board.id}", daemon=True)
@@ -598,6 +617,8 @@ class Hub:
         self.cat.stop()
         with self.dmr_lock:
             self._stop_dmr()
+        with self.bulletin_lock:
+            self._stop_bulletins()
         for thread in [*self._threads, *(x.thread for x in (self.multi, self.feed, self.vona, self.rivers, self.cat, self.radioid) if x.thread)]:  # chiudere a metà di uno scaricamento fa cadere Python
             thread.join(timeout=5)
 
@@ -778,6 +799,107 @@ class Hub:
     @property
     def central(self):
         return next((d.central for d in self._bulletins("central")), None)
+
+    def _bulletin_board(self, chosen: dict) -> Board:
+        return Board(self, self.bulletin_id, "Bollettini: " + ("ponte" if chosen["role"] == "bridge" else "centrale"), BulletinDriver(self.bulletin_id, bulletin_radio.options(chosen)))
+
+    def _link_bulletins(self) -> None:
+        for driver in self._bulletins("bridge"):
+            driver.source, driver.live = self.bulletin_data, lambda: self.bulletins_live
+        if self.central:
+            try:
+                self.central.load(self.store.last_known("bollettini"))
+            except (KeyError, TypeError) as error:
+                log.warning("bollettini salvati non leggibili: %s", error)
+
+    def _start_bulletins(self) -> None:
+        board = self.boards.get(self.bulletin_id)
+        if board and not self._stop.is_set():
+            self.bulletin_stop = threading.Event()
+            self.bulletin_thread = threading.Thread(target=board.supervise, args=(self.bulletin_stop, *self._delays), name="bollettini", daemon=True)
+            self.bulletin_thread.start()
+
+    def _stop_bulletins(self) -> None:
+        self.bulletin_stop.set()
+        if self.bulletin_thread:
+            self.bulletin_thread.join(timeout=8)
+            self.bulletin_thread = None
+
+    def _aprs_radio(self) -> Tuple[Optional[str], Dict[str, str]]:
+        """Scheda audio e porte seriali della radio APRS: i bollettini non le possono usare, e viceversa."""
+        try:
+            card = self._radio_board()[1]
+        except ValueError:
+            card = None
+        ports = {self.radio["port"]: "il PTT della radio APRS"} if self.radio["port"] else {}
+        if self.cat.config:
+            ports[self.cat.config["port"]] = "il CAT"
+        device = lambda path: re.sub(r"-if\d+(-port\d+)?$", "", path)  # le due porte di una stessa interfaccia: anche l'altra comanda la radio APRS
+        taken = {device(p) for p in ports}
+        for p in self.cat.ports():
+            if p["path"] not in ports and device(p["path"]) in taken:
+                ports[p["path"]] = "la radio APRS"
+        return card, ports
+
+    def change_bulletin_radio(self, data: dict) -> None:
+        with self.bulletin_lock:
+            others = [b for b in self.boards.values() if b.id != self.bulletin_id]
+            calls = {b.driver.callsign: b.name for b in others if getattr(b.driver, "callsign", "")}
+            modems = {b.driver.port: b.name for b in others if isinstance(b.driver, AprsDriver) and bulletin_radio.is_local(b.driver.host)}
+            new = bulletin_radio.checked(self.bulletin_radio, data, self.cards(), self.cat.ports(), calls, *self._aprs_radio(), modems)
+            board = self._bulletin_board(new) if new["role"] != "off" else None
+            running, old = self.bulletin_thread is not None, self.central
+            self._save_bulletin_radio(new)  # prima il modem: senza "tx" smette subito di poter trasmettere
+            self._stop_bulletins()
+            with self.lock:
+                self.boards = {**{k: b for k, b in self.boards.items() if k != self.bulletin_id}, **({board.id: board} if board else {})}
+                if new["role"] != "central":
+                    self.nodes = {k: n for k, n in self.nodes.items() if k[0] != self.bulletin_id}
+            self._link_bulletins()
+            if old and self.central:  # ciò che si è già ricevuto resta
+                for name in ("rivers", "limits", "operators", "quakes", "heard", "bridge"):
+                    setattr(self.central, name, getattr(old, name))
+            if running or self.started:
+                self._start_bulletins()
+
+    def _save_bulletin_radio(self, new: dict) -> None:
+        if self.bulletin_file:
+            try:
+                bulletin_radio.save(self.bulletin_file, new)
+            except OSError as error:
+                raise ValueError(f"non salvata: {error.strerror}")
+        self.bulletin_radio = new
+
+    def test_bulletin_ptt(self) -> None:
+        """Manda in trasmissione per un secondo la radio dei bollettini: solo su richiesta esplicita dalla pagina."""
+        with self.bulletin_lock:
+            r = self.bulletin_radio
+            if r["role"] == "off" or r["modem"] != "local" or r["ptt"] not in radio.SERIAL:
+                raise ValueError("la prova c'è solo per il PTT su RTS o DTR: prima salva")
+            if r["tx"]:
+                raise ValueError("con la trasmissione accesa la porta è occupata: spegnila per la prova, poi riaccendila")
+            try:
+                radio.key(r["serial"], r["ptt"])
+            except OSError as exc:
+                raise ValueError(f"prova non riuscita: {exc.strerror}")
+
+    def change_bulletin_volume(self, percent: int) -> None:
+        with self.bulletin_lock:
+            if not self.bulletin_radio["audio"]:
+                raise ValueError("prima scegli la scheda audio e salva")
+            radio.set_volume(self.bulletin_radio["audio"], percent)
+            self._save_bulletin_radio({**self.bulletin_radio, "volume": percent})
+
+    def bulletin_state(self) -> dict:
+        """Per la pagina Motore. La chiave non esce mai: si dice solo se c'è."""
+        r, (card, busy) = self.bulletin_radio, self._aprs_radio()
+        try:
+            volume = radio.volume(r["audio"]) if r["audio"] else None
+        except ValueError:
+            volume = None
+        return {"now": time.time(), "radio": {**{k: v for k, v in r.items() if k not in ("key", "place")}, "key": bool(r["key"])}, "volume": volume,
+                "inputs": [{"id": c["id"], "used": c["id"] == card} for c in self.cards()], "ports": [{**p, "used": busy.get(p["path"], "")} for p in self.cat.ports()],
+                "audio": direwolf.levels(direwolf.MODEM_LEVELS) if r["modem"] == "local" and r["role"] != "off" else None}
 
     def keep_bulletins(self, central) -> None:
         if time.monotonic() - self.bulletins_kept > 300:  # in Tempo Reale arrivano di continuo: la SD non si consuma

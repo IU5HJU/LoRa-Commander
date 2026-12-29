@@ -1,6 +1,8 @@
-# Modem dei bollettini via radio: istruzioni in docs/centrale.md
+# /etc/systemd/system/lora-commander-modem.service
+# Dire Wolf per la radio dei bollettini: docs/centrale.md. Si configura dalla pagina Motore; finché non c'è una radio scelta aspetta, senza aprire niente.
 [Unit]
-Description=Dire Wolf per i bollettini di LoRa-Commander
+Description=Dire Wolf (bollettini via radio) per LoRa-Commander
+Wants=sound.target
 After=sound.target
 
 [Service]
@@ -10,10 +12,13 @@ SupplementaryGroups=audio dialout
 WorkingDirectory=/home/pi/LoRa-Commander
 # Chi raggiunge la porta del modem potrebbe trasmettere: entrano solo i programmi di questo computer.
 ExecStartPre=+/usr/sbin/nft "add table inet lora_modem; delete table inet lora_modem; add table inet lora_modem; add chain inet lora_modem input { type filter hook input priority 0; }; add rule inet lora_modem input iifname != lo tcp dport 8021 drop"
-ExecStart=/usr/bin/env direwolf -t 0 -q hd -c modem.conf
+ExecStart=/usr/bin/python3 -m lora_commander.direwolf config.json direwolf bulletins
 ExecStopPost=+-/usr/sbin/nft delete table inet lora_modem
-Restart=on-failure
+Restart=always
 RestartSec=30
+PrivateTmp=yes
+# I livelli audio per la pagina Motore stanno in memoria
+RuntimeDirectory=lora-commander-modem
 NoNewPrivileges=yes
 
 [Install]

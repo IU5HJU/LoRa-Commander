@@ -14,6 +14,40 @@
   <div id="alert" role="alert"></div>
   <section><h2>Schede</h2><div id="boards" class="boards"></div></section>
   <section><h2>Radio APRS</h2><div class="panel rows" id="radio"></div></section>
+  <section id="bulletins"><h2>Bollettini via radio</h2>
+    <div class="label muted">Per una centrale senza Internet. Il ponte manda fiumi, operatori dell'evento e terremoti; la centrale li riceve.</div>
+    <label class="alarm-option" id="bulletin-live-row"><input type="checkbox" id="bulletin-live"> <span>Tempo Reale: il ponte trasmette di continuo, prima le novità e poi tutto a rotazione. Spento: ogni 15 minuti, e subito se si supera una soglia</span></label>
+    <div id="bulletin-message" class="label" role="alert"></div>
+    <div id="bulletin-boards"></div>
+    <details id="bulletin-setup"><summary>Configurazione della radio dei bollettini</summary>
+      <div id="bulletin-state" class="verdict" role="status"></div>
+      <form id="bulletin-form" autocomplete="off">
+        <div class="cat">
+          <label class="label">Questo computer è<select id="b-role"><option value="off">Spento: niente bollettini</option><option value="bridge">Il ponte: ha Internet e trasmette</option><option value="central">La centrale: riceve</option></select></label>
+          <label class="label b-on">Nominativo, con un SSID libero<input id="b-callsign" maxlength="9" placeholder="N0CALL-6" autocapitalize="characters" spellcheck="false"></label>
+          <label class="label b-on">Chiave, uguale sui due computer<input id="b-key" maxlength="100" spellcheck="false"></label>
+        </div>
+        <div class="tools b-on"><button type="button" id="b-generate" class="quiet">Genera una chiave nuova</button><span class="label muted">Copiala sull'altro computer a mano o con una chiavetta. Dopo il salvataggio non si può più rileggere da qui.</span></div>
+        <div class="cat b-on">
+          <label class="label">Modem<select id="b-modem"><option value="local">Dire Wolf, con scheda audio</option><option value="network">TNC o modem in rete (KISS su TCP)</option></select></label>
+          <label class="label">Velocità in bit/s, uguale sui due computer<select id="b-speed"></select></label>
+          <label class="label b-local">Scheda audio<select id="b-audio"></select></label>
+          <label class="label b-local">PTT<select id="b-ptt"><option value="none">Nessuno: solo ricezione</option><option value="RTS">Seriale, RTS</option><option value="DTR">Seriale, DTR</option><option value="RTS DTR">Seriale, RTS e DTR insieme</option><option value="CM108">Scheda USB CM108 (GPIO)</option><option value="VOX">VOX della radio</option></select></label>
+          <label class="label b-local" id="b-serial-label">Porta seriale del PTT<select id="b-serial"></select></label>
+          <label class="label b-network">Indirizzo del modem<input id="b-host" maxlength="100" placeholder="192.168.1.60" spellcheck="false"></label>
+          <label class="label b-network">Porta del modem<input id="b-port" type="number" min="1" max="65535"></label>
+          <label class="label b-bridge">Tempo Reale: secondi per trasmissione<input id="b-burst" type="number" min="2" max="300"></label>
+        </div>
+        <label class="alarm-option b-on"><input type="checkbox" id="b-tx"> <span id="b-tx-text"></span></label>
+        <div id="b-message" class="label" role="alert"></div>
+        <div class="tools"><button type="submit" id="b-save">Salva</button><button type="button" id="b-ptt-test" class="quiet b-local">Prova il PTT, 1 secondo</button></div>
+      </form>
+      <div id="b-levels"><h3>Livelli audio</h3>
+        <div id="b-level" class="verdict" role="status"></div>
+        <div class="label">Audio verso la radio, conta solo per trasmettere</div>
+        <div class="volume"><input type="range" id="b-volume" min="0" max="100" step="1" aria-label="Volume di uscita verso la radio dei bollettini"><output id="b-volume-text"></output></div>
+        <h3>Righe di Dire Wolf</h3><pre id="b-log" tabindex="0" aria-label="Ultime righe del modem dei bollettini"></pre></div>
+    </details></section>
   <section><h2>Radio DMR</h2>
     <div class="label muted">Posizioni (LRRP) delle radio del gruppo, ricevute con la chiavetta SDR. La voce non si ascolta e non si registra.</div>
     <div id="dmr-state" class="verdict" role="status"></div>
@@ -26,11 +60,6 @@
     <div class="label muted" id="dmr-note"></div>
     <div class="tools"><button type="button" id="dmr-all" class="quiet">Aggiungi all'evento tutte le radio ricevute</button><span id="dmr-all-message" class="label" role="alert"></span></div>
     <div id="dmr-radios"></div></section>
-  <section id="bulletins" hidden><h2>Bollettini via radio</h2>
-    <div class="label muted">Per una centrale senza Internet. Il ponte manda fiumi, operatori dell'evento e terremoti; la centrale li riceve.</div>
-    <label class="alarm-option" id="bulletin-live-row"><input type="checkbox" id="bulletin-live"> <span>Tempo Reale: il ponte trasmette di continuo, prima le novità e poi tutto a rotazione. Spento: ogni 15 minuti, e subito se si supera una soglia</span></label>
-    <div id="bulletin-message" class="label" role="alert"></div>
-    <div id="bulletin-boards"></div></section>
   <section><h2>Archivio e fonti Internet</h2><div class="panel rows" id="sources"></div></section>
   <div class="tools">
     <input id="search" type="search" placeholder="Cerca stazione, luogo, strada o vulcano" aria-label="Cerca" autocomplete="off">

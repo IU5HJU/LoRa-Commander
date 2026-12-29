@@ -1,7 +1,7 @@
 # Bollettini via radio, per una centrale senza Internet
 
 **Stato: ponte e centrale funzionano fra due programmi collegati da un finto modem. In radio non è ancora stato provato nulla.** Il ponte trasmette solo
-se nel `config.json` c'è `"tx": true`; altrimenti prepara i pacchetti e li mostra nella pagina Motore, senza nemmeno collegarsi al modem.
+con il permesso acceso nella pagina Motore; altrimenti prepara i pacchetti e li mostra nella pagina Motore, senza nemmeno collegarsi al modem.
 
 Il codice è in `lora_commander/bulletin.py` (formato) e `lora_commander/drivers/bulletin.py` (schede).
 
@@ -12,7 +12,12 @@ La centrale li riceve via radio. Il formato non dipende dalla radio né dal mode
 
 Installazione della centrale passo per passo: [centrale.md](centrale.md) ([PDF](centrale.pdf)).
 
-Una scheda in più nel `config.json`, da una parte `bridge` e dall'altra `central`, con la **stessa chiave**:
+Dalla pagina **Motore**, *Configurazione della radio dei bollettini*: ponte o centrale, nominativo, chiave, modem, scheda audio, PTT e il permesso di trasmettere.
+La scelta sta in `bollettini.json`, leggibile solo dal proprio utente, e vale più del `config.json`. Il modem è il servizio
+[lora-commander-modem](../config/lora-commander-modem.service), che riparte da solo a ogni salvataggio. Senza il permesso di trasmettere Dire Wolf non riceve
+né l'uscita audio né il PTT. Scheda audio, porte e nominativi delle altre radio non si possono scegliere.
+
+Finché dalla pagina non si salva niente vale una scheda del `config.json`, da una parte `bridge` e dall'altra `central`, con la **stessa chiave**:
 
 ```json
 {"id": "ponte", "name": "Ponte bollettini", "driver": "bulletin",

@@ -2,7 +2,7 @@
 
 Basta il nominativo nella scheda "aprs" con "source": "internet": la password di APRS-IS si calcola da lì. Il file per Dire Wolf
 (che la contiene) si crea ogni volta in una cartella temporanea leggibile solo da chi avvia il programma.
-Con "radio" in fondo al comando avvia invece quello che ascolta una radio: è un altro processo, senza APRS-IS nella configurazione, così
+Con "bulletins" in fondo al comando avvia quello della radio dei bollettini, scelta nella pagina Motore (bulletin_radio.py). Con "radio" in fondo al comando avvia invece quello che ascolta una radio: è un altro processo, senza APRS-IS nella configurazione, così
 ciò che si sente via radio non può finire in Internet e un guasto della scheda audio non ferma la ricezione da Internet.
 Non si trasmette nulla: niente beacon, e i pacchetti da Internet non vanno in radio (manca IGTXVIA apposta).
 """
@@ -21,7 +21,7 @@ from collections import deque
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import radio
+from . import bulletin_radio, radio
 from .aprs import INTERNET_CHANNEL, passcode
 
 SERVER = "euro.aprs2.net"
@@ -33,6 +33,7 @@ READY = "Ready to accept KISS"
 KEEP = re.compile(r"IGate server|# logresp|closing connection|closed connection|^Error reading|^End of file|exiting|audio (?:input|out) device|Could not open", re.I)
 # Livelli audio della radio, per la pagina Motore: in /run, cioè in memoria, per non consumare la SD.
 LEVELS = Path("/run/lora-commander-radio/livelli.json")
+MODEM_LEVELS = Path("/run/lora-commander-modem/livelli.json")  # radio dei bollettini
 LIVE = re.compile(r"ADEVICE\d+: Sample rate approx\. ([\d.]+) k, (\d+) errors, receive audio level CH0 (-?\d+)")
 PACKET = re.compile(r"(?:Digipeater )?(\S+)(?: \(probably (\S+)\))? audio level = (\d+)\(")
 SECRET = re.compile(r"\bpass\s+-?\d+", re.I)
@@ -128,7 +129,52 @@ def same_radio(a: str, b: str) -> bool:
     return clean(a) == clean(b)
 
 
+def modem(file: Path, program: str) -> int:
+    """La radio dei bollettini. Il servizio resta sempre acceso: se non c'è niente da ascoltare aspetta, senza aprire niente."""
+    current: dict = {"child": None, "stop": False}
+    stop = threading.Event()
+
+    def terminate(*_):
+        current["stop"] = True
+        stop.set()
+        if current["child"]:
+            current["child"].terminate()
+    signal.signal(signal.SIGTERM, terminate)
+
+    def chosen() -> str:
+        try:
+            return file.read_text(encoding="utf-8")
+        except OSError:
+            return ""
+    said = None
+    while not current["stop"]:
+        now, text, note = chosen(), None, "in attesa: nella pagina Motore non è scelta una radio per i bollettini"
+        try:
+            saved = {**bulletin_radio.DEFAULT, **json.loads(now or "{}")}
+            text = bulletin_radio.configuration(saved)
+            if text and saved["volume"] is not None:
+                radio.set_volume(saved["audio"], saved["volume"])
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            text, note = None, str(error)
+        if text:
+            said = None
+            _run(text, program, "bulletins", current, lambda: not same_radio(chosen(), now))
+            if same_radio(chosen(), now):
+                stop.wait(10)  # Dire Wolf si è chiuso da solo, per esempio perché si è staccata la scheda audio
+            continue
+        if note != said:
+            said = note
+            print(note, flush=True)
+        MODEM_LEVELS.unlink(missing_ok=True)
+        for _ in range(10):  # si riprova comunque: la scheda può tornare
+            if stop.wait(1) or chosen() != now:
+                break
+    return 0
+
+
 def main(path: str, program: str = "direwolf", kind: str = "internet") -> int:
+    if kind == "bulletins":
+        return modem(Path(path).with_name(bulletin_radio.FILE), program)
     chosen_file = Path(path).with_name("radio.json")  # la scrive il programma quando si cambia radio nella pagina Motore
 
     def chosen() -> str:
@@ -168,8 +214,8 @@ def _run(text: str, program: str, kind: str, current: dict, changed: Callable[[]
         file.write_text(text, encoding="utf-8")
         silence, keep_open = os.pipe()  # nessuno ci scrive: è l'audio muto
         command, monitor = [program, "-c", str(file), "-t", "0"], None
-        if kind == "radio":  # -a 1: livello audio ogni secondo; stdbuf: ogni riga arriva subito, non a blocchi
-            command, monitor = ["stdbuf", "-oL", *command, "-a", "1"], Monitor(LEVELS)
+        if kind != "internet":  # -a 1: livello audio ogni secondo; stdbuf: ogni riga arriva subito, non a blocchi
+            command, monitor = ["stdbuf", "-oL", *command, "-a", "1"], Monitor(LEVELS if kind == "radio" else MODEM_LEVELS)
         child = current["child"] = subprocess.Popen(command, stdin=silence, stdout=subprocess.PIPE,
                                                     stderr=subprocess.STDOUT, text=True, errors="replace", cwd=folder)
         os.close(silence)
@@ -182,7 +228,7 @@ def _run(text: str, program: str, kind: str, current: dict, changed: Callable[[]
                 if changed():
                     child.terminate()
                     return
-        if kind == "radio":
+        if kind != "internet":
             threading.Thread(target=watch, daemon=True).start()
         try:
             started = False

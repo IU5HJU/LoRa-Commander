@@ -61,6 +61,8 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(200, "text/javascript; charset=utf-8", (WEB / self.path[1:]).read_bytes())
         elif self.path == "/api/radio":
             self._json(200, self.server.hub.radio_state())
+        elif self.path == "/api/bulletins":
+            self._json(200, self.server.hub.bulletin_state())
         elif self.path == "/api/radio/models":
             self._json(200, {"models": self.server.hub.cat.models(), "speeds": SPEEDS})
         elif self.path == "/api/map":
@@ -114,7 +116,17 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.hub.change_settings(data)
                 return self._json(200, {"ok": True})
             if self.path == "/api/bulletins":
-                self.server.hub.change_bulletins(data)
+                hub, action = self.server.hub, data.get("action", "live")
+                if action == "live":
+                    hub.change_bulletins(data)
+                elif action == "radio":
+                    hub.change_bulletin_radio(data["radio"])
+                elif action == "volume":
+                    hub.change_bulletin_volume(data["percent"])
+                elif action == "ptt_test":
+                    hub.test_bulletin_ptt()
+                else:
+                    raise ValueError("azione sconosciuta")
                 return self._json(200, {"ok": True})
             if self.path == "/api/dmr":
                 hub, action, count = self.server.hub, data["action"], None
@@ -146,6 +158,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif action == "ptt_test":
                     self.server.hub.test_ptt()
                 elif action == "search":
+                    self.server.hub._not_of_bulletins(None, data["port"])
                     found = cat.search(data["port"])
                 else:
                     raise ValueError("azione sconosciuta")

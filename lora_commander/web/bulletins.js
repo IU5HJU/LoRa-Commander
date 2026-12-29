@@ -3,7 +3,9 @@
 const LoRaBulletins = (() => {
   const box = $("bulletin-live");
   let until = 0;  // appena cambiato: si aspetta che lo stato lo confermi
+  let boardsNow = [];
   box.onchange = async () => {
+    if (box.checked && boardsNow.some(b => b.role === "bridge" && b.tx) && !confirm("Il ponte trasmetterà di continuo e terrà occupata la frequenza quasi sempre. Continuare?")) { box.checked = false; return; }
     until = Date.now() + 4000; $("bulletin-message").textContent = "";
     try {
       const r = await fetch("api/bulletins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ live: box.checked }) });
@@ -22,12 +24,100 @@ const LoRaBulletins = (() => {
   }
   function show(s) {
     const boards = s.bulletins.boards;
-    $("bulletins").hidden = !boards.length;
+    boardsNow = boards;
     $("bulletin-live-row").hidden = !boards.some(b => b.role === "bridge");
     if (Date.now() > until) box.checked = s.bulletins.live;
     put("bulletin-boards", boards.map(b => el("div", "panel bulletin",
       el("div", "title", (b.role === "bridge" ? "Ponte " : "Centrale ") + b.callsign), ...lines(b, s).filter(Boolean).map(t => el("div", "label", t)),
       el("pre", "", b.last.slice(-8).reverse().map(([ts, text]) => new Date(ts * 1000).toLocaleTimeString("it-IT") + "  " + text).join("\n") || "Nessun pacchetto."))));
   }
+
+  // ---- configurazione
+  const field = name => $("b-" + name), NAMES = ["role", "callsign", "modem", "host", "ptt"];
+  const PTT = { none: "senza PTT", RTS: "PTT su RTS", DTR: "PTT su DTR", "RTS DTR": "PTT su RTS e DTR", CM108: "PTT CM108", VOX: "VOX" };
+  const judge = n => n < 5 ? ["bad", "troppo basso"] : n < 30 ? ["warn", "un po' basso"] : n <= 90 ? ["good", "giusto"] : n <= 110 ? ["warn", "un po' alto"] : ["bad", "troppo alto"];
+  const say = (id, kind, text) => { if ($(id).textContent !== text) $(id).textContent = text; $(id).className = "verdict " + kind; };
+  const option = (value, text, off) => { const o = el("option", "", text); o.value = value; o.disabled = !!off; return o; };
+  let setup = null, filled = false, busy = false, moving = false, timer = 0;
+
+  function visible() {
+    const role = field("role").value, on = role !== "off", local = field("modem").value === "local", form = $("bulletins");
+    for (const [name, yes] of [["on", on], ["local", on && local], ["network", on && !local], ["bridge", role === "bridge"]])
+      for (const e of form.querySelectorAll(".b-" + name)) e.hidden = !yes;
+    $("b-serial-label").hidden = !(on && local && /RTS|DTR/.test(field("ptt").value));
+    $("b-ptt-test").hidden = !(on && local && /RTS|DTR/.test(field("ptt").value));
+    $("b-tx-text").textContent = role === "bridge" ? "Permetti la trasmissione: appena salvi parte il primo bollettino. Senza, il ponte è in prova e prepara i pacchetti senza trasmettere" :
+      "Permetti la trasmissione: solo per chiedere al ponte i pacchetti persi. Senza, la centrale riceve e basta";
+  }
+  function fill() {
+    const r = setup.radio, free = setup.inputs.filter(c => !c.used);
+    for (const name of NAMES) field(name).value = r[name];
+    field("port").value = r.port; field("burst").value = r.burst; field("tx").checked = r.tx;
+    field("key").value = ""; field("key").placeholder = r.key ? "già salvata: vuoto per non cambiarla" : "almeno 16 caratteri";
+    field("speed").replaceChildren(...[...new Set([9600, 1200, 300, r.speed])].map(v => option(v, v)));
+    field("speed").value = r.speed;
+    field("audio").replaceChildren(option("", free.length ? "Scegli…" : "Nessuna scheda audio libera"), ...setup.inputs.map(c => option(c.id, c.id + (c.used ? " (radio APRS)" : ""), c.used)),
+      ...(r.audio && !setup.inputs.some(c => c.id === r.audio) ? [option(r.audio, r.audio + " (non collegata)")] : []));
+    field("audio").value = r.audio || "";
+    field("serial").replaceChildren(option("", "Scegli…"), ...setup.ports.map(p => option(p.path, p.device + (p.role === "ptt" ? " (Standard)" : p.role === "cat" ? " (Enhanced)" : "") + (p.used ? ": " + p.used : ""), p.used)),
+      ...(r.serial && !setup.ports.some(p => p.path === r.serial) ? [option(r.serial, "porta non collegata")] : []));
+    field("serial").value = r.serial || "";
+    filled = true; visible();
+  }
+  function state() {
+    const r = setup.radio, a = setup.audio, fresh = a && setup.now - a.ts <= 6, b = boardsNow.find(x => x.role === r.role);
+    const where = r.modem === "network" ? "modem " + r.host + ":" + r.port : r.audio ? "scheda audio " + r.audio + ", " + PTT[r.ptt] : "scheda audio non scelta";
+    say("bulletin-state", r.role === "off" ? "" : r.tx ? "warn" : "", r.role === "off" ? "Spento: questo computer non manda e non riceve bollettini." :
+      (r.role === "bridge" ? "Ponte " : "Centrale ") + r.callsign + ", " + r.speed + " bit/s, " + where + ". " + (r.tx ? "Riceve e TRASMETTE." : r.role === "bridge" ? "In prova, non trasmette." : "Riceve e basta."));
+    $("b-levels").hidden = !(r.role !== "off" && r.modem === "local" && r.audio);
+    const packets = fresh ? a.packets.filter(p => setup.now - p.ts < 1800).map(p => p.level).sort((x, y) => x - y) : [], level = packets[Math.floor(packets.length / 2)];
+    if (!fresh) say("b-level", "bad", "Dire Wolf non dà dati: dopo un salvataggio aspetta qualche secondo. Se resta così, controlla il servizio lora-commander-modem.");
+    else if (!packets.length) say("b-level", "", "In ascolto, livello adesso " + a.live + ". Nessun pacchetto negli ultimi 30 minuti: per giudicare aspetto il prossimo.");
+    else say("b-level", judge(level)[0], "Livello dei pacchetti " + level + ": " + judge(level)[1] + (level < 30 ? ". Alza l'uscita audio della radio." : level > 90 ? ". Abbassa l'uscita audio della radio." : "."));
+    if (!moving) { const v = setup.volume; $("b-volume").disabled = !v; if (v) $("b-volume").value = v.percent; $("b-volume-text").textContent = v ? v.percent + "%" : "non regolabile da qui"; }
+    const log = $("b-log"), text = a ? a.log.join("\n") : "", low = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+    if (log.textContent !== text) { log.textContent = text; if (low) log.scrollTop = log.scrollHeight; }
+  }
+  async function load() {
+    clearTimeout(timer);
+    if (!$("bulletin-setup").open) return;
+    try { const r = await fetch("api/bulletins"); if (!r.ok) throw new Error(); setup = await r.json(); if (!filled) fill(); state(); }
+    catch (e) { say("bulletin-state", "bad", "Il programma non risponde."); }
+    clearTimeout(timer); timer = setTimeout(load, 2000);
+  }
+  async function post(data, waiting) {
+    busy = true; $("b-save").disabled = $("b-ptt-test").disabled = true; $("b-message").textContent = waiting;
+    try {
+      const r = await fetch("api/bulletins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) }), reply = await r.json();
+      $("b-message").textContent = r.ok ? "" : "Non salvato: " + reply.error;
+      return r.ok;
+    } catch (e) { $("b-message").textContent = "Il programma non risponde."; return false; }
+    finally { busy = false; $("b-save").disabled = $("b-ptt-test").disabled = false; }
+  }
+  $("bulletin-setup").ontoggle = () => { filled = false; load(); };
+  field("role").onchange = field("modem").onchange = field("ptt").onchange = visible;
+  field("modem").addEventListener("change", () => { if (field("modem").value === "network" && !field("port").value) field("port").value = 8021; });
+  $("b-generate").onclick = () => {
+    if (setup && setup.radio.key && !confirm("C'è già una chiave. Con una nuova l'altro computer rifiuta tutto finché non la cambi anche lì. Continuare?")) return;
+    field("key").value = [...crypto.getRandomValues(new Uint8Array(24))].map(n => "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"[n % 57]).join("");
+    $("b-message").textContent = "Copia la chiave, poi premi Salva."; field("key").select();
+  };
+  $("bulletin-form").onsubmit = async event => {
+    event.preventDefault();
+    if (busy || !filled) return;
+    const role = field("role").value, local = field("modem").value === "local", serial = /RTS|DTR/.test(field("ptt").value), tx = role !== "off" && field("tx").checked;
+    if (tx && !confirm(role === "bridge" ? "Appena salvi la radio TRASMETTE un bollettino" + (box.checked ? ", e con Tempo Reale acceso continua senza fermarsi" : ", poi uno ogni 15 minuti") + ". Antenna collegata e frequenza giusta? Continuare?" :
+      "La centrale trasmetterà da sola quando le mancano dei pacchetti. Antenna collegata e frequenza giusta? Continuare?")) return;
+    const radio = role === "off" ? { role } : { role, callsign: field("callsign").value, key: field("key").value, modem: field("modem").value, speed: Number(field("speed").value), burst: Number(field("burst").value), tx,
+      ...(local ? { audio: field("audio").value || null, ptt: field("ptt").value, serial: serial ? field("serial").value || null : null } : { host: field("host").value, port: Number(field("port").value) }) };
+    if (await post({ action: "radio", radio }, "Salvo…")) { $("b-message").textContent = "Salvata."; filled = false; load(); }
+  };
+  $("b-ptt-test").onclick = async () => {
+    if (!confirm("La radio dei bollettini andrà IN TRASMISSIONE per circa 1 secondo, sulla frequenza su cui è adesso. Vale la configurazione già salvata. Antenna collegata e frequenza libera? Continuare?")) return;
+    if (await post({ action: "ptt_test" }, "Radio in trasmissione…")) $("b-message").textContent = "Prova finita: la radio è tornata in ricezione? Se non è andata in trasmissione, prova l'altra linea o l'altra porta.";
+  };
+  $("b-volume").oninput = () => { moving = true; $("b-volume-text").textContent = $("b-volume").value + "%"; };
+  $("b-volume").onchange = async () => { await post({ action: "volume", percent: Number($("b-volume").value) }, ""); moving = false; };
+  if (location.hash === "#bollettini") $("bulletin-setup").open = true;
   return { show };
 })();

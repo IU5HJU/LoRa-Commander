@@ -11,7 +11,7 @@ Nella guida `N0CALL` sta per il tuo nominativo e `IP-DEL-PONTE` per l'indirizzo 
 
 - Un computer con **Raspberry Pi OS, Debian, Ubuntu o Linux Mint**. Su Windows questa guida non vale.
 - **Internet durante l'installazione.** Falla prima dell'emergenza: dopo non servirà più.
-- Il computer ponte acceso, sulla stessa rete, per i passi da 2 a 6.
+- Il computer ponte acceso, sulla stessa rete, per i passi da 4 a 6.
 - Per la prova in radio (passo 7): una radio e un'interfaccia audio da ogni parte.
 - Un SSID **libero** per la centrale. Negli esempi è `N0CALL-5`.
 
@@ -29,21 +29,7 @@ cd LoRa-Commander
 
 Tutti i comandi che seguono si danno **dalla cartella `LoRa-Commander`**.
 
-## 2. Leggere chiave e velocità sul ponte
-
-La chiave firma i bollettini: deve essere **identica** sul ponte e sulla centrale. **Sul computer ponte**, nella cartella `LoRa-Commander`:
-
-```
-grep -E '"(key|speed)"' config.json
-```
-
-- `speed` è la velocità del modem: anche questa deve essere uguale dalle due parti.
-- Copia la chiave a mano o con una chiavetta. Mai via radio, per posta elettronica o su GitHub.
-- Contano maiuscole, minuscole e trattini.
-
-## 3. Preparare la configurazione
-
-Di nuovo **sul secondo computer**:
+## 2. Scegliere la password
 
 ```
 cp config/centrale.example.json config.json
@@ -51,15 +37,20 @@ chmod 600 config.json
 nano config.json
 ```
 
-| Voce | Che cosa scrivere |
-|---|---|
-| `password` | una password tua per aprire la pagina |
-| `callsign` | il tuo nominativo con un SSID libero |
-| `key` | la chiave letta al passo 2 |
-| `speed` | la velocità del modem: 9600, 1200 o 300, uguale sul ponte |
-| `tx` | per ora lascia `false`: la centrale riceve e basta |
+Al posto di `CAMBIAMI` scrivi una password tua, per aprire la pagina. In nano si salva con **Ctrl+O**, **Invio**, e si esce con **Ctrl+X**.
 
-In nano si salva con **Ctrl+O**, **Invio**, e si esce con **Ctrl+X**.
+## 3. Installare il servizio del modem
+
+Serve per la prova in radio. Finché non scegli una scheda audio resta in attesa e non apre niente. Il primo comando mette il tuo utente e la tua cartella
+al posto di quelli del Raspberry:
+
+```
+sed "s#=pi\$#=$USER#; s#/home/pi#$HOME#" config/lora-commander-modem.service > servizio
+sudo mv servizio /etc/systemd/system/lora-commander-modem.service
+sudo chown root:root /etc/systemd/system/lora-commander-modem.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now lora-commander-modem
+```
 
 ## 4. Copiare la mappa e avviare
 
@@ -69,7 +60,7 @@ La mappa di zona serve quando Internet non c'è. Si copia dal ponte, circa 380 M
 scp pi@IP-DEL-PONTE:LoRa-Commander/mappa.pmtiles .
 ```
 
-Poi si installa il servizio, che parte da solo a ogni accensione. Il comando mette il tuo utente e la tua cartella al posto di quelli del Raspberry:
+Poi si installa il programma, che parte da solo a ogni accensione:
 
 ```
 sed "s#=pi\$#=$USER#; s#/home/pi#$HOME#" config/lora-commander.service > servizio
@@ -87,8 +78,6 @@ Apri <http://127.0.0.1:8080> e entra con l'utente `lora` e la tua password.
 2. Apri un evento con gli **stessi operatori** dell'evento aperto sul ponte.
 3. Nell'elenco Fiumi metti la spunta alle stazioni che ti interessano. **L'allarme vale solo per quelle.**
 
-La scheda «Bollettini dal ponte» è **Offline**: è giusto, il modem non c'è ancora.
-
 ## 5. Prima prova, senza radio
 
 Un finto modem collega i due computer attraverso la rete di casa. **Non esce niente in radio.**
@@ -99,100 +88,85 @@ Un finto modem collega i due computer attraverso la rete di casa. **Non esce nie
 python3 tools/finto_modem.py
 ```
 
-Scopri il suo indirizzo, in un altro terminale:
+In un altro terminale scopri il suo indirizzo:
 
 ```
 hostname -I
 ```
 
-**Sul ponte** apri `config.json`, cerca la scheda con `"driver": "bulletin"` e dentro `options` metti queste due voci (`tx` si aggiunge se manca):
+Tutto il resto si fa dalla pagina: **Motore, Bollettini via radio, Configurazione della radio dei bollettini**.
 
-```
-"host": "INDIRIZZO-DEL-SECONDO-COMPUTER",
-"tx": true
-```
+| Voce | Sul ponte | Sulla centrale |
+|---|---|---|
+| Questo computer è | Il ponte | La centrale |
+| Nominativo | il tuo, con un SSID libero | il tuo, con un **altro** SSID libero |
+| Chiave | premi **Genera** e copiala | scrivi **la stessa** |
+| Modem | TNC o modem in rete | TNC o modem in rete |
+| Velocità | 9600 | 9600 |
+| Indirizzo del modem | quello del secondo computer | `127.0.0.1` |
+| Porta del modem | 8021 | 8021 |
+| Permetti la trasmissione | **sì** | no, per ora |
 
-Tra una voce e l'altra serve la virgola, dopo l'ultima no. Poi, sempre **sul ponte**:
+- **Salva prima la centrale**, poi il ponte: il primo bollettino parte appena salvi.
+- La chiave si copia a mano o con una chiavetta. Mai via radio, per posta elettronica o su GitHub. Contano maiuscole e minuscole. Dopo il salvataggio
+  la pagina non la mostra più.
 
-```
-sudo systemctl restart lora-commander
-```
-
-Il programma del ponte riparte in pochi secondi. Entro circa un minuto, **sulla centrale**, controlla:
+Entro circa un minuto, **sulla centrale**, controlla:
 
 - nel terminale del finto modem scorrono i pacchetti che cominciano con `{{1`;
-- in **Motore, Bollettini via radio** c'è il nominativo del ponte e il numero degli idrometri sale;
+- in Motore c'è il nominativo del ponte e il numero degli idrometri sale;
 - «Scartati» non compare.
 
 ## 6. Seconda prova: senza Internet e con pacchetti persi
 
-1. **Sulla centrale**, in `config.json`, metti `"tx": true`: così può chiedere i pacchetti persi. Poi `sudo systemctl restart lora-commander`.
+1. **Sulla centrale** accendi **Permetti la trasmissione** e salva: così può chiedere i pacchetti persi.
 2. Ferma il finto modem con **Ctrl+C** e fallo ripartire perdendo un pacchetto su cinque: `python3 tools/finto_modem.py 8021 5`
 3. Togli Internet, ma **lascia collegati fra loro i due computer**: per esempio stacca dal router il cavo della linea. Il ponte manderà gli ultimi dati che ha.
-4. **Sul ponte**, in Motore, accendi **Tempo Reale**: non serve aspettare i 15 minuti.
+4. **Sul ponte** accendi **Tempo Reale**: non serve aspettare i 15 minuti.
 5. Sulla centrale, entro un paio di minuti, l'avviso viola deve dire che i fiumi arrivano via radio dal ponte.
 
-**Alla fine rimetti tutto a posto:**
-
-- sul ponte spegni Tempo Reale, togli la voce `host`, rimetti `"tx": false` e riavvia il programma;
-- sulla centrale rimetti `"tx": false`, riavvia il programma e ferma il finto modem con Ctrl+C;
-- ricollega Internet.
+**Alla fine:** su tutti e due spegni **Permetti la trasmissione** e salva, spegni Tempo Reale, ferma il finto modem con Ctrl+C e ricollega Internet.
 
 ## 7. Prova in radio
 
 > Da qui in poi **si trasmette**: comincia solo quando radio, antenne e frequenza sono pronte da tutte e due le parti.
 
-**Il modem, su tutti e due i computer.** Se sul ponte Dire Wolf c'è già, non reinstallarlo. Trova il nome della scheda audio:
+Se il ponte non ha ancora il servizio del modem, fai anche lì il passo 3. Se sul ponte Dire Wolf c'è già, non reinstallarlo.
 
-```
-arecord -l
-```
+Poi, nella stessa finestra di Motore, su tutti e due i computer:
 
-È la parola dopo `card 0:` (o 1, 2…). Poi prepara il modem:
-
-```
-cp config/modem-bollettini.conf modem.conf
-nano modem.conf
-```
-
-| Riga | Che cosa scrivere |
+| Voce | Che cosa scegliere |
 |---|---|
-| `ADEVICE` | al posto di `Device` il nome della scheda audio |
-| `MYCALL` | il nominativo di quel computer, lo stesso di `callsign` |
-| `MODEM` | la velocità, uguale dalle due parti e a `speed` in `config.json` |
-| `#PTT` | per trasmettere togli il cancelletto e metti la porta giusta |
+| Modem | **Dire Wolf, con scheda audio** |
+| Velocità | uguale dalle due parti: 9600, 1200 o 300 |
+| Scheda audio | quella della radio dei bollettini |
+| PTT e porta | come l'interfaccia comanda la trasmissione |
+| Permetti la trasmissione | per ora **no** |
 
-- Il ponte deve trasmettere, quindi gli serve la riga `PTT`.
-- Se il computer ha già una radio APRS, per i bollettini servono **un'altra radio e un'altra scheda audio**.
-
-Installa il servizio del modem:
-
-```
-sed "s#=pi\$#=$USER#; s#/home/pi#$HOME#" config/lora-commander-modem.service > servizio
-sudo mv servizio /etc/systemd/system/lora-commander-modem.service
-sudo chown root:root /etc/systemd/system/lora-commander-modem.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now lora-commander-modem
-```
+- Se il computer ha già una radio APRS, per i bollettini servono **un'altra radio e un'altra scheda audio**. Quelle dell'APRS non si possono scegliere.
+- La scheda audio è legata alla sua presa USB: se cambi presa, sceglila e salva di nuovo.
+- **Prova il PTT, 1 secondo** manda in trasmissione la radio e basta: controlla che vada e che torni in ricezione.
 
 **L'ordine della prova:**
 
-1. Avvia la centrale con `"tx": false`: ascolta soltanto.
-2. Sul ponte metti `"tx": true`, senza `host`, e riavvia il programma. Il primo bollettino parte **subito**, poi ogni 15 minuti.
-3. Sulla centrale guarda in Motore quanti pacchetti arrivano e quanti ne mancano.
-4. Se riceve bene, metti `"tx": true` anche sulla centrale, con la sua riga `PTT`: potrà chiedere quelli persi.
-5. Solo dopo prova **Tempo Reale**. Tiene il canale occupato quasi sempre: controlla che la radio regga e che la centrale riceva dati freschi.
+1. Sulla centrale lascia spenta la trasmissione: ascolta soltanto.
+2. Sul ponte accendi **Permetti la trasmissione** e salva. Il primo bollettino parte **subito**, poi ogni 15 minuti.
+3. Sulla centrale guarda quanti pacchetti arrivano e quanti ne mancano. **Livelli audio** dice se il segnale è troppo basso o troppo alto.
+4. Se la centrale non decodifica, cambia poco per volta **Audio verso la radio** sul ponte.
+5. Quando riceve bene, permetti la trasmissione anche sulla centrale: potrà chiedere i pacchetti persi.
+6. Solo dopo prova **Tempo Reale**. Tiene il canale occupato quasi sempre: controlla che la radio regga e che la centrale riceva dati freschi.
 
-**Per smettere di trasmettere, sul ponte:** `sudo systemctl stop lora-commander-modem`
+**Per smettere di trasmettere:** togli **Permetti la trasmissione** e salva. Oppure, da terminale: `sudo systemctl stop lora-commander-modem`
 
 ## Se qualcosa non va
 
 | Che cosa vedi | Che cosa fare |
 |---|---|
-| Scheda Offline, «Connection refused» | il modem è fermo: `systemctl status lora-commander-modem` |
-| Online, ma «Ancora nessun bollettino» | il ponte ha `"tx": true`? Stessa velocità? Guarda che cosa decodifica: `journalctl -u lora-commander-modem -f` |
-| «Scartati: firma sbagliata» | la chiave è diversa: ricopiala. Poi riavvia il programma |
-| Mancano sempre dei pacchetti | con `"tx": false` è normale. Tempo Reale li rimanda da solo |
+| Scheda Offline, «Connection refused» | il modem è fermo o non è scelta la scheda audio: `journalctl -u lora-commander-modem -n 20` dice perché |
+| «ha cambiato presa USB» | scegli di nuovo la scheda audio e salva: è una protezione, per non usare la radio sbagliata |
+| Online, ma «Ancora nessun bollettino» | il ponte trasmette? Stessa velocità? Guarda **Righe di Dire Wolf** in Motore |
+| «Scartati: firma sbagliata» | la chiave è diversa: ricopiala e salva |
+| Mancano sempre dei pacchetti | se la centrale non può trasmettere è normale. Tempo Reale li rimanda da solo |
 | I fiumi hanno solo un codice | la centrale non ha mai visto Internet: ripeti il passo 4 |
 | I fiumi arrivano ma l'allarme non suona | metti la spunta alle stazioni; tocca la pagina una volta, il browser blocca il suono finché non lo fai |
 | Operatore «non verificabile» | il ponte non ne parla da 40 minuti, oppure l'evento sul ponte non ha quel nominativo |
@@ -206,7 +180,7 @@ Con Internet, dalla cartella `LoRa-Commander`, su tutti e due i computer:
 
 ```
 git pull
-sudo systemctl restart lora-commander
+sudo systemctl restart lora-commander lora-commander-modem
 ```
 
-`config.json`, `modem.conf`, archivio e mappa non vengono toccati.
+`config.json`, `bollettini.json`, archivio e mappa non vengono toccati.

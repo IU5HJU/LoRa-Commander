@@ -47,7 +47,7 @@ class BulletinDriver(Driver):
         self.speed, self.burst, self.tx = int(options.get("speed", 1200)), float(options.get("burst", 30)), options.get("tx") is True
         if not 50 <= self.speed <= 1_000_000 or not 2 <= self.burst <= 300:
             raise ValueError(f'scheda {board_id}: "speed" o "burst" fuori misura')
-        key = str(options.get("key", ""))
+        key = self.key = str(options.get("key", ""))
         self.bridge = Bridge(self.callsign, key) if self.role == "bridge" else None
         self.central = Central(self.callsign, key) if self.role == "central" else None
         self.firmware = "Bollettini: " + ("stazione ponte" if self.bridge else "centrale")
@@ -71,6 +71,7 @@ class BulletinDriver(Driver):
     # ---- ponte
 
     def _bridge(self, sink: Sink, stop: threading.Event, sock: Optional[socket.socket]) -> None:
+        self.bridge = Bridge(self.callsign, self.key)  # il modem è ripartito: forse non ha trasmesso, quindi si ricomincia da tutto
         buffer, free, checked, turn, replies, was = b"", 0.0, 0.0, 0, [], self.live()
         self.next = time.time()
         while not stop.is_set():

@@ -51,7 +51,17 @@ def page(text):
             out.append(f"<{tag}>" + "".join("<li>" + line(re.sub(r"^(- |\d+\. )", "", i).replace("\n", " ")) + "</li>" for i in items) + f"</{tag}>")
         else:
             out.append("<p>" + line(" ".join(rows)) + "</p>")
-    return "<!DOCTYPE html><html lang='it'><meta charset='utf-8'><title>" + html.escape(text.split("\n")[0].lstrip("# ")) + "</title><style>" + STYLE + "</style>" + "\n".join(out)
+    return "<!DOCTYPE html><html lang='it'><meta charset='utf-8'><title>" + html.escape(text.split("\n")[0].lstrip("# ")) + "</title><style>" + STYLE + "</style>" + "\n".join(together(out))
+
+
+def together(blocks):
+    """Un titolo sta sempre nella stessa pagina di ciò che lo segue."""
+    out = []
+    for block in blocks:
+        if out and out[-1].startswith("<h2>"):
+            block = '<div style="break-inside: avoid">' + out.pop() + block + "</div>"
+        out.append(block)
+    return out
 
 
 def _blocks(text):
