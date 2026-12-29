@@ -70,7 +70,9 @@ class Store:
                 self._db.execute("ALTER TABLE messages ADD COLUMN sending INTEGER")
             self._db.execute("CREATE INDEX IF NOT EXISTS messages_sending ON messages (sending) WHERE sending IS NOT NULL")
             self._db.execute("CREATE TABLE IF NOT EXISTS sendings (id INTEGER PRIMARY KEY, event_id INTEGER, board_id TEXT,"
-                             " ts REAL, text TEXT, targets TEXT, note TEXT)")
+                             " ts REAL, text TEXT, targets TEXT, note TEXT, boards TEXT)")
+            if "boards" not in {row["name"] for row in self._db.execute("PRAGMA table_info(sendings)")}:
+                self._db.execute("ALTER TABLE sendings ADD COLUMN boards TEXT")  # prima un invio usava una scheda sola
             for table in ("messages", "stations"):
                 if "network" not in {row["name"] for row in self._db.execute(f"PRAGMA table_info({table})")}:
                     self._db.execute(f"ALTER TABLE {table} ADD COLUMN network TEXT")
@@ -102,10 +104,11 @@ class Store:
                              (new_id or radio_id, status, by, time.time(), internet, row["id"]))
             return True
 
-    def new_sending(self, event_id: int, board_id: str, text: str, targets: List[str]) -> dict:
+    def new_sending(self, event_id: int, text: str, routes: Dict[str, str]) -> dict:
+        """routes: apparato -> scheda."""
         with self._lock, self._db:
-            number = self._db.execute("INSERT INTO sendings (event_id, board_id, ts, text, targets, note) VALUES (?, ?, ?, ?, ?, '')",
-                                      (event_id, board_id, time.time(), text, json.dumps(targets))).lastrowid
+            number = self._db.execute("INSERT INTO sendings (event_id, board_id, ts, text, targets, note, boards) VALUES (?, ?, ?, ?, ?, '', ?)",
+                                      (event_id, next(iter(routes.values())), time.time(), text, json.dumps(list(routes)), json.dumps(list(routes.values())))).lastrowid
         return self.sendings([number])[number]
 
     def drop_sending(self, number: int) -> None:
@@ -119,12 +122,16 @@ class Store:
     def sendings(self, numbers: List[int]) -> dict:
         with self._lock:
             rows = self._db.execute(f"SELECT * FROM sendings WHERE id IN {places(numbers)}", numbers).fetchall()
-        return {r["id"]: {**dict(r), "targets": json.loads(r["targets"])} for r in rows}
+        out = {}
+        for r in rows:
+            targets = json.loads(r["targets"])
+            out[r["id"]] = {**{k: r[k] for k in ("id", "event_id", "text", "note")}, "routes": dict(zip(targets, json.loads(r["boards"]) if r["boards"] else [r["board_id"]] * len(targets)))}
+        return out
 
     def sent(self, numbers: List[int]) -> List[dict]:
         """I messaggi partiti per questi invii, dal primo all'ultimo."""
         with self._lock:
-            return [dict(r) for r in self._db.execute("SELECT id, sending, recipient, status, status_by, ts FROM messages"
+            return [dict(r) for r in self._db.execute("SELECT id, sending, board_id, recipient, status, status_by, ts FROM messages"
                                                       f" WHERE sending IN {places(numbers)} ORDER BY id", numbers)]
 
     def heard(self, members: List[str]) -> List[dict]:

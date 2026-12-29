@@ -12,7 +12,9 @@ import zipfile
 from lora_commander import multisend
 from lora_commander.events import Event
 from lora_commander.filters import Filter
-from lora_commander.hub import Hub
+from lora_commander.drivers.aprs import AprsDriver
+from lora_commander.drivers.base import Driver, NotConnected
+from lora_commander.hub import Board, Hub
 from lora_commander.model import Message, Node
 from lora_commander.server import Server
 from lora_commander.storage import Store
@@ -42,7 +44,7 @@ class MultiSendTest(unittest.TestCase):
         self.count = 0
 
     def start(self, *targets, text="ciao"):
-        self.multi.start("m", self.event, text, list(targets))
+        self.multi.start(self.event, text, {t: "m" for t in targets})
 
     def take(self, status=None):
         """Il nodo riceve un messaggio e, se richiesto, dà il codice e l'esito."""
@@ -162,32 +164,100 @@ class MultiSendTest(unittest.TestCase):
         driver._link = link
 
     def test_refused(self):
-        for targets, text in (([], "x"), (["222"], "x"), (["*"], "x"), (["N9XX-1"], "x"), (["N1OP-1"], " "), (["N1OP-1"], "x" * 151), (["N1OP-123"], "x")):
+        for targets, text in (([], "x"), (["222"], "x"), (["*"], "x"), (["N9XX-1"], "x"), (["N1OP-1"], " "), (["N1OP-1"], "x" * 151), (["N1OP-123"], "x"), (["N1OP-1", "N1OP-2"], "x")):
             with self.assertRaises(ValueError):
                 self.start(*targets, text=text)
         self.hub.change_event("add", self.event, calls="N0ME")
         with self.assertRaisesRegex(ValueError, "stessa scheda"):
             self.start("N0ME-11")
         with self.assertRaisesRegex(ValueError, "non è più aperto"):
-            self.multi.start("m", self.event + 1, "x", ["N1OP-1"])
+            self.multi.start(self.event + 1, "x", {"N1OP-1": "m"})
         with self.assertRaisesRegex(ValueError, "scheda sconosciuta"):
-            self.multi.start("z", self.event, "x", ["N1OP-1"])
+            self.multi.start(self.event, "x", {"N1OP-1": "z"})
         self.silent(0.1)
         self.assertEqual((self.hub.snapshot()["messages"], self.multi.state()), ([], None))
 
     def test_recipients(self):
-        event = Event("X", 0, ["N0ME", "N1OP", "N2OP", "N3OP", "N4OP"], devices={"N1OP": ["N1OP-1"], "N2OP": ["N2OP-9"]})
-        heard = {c: {"id": c, "ts": ts, "internet": net} for c, ts, net in (
-            ("N0ME-11", 9, False), ("N1OP-1", 1, False), ("N1OP-2", 5, False), ("N2OP-3", 3, False), ("N2OP-4", 4, True), ("N3OP-1", 1, True))}
-        self.assertEqual([(r["call"], r["device"], r["why"], len(r["devices"])) for r in multisend.recipients(event, heard, "N0ME-11")],
-                         [("N0ME", "", "own", 0), ("N1OP", "N1OP-1", "", 2), ("N2OP", "N2OP-3", "", 2), ("N3OP", "", "internet", 1), ("N4OP", "", "never", 0)])
+        event = Event("X", 0, ["N0ME", "N1OP", "N2OP", "N3OP", "N4OP", "N5OP", "N6OP"], devices={"N1OP": ["N1OP-1"], "N2OP": ["N2OP-9"], "N6OP": ["N6OP-9"]})
+        heard = [{"id": c, "board": b, "ts": ts, "internet": net} for c, b, ts, net in (
+            ("N0ME-11", "m", 9, False), ("N1OP-1", "m", 1, False), ("N1OP-2", "m", 5, False), ("N2OP-3", "m", 3, False), ("N2OP-4", "m", 4, True), ("N3OP-1", "m", 1, True),
+            ("N5OP-1", "m", 5, False), ("N5OP-1", "v", 7, False), ("N5OP-2", "spenta", 9, False), ("N6OP-1", "m", 9, False), ("N6OP-9", "v", 2, False))]
+        self.assertEqual([(r["call"], r["device"], r["board"], r["why"], len(r["devices"])) for r in multisend.recipients(event, heard, ["N0ME-11", ""], ["m", "v"])], [
+            ("N0ME", "", "", "own", 0), ("N1OP", "N1OP-1", "m", "", 2), ("N2OP", "N2OP-3", "m", "other", 2), ("N3OP", "", "", "internet", 1), ("N4OP", "", "", "never", 0),
+            ("N5OP", "N5OP-1", "v", "", 3),  # l'ultima rete dove si è sentito, se la scheda è collegata
+            ("N6OP", "N6OP-9", "v", "", 2)])  # l'apparato scelto nell'evento decide la rete
 
-    def test_recipients_are_those_heard_by_that_board(self):
+    def test_recipients_from_the_boards_that_transmit(self):
         self.hub.store.add(Message("m", "rx", "N1OP-2", "x", ts=50))
         self.hub.store.add(Message("altra", "rx", "N2OP-9", "x", ts=time.time()))
         self.hub.boards["m"].node(Node("m", "N1OP-1", last_seen=time.time(), lat=1, lon=1))
-        [first, second, *_] = self.hub.snapshot()["event"]["recipients"]["m"]
-        self.assertEqual((first["device"], len(first["devices"]), second["why"]), ("N1OP-1", 2, "never"))
+        [first, second, *_] = self.hub.snapshot()["event"]["recipients"]
+        self.assertEqual((first["device"], first["board"], len(first["devices"]), second["why"]), ("N1OP-1", "m", 2, "never"))
+
+    def second_board(self, limit=67):
+        """Una radio APRS finta: tiene ciò che trasmetterebbe."""
+        sent, driver = [], Driver("v", {})
+        driver.max_text_bytes, driver.callsign = limit, "N0ME-8"
+        def send_text(text, to, ref):
+            if driver.broken:
+                raise NotConnected("scheda non collegata")
+            sent.append((to, ref))
+            return "N0ME-8"
+        driver.send_text, driver.broken = send_text, False
+        self.hub.boards["v"] = Board(self.hub, "v", "APRS", driver)
+        self.hub.boards["v"].online()
+        return sent, driver
+
+    def test_two_networks_together(self):
+        self.multi.wait = 60  # ogni scheda aspetta solo le sue conferme
+        sent, _ = self.second_board()
+        self.multi.start(self.event, "ciao", {"N1OP-1": "m", "N2OP-9": "v", "N3OP-1": "m", "N4OP-9": "v"})
+        self.assertEqual((self.take(), [to for to, _ in sent]), ("N1OP-1", ["N2OP-9"]))
+        self.hub.boards["v"].delivery(sent[0][1], "delivered", "N2OP-9")
+        wait_for(lambda: len(sent) == 2)
+        self.silent(0.2)  # la conferma sull'altra rete non fa avanzare questa
+        self.multi.stop(1)
+        self.done()
+        [m] = self.hub.snapshot()["messages"]
+        self.assertEqual([(t["call"], t["board"], t["status"]) for t in m["sending"]["targets"]],
+                         [("N1OP", "m", "sent"), ("N2OP", "v", "delivered"), ("N3OP", "m", "unsent"), ("N4OP", "v", "sent")])
+        self.assertEqual({(x.recipient, x.board_id) for x in self.hub.store.last()}, {("N1OP-1", "m"), ("N2OP-9", "v"), ("N4OP-9", "v")})
+
+    def test_the_shortest_limit_holds_for_everybody(self):
+        sent, _ = self.second_board()
+        with self.assertRaisesRegex(ValueError, "APRS il massimo è 67"):
+            self.multi.start(self.event, "x" * 68, {"N1OP-1": "m", "N2OP-9": "v"})
+        self.hub.boards["v"].driver.check_text = AprsDriver("v", {"callsign": "N0ME-8"}).check_text
+        with self.assertRaisesRegex(ValueError, "non può contenere"):
+            self.multi.start(self.event, "a|b", {"N1OP-1": "m", "N2OP-9": "v"})
+        self.silent(0.1)  # non parte nemmeno dove starebbe
+        self.assertEqual((sent, self.hub.snapshot()["messages"]), ([], []))
+        with self.assertRaisesRegex(ValueError, "stessa scheda"):
+            self.hub.change_event("add", self.event, calls="N0ME")
+            self.multi.start(self.event, "x", {"N0ME-8": "m"})
+
+    def test_a_broken_board_does_not_stop_the_other(self):
+        sent, driver = self.second_board()
+        driver.broken = True
+        self.multi.start(self.event, "ciao", {"N1OP-1": "v", "N2OP-1": "m", "N3OP-1": "m"})
+        self.assertEqual([self.take(2), self.take(2)], ["N2OP-1", "N3OP-1"])
+        self.done()
+        wait_for(lambda: self.outcome() == ({"N1OP-1": "unsent", "N2OP-1": "delivered", "N3OP-1": "delivered"}, ["N1OP-1"]))
+        self.assertEqual(self.hub.snapshot()["messages"][0]["sending"]["note"], "APRS interrotto: scheda non collegata")
+        self.multi.retry(1, {"N1OP-5": "m", "N2OP-1": "v"})  # per un'altra strada, con un altro apparato; chi l'ha già ricevuto non conta
+        self.assertEqual(self.take(2), "N1OP-5")
+        self.done()
+        wait_for(lambda: self.outcome() == ({"N1OP-5": "delivered", "N2OP-1": "delivered", "N3OP-1": "delivered"}, []))
+        self.assertEqual(sent, [])
+
+    def test_sendings_made_before(self):
+        """Un invio di quando la scheda era una sola."""
+        store = Store()
+        store._db.execute("DROP TABLE sendings")
+        store._db.execute("CREATE TABLE sendings (id INTEGER PRIMARY KEY, event_id INTEGER, board_id TEXT, ts REAL, text TEXT, targets TEXT, note TEXT)")
+        store._db.execute("ALTER TABLE sendings ADD COLUMN boards TEXT")
+        store._db.execute("INSERT INTO sendings VALUES (1, 1, 'm', 0, 'x', '[\"N1OP-1\", \"N2OP-1\"]', '', NULL)")
+        self.assertEqual(store.sendings([1])[1]["routes"], {"N1OP-1": "m", "N2OP-1": "m"})
 
     def test_http(self):
         server = Server(("127.0.0.1", 0), self.hub)
@@ -203,8 +273,8 @@ class MultiSendTest(unittest.TestCase):
             except urllib.error.HTTPError as exc:
                 exc.close()
                 return exc.code
-        good = {"action": "start", "id": self.event, "board": "m", "text": "ciao", "targets": ["N1OP-1"]}
-        for bad in ({**good, "targets": "N1OP-1"}, {**good, "targets": [1]}, {**good, "id": None}, {**good, "action": "lock"}, {"action": "stop", "id": 5}, {}):
+        good = {"action": "start", "id": self.event, "text": "ciao", "targets": [{"to": "N1OP-1", "board": "m"}]}
+        for bad in ({**good, "targets": "N1OP-1"}, {**good, "targets": [1]}, {**good, "targets": ["N1OP-1"]}, {**good, "targets": [{"to": "N1OP-1"}]}, {**good, "text": 5}, {**good, "id": None}, {**good, "action": "lock"}, {"action": "stop", "id": 5}, {}):
             self.assertEqual(post(**bad), 400)
         self.assertEqual(post(**good), 200)
         self.assertEqual(self.take(2), "N1OP-1")

@@ -576,21 +576,17 @@ class Hub:
             self.store.add(message)
         return message
 
-    def recipients(self, event: Event, stations: Iterable[dict]) -> Dict[str, list]:
-        """Per ogni scheda che trasmette, a quale apparato scrivere a ogni operatore. Conta solo ciò che ha sentito quella scheda."""
-        out = {}
-        seen = [{"board_id": n["board_id"], "id": n["node_id"].upper(), "ts": n["last_seen"], "internet": n["internet"]} for n in stations]
-        seen += self.store.heard(event.members)
-        for board in self.boards.values():
-            if not board.driver.max_text_bytes:
-                continue
-            heard: Dict[str, dict] = {}
-            for d in seen:  # via radio vince su Internet, poi conta il più recente
-                old = heard.get(d["id"])
-                if d["board_id"] == board.id and (not old or (not d["internet"], d["ts"]) > (not old["internet"], old["ts"])):
-                    heard[d["id"]] = {"id": d["id"], "ts": d["ts"], "internet": bool(d["internet"])}
-            out[board.id] = recipients(event, heard, getattr(board.driver, "callsign", ""))
-        return out
+    def recipients(self, event: Event, stations: Iterable[dict]) -> List[dict]:
+        """Con quale scheda e a quale apparato scrivere a ogni operatore. Conta ciò che ha sentito ogni scheda che trasmette."""
+        boards = {b.id: b for b in self.boards.values() if b.driver.max_text_bytes}
+        seen = [{"board": n["board_id"], "id": n["node_id"].upper(), "ts": n["last_seen"], "internet": n["internet"]} for n in stations]
+        seen += [{**d, "board": d.pop("board_id")} for d in self.store.heard(event.members)]
+        heard: Dict[tuple, dict] = {}
+        for d in seen:  # via radio vince su Internet, poi conta il più recente
+            key, old = (d["board"], d["id"]), heard.get((d["board"], d["id"]))
+            if d["board"] in boards and (not old or (not d["internet"], d["ts"]) > (not old["internet"], old["ts"])):
+                heard[key] = {**d, "internet": bool(d["internet"])}
+        return recipients(event, heard.values(), [getattr(b.driver, "callsign", "") for b in self.boards.values()], [k for k, b in boards.items() if b.status == "online"])
 
     @property
     def event(self) -> Optional[Event]:

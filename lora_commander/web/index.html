@@ -142,6 +142,7 @@
           <input id="text" placeholder="Messaggio" aria-label="Messaggio" autocomplete="off">
           <button id="send">Invia</button>
         </form>
+        <div id="to-limit" class="label" role="status" hidden></div>
         <div id="to-note" class="picks" hidden></div>
         <div id="to-list" hidden></div>
         <div id="sending" class="picks" role="status" hidden></div>
@@ -224,14 +225,15 @@ function showMessages(list, names, hidden) {
     const box = el("div", "msg " + m.direction,
       el("div", "who label", m.sender + (m.sending ? " → " + multi.title(m) : m.recipient ? " → " + m.recipient : "")),
       el("div", "text", m.text),
-      el("div", "meta label", [clock(m.ts), from(names, m), ...signal(m)].join(" · ")), ...(m.sending ? multi.outcome(m) : delivery(m)), ...events.ask(m));
+      el("div", "meta label", [clock(m.ts), m.sending ? multi.via(m) : from(names, m), ...signal(m)].join(" · ")), ...(m.sending ? multi.outcome(m) : delivery(m)), ...events.ask(m));
     if (m.direction === "rx") {
       box.title = "Tocca per rispondere a " + m.sender;
       box.onclick = () => {
         if (String(getSelection())) return;  // sta copiando il testo
+        if (multi.on) { multi.reply(m.sender, m.board_id); $("text").focus(); return; }
         if (![...$("board").options].some(o => o.value === m.board_id)) { $("alert").textContent = "Da questa rete si riceve soltanto: non si può rispondere a " + m.sender + "."; return; }
         $("board").value = m.board_id;
-        if (multi.on) multi.reply(m.sender, m.board_id); else $("to").value = m.sender;
+        $("to").value = m.sender;
         $("text").focus();
       };
     }
@@ -257,7 +259,7 @@ function show(s) {
   if ($("board").dataset.ids !== ids) {
     $("board").replaceChildren(...senders.map(b => new Option(b.name, b.id)));
     $("board").dataset.ids = ids;
-    $("board").hidden = senders.length < 2;
+    $("board").hidden = multi.on || senders.length < 2;
     $("form").classList.toggle("one", senders.length < 2);
   }
 

@@ -116,13 +116,18 @@ impostato, e nessuno conferma. Il programma manda invece un **messaggio diretto 
 - La spunta **«Scrivi solo agli operatori dell'evento»** si accende da sola quando c'è un evento aperto e a ogni caricamento della pagina.
   Finché c'è, si scrive soltanto a loro: a tutti o a uno scelto dal menu. Toccando il messaggio di un operatore si risponde a lui.
 - Senza spunta torna il campo libero. Se il destinatario manca, il programma **chiede conferma** prima di scrivere a tutta la rete.
-- Sotto il campo si legge chi lo riceve; **Modifica elenco** serve a escludere qualcuno o a cambiare apparato. Quello proposto è quello
-  seguito, o l'ultimo sentito via radio **da quella scheda**. Il numero deve essere giusto: `N0CALL-11` non riceve un messaggio per
-  `N0CALL`. Chi quella scheda non ha mai sentito resta fuori, se non si scrive il suo apparato.
-- I messaggi partono **uno alla volta**, per non intasare il canale: il successivo alla conferma, o dopo 20 secondi, e con al massimo tre
-  ancora in attesa. **Ferma** blocca quelli non partiti. Si può fare un solo invio agli operatori alla volta; i messaggi singoli restano possibili.
+- **La rete la sceglie il programma**, per ognuno: quella dove si sente **via radio** l'apparato scelto nell'evento; se non se n'è scelto uno, quella
+  dell'ultimo apparato sentito. Così chi è in MeshCom e chi è in APRS ricevono lo stesso messaggio con un solo **Invia**.
+- Sotto il campo si legge, prima di inviare, chi lo riceve e per quale rete, e in rosso chi non è raggiungibile, chi tace da troppo o se si scrive
+  a un apparato diverso da quello scelto. **Modifica elenco** serve a escludere qualcuno o a cambiare apparato e rete. Il numero deve essere
+  giusto: `N0CALL-11` non riceve un messaggio per `N0CALL`. Chi non si è mai sentito via radio resta fuori, se non si scrive il suo apparato.
+- Il testo deve stare in tutte le reti dei destinatari: con qualcuno in APRS il massimo è **67 caratteri per tutti** (accenti e simboli valgono di più).
+- I messaggi partono **uno alla volta su ogni rete**, per non intasare il canale: il successivo alla conferma, o dopo 20 secondi, e con al massimo
+  tre ancora in attesa. Le schede lavorano insieme, e un guasto ferma solo la sua. **Ferma** blocca quelli non partiti. Si può fare un solo invio agli
+  operatori alla volta; i messaggi singoli restano possibili.
+- **Rispondendo** a un messaggio si usa la rete da cui è arrivato. Se era arrivato da Internet, quella proposta.
 - Nella pagina è un messaggio solo, con l'esito di ognuno. **Ritenta chi manca** riscrive a chi non l'ha ricevuto, dopo che la scheda ha
-  finito le sue ripetizioni (circa 3 minuti).
+  finito le sue ripetizioni (circa 3 minuti). Chi si sente anche su un'altra rete si ritenta di là, se non si sceglie diversamente: non parte mai da solo.
 - Se il programma si riavvia, la fila non riprende da sola. Si ferma anche se l'evento viene chiuso.
 - **Diretto non vuol dire riservato**: viaggia in chiaro, chi ascolta la frequenza può leggerlo.
 - Il registro contiene ogni messaggio, con il suo esito, e l'operazione.

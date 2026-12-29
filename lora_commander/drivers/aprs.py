@@ -171,14 +171,17 @@ class AprsDriver(Driver):
         recipient = None if packet.addressee.startswith("BLN") else packet.addressee
         sink.message(Message(self.board_id, "rx", packet.sender, packet.text, recipient=recipient, ts=now, internet=internet, network=network))
 
+    def check_text(self, text: str) -> None:
+        if any(c in "{|~" or not c.isprintable() for c in text):
+            raise ValueError("il testo APRS non può contenere { | ~ o caratteri di controllo")
+
     def send_text(self, text: str, to: Optional[str] = None, ref: str = "") -> str:
         if not self.tx:
             raise ValueError("trasmissione disattivata")
         addressee = (to or "BLN0").upper()  # senza destinatario: bollettino a tutti
         if not re.fullmatch(r"[A-Z0-9-]{1,9}", addressee):
             raise ValueError("destinatario non valido")
-        if any(c in "{|~" or not c.isprintable() for c in text):
-            raise ValueError("il testo APRS non può contenere { | ~ o caratteri di controllo")
+        self.check_text(text)
         number = ""
         if to and ref and re.search(r"[A-Z]", addressee):  # a una stazione: con il numero, il suo apparato risponde con la ricevuta
             now = time.time()

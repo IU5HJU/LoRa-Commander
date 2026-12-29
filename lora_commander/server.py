@@ -174,13 +174,19 @@ class Handler(BaseHTTPRequestHandler):
         action, number, multi = data["action"], data["id"], self.server.hub.multi  # id: dell'evento per start, dell'invio per gli altri
         if type(number) is not int:
             raise TypeError
-        if action == "start":
-            board, text, targets = data["board"], data["text"], data["targets"]
-            if not (isinstance(board, str) and isinstance(text, str) and isinstance(targets, list) and all(isinstance(t, str) for t in targets)):
+        if action in ("start", "retry"):  # targets: a chi e con quale scheda; per retry solo chi cambia strada
+            targets = data["targets"] if action == "start" else data.get("targets", [])
+            if not (isinstance(targets, list) and all(isinstance(t, dict) and isinstance(t["to"], str) and isinstance(t["board"], str) for t in targets)):
                 raise TypeError
-            multi.start(board, number, text, targets)
-        elif action in ("stop", "retry"):
-            getattr(multi, action)(number)
+            routes = {t["to"].strip().upper(): t["board"] for t in targets}
+            if action == "retry":
+                multi.retry(number, routes)
+            elif isinstance(data["text"], str):
+                multi.start(number, data["text"], routes)
+            else:
+                raise TypeError
+        elif action == "stop":
+            multi.stop(number)
         else:
             raise ValueError("azione sconosciuta")
 

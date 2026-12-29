@@ -261,9 +261,9 @@ class DmrTest(unittest.TestCase):
         s = hub.snapshot()
         self.assertEqual((s["event"]["members"], s["event"]["levels"]["DMR1234"], s["event"]["levels"]["DMR77"]), (["N1CALL", "DMR77", "DMR1234"], "ok", "wait"))
         self.assertEqual((s["nodes"][0]["operator"], s["nodes"][0]["name"], s["dmr"]["names"]), (True, "GRUPPO 1 · 1234 Alfa", {"DMR1234": "Alfa"}))
-        self.assertEqual([r["call"] for r in recipients(hub.event, {}, "")], ["N1CALL"])  # a una radio DMR non si scrive
+        self.assertEqual([r["call"] for r in recipients(hub.event, [], [], [])], ["N1CALL"])  # a una radio DMR non si scrive
         with self.assertRaisesRegex(ValueError, "non riceve"):
-            hub.multi.start("dmr", number, "ciao", ["DMR77"])
+            hub.multi.start(number, "ciao", {"DMR77": "dmr"})
         hub.dmr_in_event(1, "1234", False)
         self.assertEqual(hub.event.members, ["N1CALL", "DMR77"])
         hub.change_event("add", number, calls="DMR16777215")  # l'ID più lungo
