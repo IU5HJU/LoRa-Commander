@@ -275,7 +275,7 @@ class RadioTest(unittest.TestCase):
 
             def play(card, wav):
                 sent.append((card, wav))
-                log.extend(f"[0.3] N0ME-8>APZLRC,{path}:>LoRa-Commander {mark}" for path in ("IR5X*,WIDE2-1", "IR5X,IR5P*", "WIDE1-1"))
+                log.extend(f"[0.3] N0ME-8>APZLRC,{path}:>LoRa-Commander {mark}" for path in ("IR5X,WIDE1*,WIDE2-1", "IR5P*,WIDE2-1", "IR5X,WIDE1,IR5P,WIDE2*", "WIDE1-1"))
                 log.append("[0.3] N0ME-8>APZLRC,IR9OLD*:>LoRa-Commander prova vecchia")
             mark = "prova abcd"
             levels = lambda: {"live": 3, "log": log}

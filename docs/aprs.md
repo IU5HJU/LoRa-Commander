@@ -138,7 +138,9 @@ entrambi, via CAT, scheda USB CM108 o VOX. Il CAT è facoltativo: senza, la freq
    C'è per il PTT su RTS o DTR e per il VOX.
 3. Si alza poco per volta finché la finestra dice quale ripetitore l'ha ripetuto. Più su non serve: il suono si distorce.
 
-**Stato:** la configurazione è provata senza radio; PTT e trasmissione **non sono ancora provati con una radio vera**.
+**Stato:** provato con una radio vera il 29 dicembre 2026, PTT su RTS della porta «Standard» di una CP2105: il pacchetto di prova è stato ripetuto
+da tre ripetitori. Con la scheda Burr-Brown il volume al 64% (-27 dB) non bastava, al 74% (-20 dB) sì. **Non ancora provati** con una radio vera:
+i messaggi degli operatori con la trasmissione accesa, e il PTT via CAT, CM108 e VOX.
 
 **CAT con Hamlib.** Serve `sudo apt install libhamlib-utils`. Nella stessa finestra si scelgono porta, radio e velocità; **Cerca la radio**
 prova a riconoscerla da sola (Yaesu). Con una CP2105 il CAT è la porta «Enhanced»; la «Standard» di solito è quella del PTT e per il CAT non si può scegliere.

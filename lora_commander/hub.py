@@ -318,16 +318,16 @@ class Hub:
             return self._repeated(board.driver.callsign, mark)
 
     def _repeated(self, callsign: str, mark: str, seconds: float = 12.0) -> List[str]:
-        """Chi ha ripetuto il pacchetto di prova: nel percorso è segnato con un asterisco."""
+        """Chi ha ripetuto il pacchetto di prova: nel percorso l'asterisco segna l'ultimo che l'ha ripetuto, e prima ci sono gli altri. WIDE1 e simili non sono stazioni."""
         found: List[str] = []
         limit = time.monotonic() + seconds
         while time.monotonic() < limit:
             for line in (direwolf.levels() or {}).get("log", []):
                 heard = re.match(r"\[[\d.]+\] " + re.escape(callsign) + r">([^:]+):", line)
                 if heard and mark in line:
-                    for hop in heard[1].split(",")[1:]:
-                        call = hop.rstrip("*")
-                        if hop.endswith("*") and call not in found:
+                    used, star, _ = heard[1].partition("*")
+                    for call in used.split(",")[1:] if star else []:
+                        if call not in found and not re.fullmatch(r"(?:WIDE|TRACE)\d(?:-\d)?", call):
                             found.append(call)
             if found:
                 limit = min(limit, time.monotonic() + 3)  # ancora un momento per gli altri
