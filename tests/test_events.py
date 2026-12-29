@@ -182,6 +182,8 @@ class EventTest(unittest.TestCase):
         self.assertEqual(see()[0], ["N2OP"])  # il nodo fisso copre il silenzio, e la nostra stazione non si cerca
         for calls in ("n1op-9", "N0ME-9"):
             self.hub.change_event("device", event.id, calls=calls)
+        self.assertEqual(see()[0], ["N2OP"])  # non tacevano: con il nuovo apparato hanno tempo per farsi sentire
+        event.joined = {c: now - 7200 for c in event.members}  # e se poi non lo fanno
         silent, operators, s = see()
         self.assertEqual((event.members, silent, operators), (["N1OP", "N2OP", "N0ME"], ["N1OP", "N2OP", "N0ME"], ["N0ME-9", "N1OP-9"]))
         self.assertEqual([d["id"] for d in s["event"]["heard"]["N1OP"]], ["N1OP-10", "N1OP-9"])
@@ -227,7 +229,7 @@ class EventTest(unittest.TestCase):
         event.added["N4OP"] -= 1860
         self.assertEqual(levels()["N4OP"], "alarm")
         self.hub.change_event("device", event.id, calls="N4OP-9")
-        self.assertEqual(levels()["N4OP"], "wait")
+        self.assertEqual(levels()["N4OP"], "alarm")  # taceva già: cambiare apparato non lo scusa
         again = self.store.events()[0].added  # dopo un riavvio si ritrova dalle operazioni
         self.assertAlmostEqual(again["N4OP"], now, delta=5)
         self.assertAlmostEqual(again["N1OP"], now - 7200, delta=5)
@@ -274,6 +276,24 @@ class EventTest(unittest.TestCase):
         self.assertEqual(levels(self.hub)["N2OP"], "alarm")
         event.joined["N1OP"] -= 76 * 60
         self.assertEqual(levels(self.hub)["N1OP"], "alarm")  # se continua a tacere l'allarme torna
+
+    def test_another_device_starts_over_unless_silent(self):
+        self.hub.change_event("open", name="X", calls="N1OP N2OP N3OP N4OP")
+        event, now = self.hub.event, time.time()
+        event.added = {c: now - 86400 for c in event.members}
+        event.joined = dict(event.added)
+        self.store._db.execute("UPDATE event_steps SET ts = ts - 86400")
+        for call, minutes in (("N1OP-7", 1), ("N1OP-9", 120), ("N2OP-7", 100), ("N2OP-9", 120), ("N3OP-7", 50), ("N3OP-9", 120), ("N4OP-7", 1)):
+            self.hub.boards["a"].node(Node("a", call, last_seen=now - minutes * 60))
+        levels = lambda hub: hub.snapshot()["event"]["levels"]
+        self.assertEqual(levels(self.hub), {"N1OP": "ok", "N2OP": "alarm", "N3OP": "warn", "N4OP": "ok"})
+        for call in ("N1OP-9", "N2OP-9", "N3OP-9", "N4OP-9"):  # il 9 di N4OP non si è mai sentito
+            self.hub.change_event("device", event.id, calls=call)
+        expected = {"N1OP": "wait", "N2OP": "alarm", "N3OP": "alarm", "N4OP": "wait"}
+        self.assertEqual(levels(self.hub), expected)
+        self.assertEqual(levels(Hub(BOARD, self.store)), expected)  # anche dopo un riavvio
+        self.assertEqual([s["action"] for s in self.store.event_steps(event.id)], ["open", "device_new", "device", "device", "device_new"])
+        self.assertTrue(self.hub.report(event.id)[1])
 
     def test_read_devices(self):
         self.assertEqual(read_devices("n1op-9, N1OP-7 N2OP N3OP-1 N3OP N4OP-"), {"N1OP": ["N1OP-9", "N1OP-7"], "N2OP": [], "N3OP": [], "N4OP": []})

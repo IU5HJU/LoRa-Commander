@@ -70,8 +70,9 @@ class Event:
         event.change("add", calls)
         return event
 
-    def change(self, action: str, text: str) -> None:
-        """add = fa parte dell'evento, block = si nasconde, remove = né l'uno né l'altro, device = cambia solo l'apparato seguito."""
+    def change(self, action: str, text: str, fresh: Iterable[str] = ()) -> None:
+        """add = fa parte dell'evento, block = si nasconde, remove = né l'uno né l'altro, device = cambia solo l'apparato seguito.
+        fresh: chi non era in silenzio, per cui con il nuovo apparato il conto riparte."""
         calls = read_devices(text)
         if not calls:
             raise ValueError("scrivi almeno un nominativo")
@@ -84,7 +85,8 @@ class Event:
         if len(members) + len(blocked) > MAX_CALLS:
             raise ValueError(f"troppi nominativi (massimo {MAX_CALLS})")
         self.members, self.blocked = members, blocked
-        self.start(action, calls, time.time())
+        self.start(action, {c: d for c, d in calls.items() if action != "device"}, time.time())
+        self.start("device_new", {c: d for c, d in calls.items() if action == "device" and c in fresh}, time.time())
         self.devices = {c: d for c, d in {**self.devices, **calls}.items() if d and c in members}
 
     def follows(self, device: Optional[str]) -> bool:
@@ -93,15 +95,14 @@ class Event:
         return call in self.members and (call not in self.devices or device in self.devices[call] or bool(RADIO.fullmatch(device)))
 
     def start(self, action: str, calls: Dict[str, List[str]], ts: float) -> None:
-        """Da quando si conta il silenzio: chi viene inserito ora, anche se c'era già, non è già in ritardo."""
+        """Da quando si conta il silenzio: chi viene inserito ora, anche se c'era già, non è già in ritardo.
+        Vale anche per chi cambia apparato (device_new), ma non se taceva già (device): così l'allarme non si spegne per sbaglio."""
         for call in list(self.added) if action == "reopen" else calls:
             if action in ("remove", "block"):
                 self.added.pop(call, None)
                 self.joined.pop(call, None)
                 continue
-            self.added[call] = ts
-            if action != "device":
-                self.joined[call] = ts
+            self.added[call] = self.joined[call] = ts
 
     def levels(self, contacts: dict, own: Iterable[str], now: float, warn: int, alarm: int) -> Dict[str, str]:
         """Stato di ogni operatore: "ok", "wait" (non ancora sentito, ma è presto), "warn" o "alarm" dopo quei minuti di silenzio.

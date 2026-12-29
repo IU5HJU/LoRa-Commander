@@ -285,7 +285,7 @@ class Store:
                            "devices": json.loads(r["devices"] or "{}")}) for r in rows]
         by_id = {e.id: e for e in events}
         for step in steps:
-            if step["event_id"] in by_id and step["action"] in ("open", "add", "remove", "block", "device", "reopen"):
+            if step["event_id"] in by_id and step["action"] in ("open", "add", "remove", "block", "device_new", "reopen"):
                 by_id[step["event_id"]].start(step["action"], read_devices(step["calls"]), step["ts"])
         return events
 

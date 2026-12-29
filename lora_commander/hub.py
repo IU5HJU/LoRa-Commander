@@ -598,6 +598,9 @@ class Hub:
         return next((e for e in self.events if e.closed is None), None)
 
     def change_event(self, action: str, event_id: Optional[int] = None, name: str = "", calls: str = "") -> None:
+        fresh = ()
+        if action == "device" and self.event:  # prima del cambio: chi è già in preallarme o in allarme ci resta
+            fresh = {c for c, level in self.snapshot()["event"]["levels"].items() if level in ("ok", "wait")}
         with self.lock:
             active = self.event
             if action in ("open", "reopen"):
@@ -620,7 +623,7 @@ class Hub:
             elif action in ("add", "block", "remove", "device"):
                 event = active
                 self._free_radios(action, calls)
-                event.change(action, calls)
+                event.change(action, calls, fresh)
             else:
                 raise ValueError("azione sconosciuta")
             self.store.save_event(event)
@@ -628,7 +631,10 @@ class Hub:
                 self.events.insert(0, event)
             devices = read_devices(calls) if action in ("open", "add", "block", "remove", "device") else {}
             touched = event.members if action == "reopen" else devices if action in ("open", "add", "device") else ()
-            self.store.event_step(event.id, action, [d for call, chosen in devices.items() for d in (touched and chosen or [call])])
+            groups = {action: devices} if action != "device" else {"device_new": {c: d for c, d in devices.items() if c in fresh}, "device": {c: d for c, d in devices.items() if c not in fresh}}
+            for step, chosen_by in groups.items():
+                if chosen_by or action != "device":
+                    self.store.event_step(event.id, step, [d for call, chosen in chosen_by.items() for d in (touched and chosen or [call])])
             if action in ("open", "reopen", "close") and not self.clock.state()["ok"]:
                 self.store.event_step(event.id, "clock", [])
             for node in self.nodes.values():  # da dove parte ogni operatore

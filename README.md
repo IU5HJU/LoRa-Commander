@@ -89,9 +89,10 @@ spesso si possono abbassare, ma mai sotto il loro intervallo: anche chi sta bene
 
 Preallarme e allarme hanno anche un avviso sulla mappa, in ogni scheda. I minuti si scrivono in **⚙ Impostazioni**, in alto a destra:
 valgono per tutte le postazioni e restano dopo un riavvio; se un evento è aperto, il cambio finisce nel registro. Chi non si è
-mai sentito risulta «in attesa del primo contatto»: il suo tempo parte da quando lo si aggiunge, si cambia il suo apparato o si
+mai sentito risulta «in attesa del primo contatto»: il suo tempo parte da quando lo si aggiunge o si
 riapre l'evento. Anche per chi si era già sentito, il silenzio di prima che lo si aggiungesse non conta: ha gli stessi minuti di tempo
-per farsi sentire.
+per farsi sentire. Aggiungerlo di nuovo, o cambiare il suo apparato, fa ripartire il conto; ma cambiare apparato a chi è già in preallarme
+o in allarme non lo scusa.
 
 In Impostazioni c'è anche la spunta **«Avvisa con suono e riquadro»**, spenta di base, per l'allarme rosso. Vale solo per il browser in
 cui la si mette. Suona una volta per ogni operatore che va in allarme; il riquadro resta fino a «Ho visto» o finché l'operatore non

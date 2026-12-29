@@ -16,7 +16,7 @@ from .quakes import by_radio
 
 BAD = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # caratteri vietati in XML
 ACTIONS = {"open": "Evento aperto", "reopen": "Evento riaperto", "close": "Evento chiuso", "add": "Aggiunti",
-           "block": "Bloccati", "remove": "Tolti", "device": "Apparato seguito", "limits": "Minuti di preallarme e allarme",
+           "block": "Bloccati", "remove": "Tolti", "device": "Apparato seguito", "device_new": "Apparato seguito", "limits": "Minuti di preallarme e allarme",
            "send": "Messaggio agli operatori", "send_retry": "Messaggio agli operatori, ritentato",
            "send_stop": "Messaggio agli operatori fermato, non inviato a",
            "point_add": "Punto aggiunto", "point_edit": "Punto modificato", "point_remove": "Punto tolto",
