@@ -10,7 +10,7 @@ from dataclasses import asdict, fields
 from typing import Iterable, List, Optional
 
 from .events import RECIPIENT, SENDER, Event, base as base_call, places, read_devices
-from .filters import DIRECT, TO_GROUP, Filter
+from .filters import DIRECT, TO_GROUP, Filter, TECHNICAL
 from .model import DELIVERY, Message, Node, Weather
 from .points import Point
 from .quakes import Quake
@@ -216,21 +216,21 @@ class Store:
         # di un invio agli operatori si prende solo il primo messaggio: nella pagina è uno solo
         recent = ("(SELECT * FROM messages WHERE sending IS NULL OR id IN (SELECT min(id) FROM messages WHERE sending IS NOT NULL"
                   f" GROUP BY sending) ORDER BY id DESC LIMIT {SEARCHED})")
-        first = recent.replace("WHERE sending IS NULL OR", "WHERE copy_of IS NULL AND (sending IS NULL OR").replace(" ORDER BY id DESC", ") ORDER BY id DESC")  # senza i doppioni
+        first = recent.replace("WHERE sending IS NULL OR", f"WHERE copy_of IS NULL AND NOT ({TECHNICAL} AND {RECIPIENT} NOT IN {places(own)}) AND (sending IS NULL OR").replace(" ORDER BY id DESC", ") ORDER BY id DESC")  # senza i doppioni e i messaggi tecnici
         with self._lock:
             rows = self._db.execute(f"SELECT *, {ask} AS ask FROM {first} WHERE {base} AND {view} ORDER BY id DESC"
-                                    " LIMIT ?", (*ask_args, *args, *view_args, limit)).fetchall()
+                                    " LIMIT ?", (*ask_args, *own, *args, *view_args, limit)).fetchall()
             hidden = self._db.execute(f"SELECT count(*) FROM {first} WHERE ts >= ? AND NOT {base}",
-                                      (since, *args)).fetchone()[0]
+                                      (*own, since, *args)).fetchone()[0]
             groups = self._db.execute(f"SELECT recipient FROM {first} WHERE {TO_GROUP} GROUP BY recipient"
-                                      " ORDER BY count(*) DESC LIMIT 30").fetchall()
+                                      " ORDER BY count(*) DESC LIMIT 30", own).fetchall()
             contacts = dict(self._db.execute(f"SELECT upper(sender) || iif(internet, ' net', '') AS device, max(ts) FROM {recent} WHERE {SENDER} IN"
                                              f" {places(event.members)} GROUP BY device", event.members)) if event else {}
             # la conferma di consegna la manda l'apparato del destinatario: è un contatto, anche se non dice che il messaggio è stato letto
             confirmed = dict(self._db.execute("SELECT upper(recipient) || iif(status_net, ' net', '') AS device, max(status_ts) FROM messages WHERE direction = 'tx'"
                                               " AND status = 'delivered' AND upper(status_by) = upper(recipient) AND status_ts IS NOT NULL AND ts >= ?"
                                               " GROUP BY device", (since - STATUS_AGE,))) if event else {}
-            senders = self._db.execute(f"SELECT DISTINCT sender FROM {first} WHERE {ask}", ask_args).fetchall()
+            senders = self._db.execute(f"SELECT DISTINCT sender FROM {first} WHERE {ask}", (*own, *ask_args)).fetchall()
         for device, ts in confirmed.items():
             contacts[device] = max(ts, contacts.get(device, 0))
         messages = [dict(r) for r in reversed(rows)]

@@ -8,6 +8,8 @@ from urllib.parse import parse_qs
 TO_ALL = "(coalesce(recipient, '') IN ('', '*'))"
 TO_GROUP = "(coalesce(recipient, '') <> '' AND coalesce(recipient, '') NOT GLOB '*[^0-9]*')"
 DIRECT = f"(NOT {TO_ALL} AND NOT {TO_GROUP})"
+# Descrizione della telemetria APRS, che ripetitori e stazioni mandano di continuo: nell'elenco non serve. Una diretta a noi si vede lo stesso.
+TECHNICAL = ("(direction = 'rx' AND coalesce(recipient, '') <> '' AND (text GLOB 'PARM.*' OR text GLOB 'UNIT.*' OR text GLOB 'EQNS.*' OR text GLOB 'BITS.[01]*'))")
 MAX_GROUPS = 50
 
 

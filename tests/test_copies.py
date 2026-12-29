@@ -46,6 +46,17 @@ class CopiesTest(unittest.TestCase):
     def test_our_own_coming_back(self):
         self.assertEqual(self.shown(tx(), rx("net", 228, True, "prova", "N0ME-8", "N1OP-9")), [("prova", [("vhf", False), ("net", True)])])
 
+    def test_technical_messages(self):
+        parm = "PARM.RX Avg 10m,TX Avg 10m"
+        hidden = [rx(text=t, sender="N3RPT", to="N3RPT") for t in (parm, "UNIT.erlang,erlang", "EQNS.0,1,0", "BITS.11111111,Prova")]
+        self.assertEqual(self.shown(*hidden), [])
+        shown = (rx(text=parm), rx(text=parm, to=None), rx(text="UNITI. si parte", to="N3OP"), rx(text="parm. minuscolo", to="N3OP"))
+        self.assertEqual(len(self.shown(*shown)), 4)  # diretti a noi, a tutti, testo normale
+        store = Store()
+        for m in hidden:
+            store.add(m)
+        self.assertEqual((len(store.last()), store.filtered(Filter(), ["N0ME-8"], 0)["hidden"]), (4, 0))
+
     def test_nothing_is_lost(self):
         hub = Hub([{"id": "vhf", "driver": "simulator"}, {"id": "net", "driver": "simulator"}], Store())
         hub.change_event("open", name="Piena", calls="N1OP")

@@ -67,6 +67,9 @@ le provenienze, per esempio «APRS 144.800 + APRS da Internet»; per rispondere 
 «risentito da…». Vale se mittente, destinatario e testo sono uguali, entro 5 minuti (10 per i nostri). Se qualcuno scrive due volte la stessa
 cosa per la stessa strada, i messaggi restano due. Le copie restano in archivio.
 
+**Messaggi tecnici.** I ripetitori APRS mandano di continuo la descrizione della loro telemetria (`PARM.`, `UNIT.`, `EQNS.`, `BITS.`): nell'elenco
+non si vede, ma resta in archivio. Un messaggio diretto a noi si vede sempre, qualunque cosa contenga.
+
 Toccando un messaggio ricevuto si risponde a chi l'ha scritto. Dalla scheda **Diretti** non si può inviare senza
 destinatario, per non scrivere a tutti per sbaglio.
 
