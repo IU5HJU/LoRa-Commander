@@ -104,17 +104,29 @@ class Event:
                 continue
             self.added[call] = self.joined[call] = ts
 
-    def levels(self, contacts: dict, own: Iterable[str], now: float, warn: int, alarm: int) -> Dict[str, str]:
+    def levels(self, contacts: dict, own: Iterable[str], now: float, warn: int, alarm: int,
+               net: Optional[dict] = None, lost: Optional[float] = None, back: Optional[float] = None) -> Dict[str, str]:
         """Stato di ogni operatore: "ok", "wait" (non ancora sentito, ma è presto), "warn" o "alarm" dopo quei minuti di silenzio.
-        Il silenzio di prima che lo si aggiungesse non conta. Cambiare apparato a chi già tace invece non lo scusa."""
+        Il silenzio di prima che lo si aggiungesse non conta. Cambiare apparato a chi già tace invece non lo scusa.
+
+        net: contatti da Internet; lost e back: quando Internet è mancata e quando è tornata. Chi si sentiva solo da lì è "unknown", non
+        verificabile, e non passa mai ad allarme da solo: siamo noi a non sentirlo. Tornata Internet, ha il tempo del preallarme per farsi risentire."""
         own = {c.upper() for c in own if c}
+        net = net or {}
         ours = {base(c) for c in own}  # la nostra stazione non va cercata, un nostro apparato scelto per il campo sì
         out = {}
         for call in self.members:
-            heard = contacts.get(call)
+            by_radio, by_net = contacts.get(call), net.get(call)
+            heard = max(by_radio or 0, by_net or 0) or None
+            # Quando Internet è mancata si sentiva da lì e non via radio, e da allora non si è più sentito.
+            blind = bool(lost and by_net and by_net >= lost - alarm * 60 and by_net <= (back or now) and (by_radio or 0) < lost - warn * 60)
+            if blind and back:
+                heard = max(heard, back)
             minutes = (now - (max(heard, self.joined.get(call, self.opened)) if heard else self.added.get(call, self.opened))) / 60
             if call in ours and set(self.devices.get(call, own)) <= own:
                 out[call] = "ok"
+            elif blind and (not back or now - back <= warn * 60):
+                out[call] = "unknown"
             else:
                 out[call] = "alarm" if minutes > alarm else "warn" if minutes > warn else "ok" if heard and (now - heard) / 60 <= warn else "wait"
         return out

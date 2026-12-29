@@ -13,6 +13,7 @@ from pathlib import Path
 from .archive import FOLDER
 from .drivers.meshcom_bt import list_nodes
 from .hub import Hub
+from .internet import Probe
 from .maps import open_map
 from .server import DEFAULT_LOGIN, Server
 from .storage import Store
@@ -57,7 +58,7 @@ def main(argv=None) -> int:
         tiles = open_map(path) if path else None
         store = Store(args.db)
         hub = Hub(boards, store, positions=positions, zone=zone, radio_file=Path(args.config).with_name("radio.json") if args.config else None,
-                  radioid_file=Path(args.config).with_name("radioid.db") if args.config else None, archive=Path(args.db).resolve().with_name(FOLDER))
+                  radioid_file=Path(args.config).with_name("radioid.db") if args.config else None, archive=Path(args.db).resolve().with_name(FOLDER), probe=Probe())
         server = Server((args.host, args.port), hub, tiles, login)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         print(f"lora-commander: avvio non riuscito: {exc!r}", file=sys.stderr)

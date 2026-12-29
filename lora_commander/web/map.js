@@ -8,8 +8,9 @@
   const COLORS = ["#00639b", "#b3261e", "#2e7d32", "#7b4fa8", "#a15c00", "#006a6a"];
   let pack = null, ready = false, mode = localStorage.getItem("mapMode") || "auto";
   let view = { lat: 42.5, lon: 12.5, zoom: 5 }, moved = false;
-  const GRAVITY = ["", "ok", "wait", "warn", "alarm"];
+  const GRAVITY = ["", "ok", "wait", "unknown", "warn", "alarm"];
   let pinned = 0, restricted = false, silentAfter = 0;
+  let offline = false, tried = Date.now();
   let points = [], colors = {}, ok = 0, failed = 0, queued = false;
   const cache = new Map();
 
@@ -254,14 +255,17 @@
     if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); }
   }
 
+  // Senza Internet lo sfondo passa da solo alla mappa di zona e poi torna: i dati restano quelli della mappa Internet, fermi.
+  const blind = () => offline || (failed >= 2 && !ok);
   function background() {
     if (mode === "grid") return { kind: "grid", note: "" };
-    if (mode === "osm") return { kind: "osm", note: failed >= 2 && !ok ? "Senza Internet: scegli «Quadrati»" : "" };
+    const down = mode === "osm" && blind();
+    if (mode === "osm" && !down) return { kind: "osm", note: "" };
     const b = pack && pack.bounds;
     if (pack && view.zoom >= pack.minzoom && (!b || (view.lon >= b[0] && view.lon <= b[2] && view.lat >= b[1] && view.lat <= b[3])))
-      return { kind: "zone", note: "" };
+      return { kind: "zone", note: down ? "Senza Internet: sfondo di zona, dati di Internet fermi" : "" };
     const why = pack ? "Fuori dalla zona caricata" : "Nessuna mappa di zona";
-    return { kind: "grid", note: why + ": quadrati" };  // mai lo sfondo da Internet: per quello c'è la sua mappa
+    return { kind: "grid", note: (down ? "Senza Internet. " : "") + why + ": quadrati" };  // mai lo sfondo da Internet: per quello c'è la sua mappa
   }
 
   function tile(kind, z, x, y) {
@@ -327,13 +331,13 @@
 
   // Operatore dell'evento: verde se si sente, rosso se non si sente più, grigio un suo apparato spento mentre un altro si sente.
   // Radio DMR: un colore solo loro, mai il rosso degli operatori in silenzio; grigie dopo un'ora.
-  const pointColor = p => LoRaText.dmrBoard(p.board_id) && !p.operator ? (now - p.last_seen > 3600 ? "#6b7280" : "#00838f") : !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.level === "alarm" ? "#b3261e" : p.level === "warn" ? "#f2c200" : now - Math.max(p.last_seen, p.confirmed || 0) > silentAfter ? "#6b7280" : "#1b7f3b";
+  const pointColor = p => LoRaText.dmrBoard(p.board_id) && !p.operator ? (now - p.last_seen > 3600 ? "#6b7280" : "#00838f") : !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.level === "alarm" ? "#b3261e" : p.level === "warn" ? "#f2c200" : p.level === "unknown" ? "#7b3fa0" : now - Math.max(p.last_seen, p.confirmed || 0) > silentAfter ? "#6b7280" : "#1b7f3b";
   const dmrShown = n => !LoRaText.dmrBoard(n.board_id) || dmrOn || n.operator;  // un operatore non sparisce mai
   function pointName(p) {
     const name = (p.name || p.node_id) + (p.internet ? " (" + (p.network ? p.network + ", " : "") + "Internet)" : "");
     if (LoRaText.dmrBoard(p.board_id) && !p.operator) return name + (now - p.last_seen > 600 ? " · " + age(now - p.last_seen) : "");
     if (!p.operator || p.own) return name;
-    return (p.level === "alarm" || p.level === "warn" ? "⚠ " : "") + name + " · " + (p.confirmed > p.last_seen ? "conferma " + age(now - p.confirmed) : age(now - p.last_seen)) + (p.located && Math.max(p.last_seen, p.confirmed || 0) - p.located > 600 ? " · posizione di " + age(now - p.located) : "");
+    return (p.level === "alarm" || p.level === "warn" ? "⚠ " : p.level === "unknown" ? "? " : "") + name + " · " + (p.confirmed > p.last_seen ? "conferma " + age(now - p.confirmed) : age(now - p.last_seen)) + (p.located && Math.max(p.last_seen, p.confirmed || 0) - p.located > 600 ? " · posizione di " + age(now - p.located) : "");
   }
   function drawPoint(p, x, y) {
     if (p.internet && !p.own && !p.operator) {  // da Internet: tante, quindi un punto piccolo e il nome solo da vicino
@@ -366,7 +370,7 @@
     if (bg.kind === "grid") drawGrid(w, h, left, top);
     else if (bg.kind === "zone" && pack.vector) vector.draw(g, pack, view.zoom, w, h, left, top, dpr);
     else drawTiles(bg.kind, w, h, left, top);
-    if (mode === "osm" && weatherOn && layer) {
+    if (mode === "osm" && !blind() && weatherOn && layer) {
       if (Date.now() - layerChecked > LAYER_CHECK) checkLayer();
       if (layerTime) { g.globalAlpha = .6; drawTiles("layer", w, h, left, top); g.globalAlpha = 1; }
     }
@@ -427,7 +431,7 @@
     points.filter(p => p.operator).forEach(place);  // gli operatori dell'evento stanno sopra a tutto, meteo compreso
     drawInfo();
     noteBox.textContent = bg.note;
-    credit.textContent = bg.kind === "zone" ? pack.attribution : bg.kind === "osm" ? "© OpenStreetMap contributors" + (legendBox.hidden ? "" : " · meteo: Radar-DPC, Protezione Civile (CC BY-SA)") + (mode === "osm" && (quakesOn || volcanoesOn) ? " · " + [quakesOn && "terremoti", volcanoesOn && "vulcani"].filter(Boolean).join(" e ") + ": INGV (CC BY 4.0)" : "") + (mode === "osm" && riversOn ? " · fiumi: Regione Toscana (posizioni CC BY-SA)" : "") : "";
+    credit.textContent = bg.kind === "zone" ? pack.attribution + (mode === "osm" && riversOn ? " · fiumi: Regione Toscana (posizioni CC BY-SA)" : "") : bg.kind === "osm" ? "© OpenStreetMap contributors" + (legendBox.hidden ? "" : " · meteo: Radar-DPC, Protezione Civile (CC BY-SA)") + (mode === "osm" && (quakesOn || volcanoesOn) ? " · " + [quakesOn && "terremoti", volcanoesOn && "vulcani"].filter(Boolean).join(" e ") + ": INGV (CC BY 4.0)" : "") + (mode === "osm" && riversOn ? " · fiumi: Regione Toscana (posizioni CC BY-SA)" : "") : "";
   }
 
   function fit() {
@@ -599,7 +603,9 @@
     // onlyEvent: nella scheda Evento si vedono solo gli operatori e la nostra stazione.
     update(state, onlyEvent) {
       colors = Object.fromEntries(state.boards.map((b, i) => [b.id, COLORS[i % COLORS.length]]));
-      const hadNone = !points.length;
+      const hadNone = !points.length, was = offline;
+      offline = state.net.kind === "internet";
+      if (was && !offline || !offline && blind() && Date.now() - tried > 60000) { tried = Date.now(); ok = failed = layerChecked = 0; cache.clear(); }  // si riprova lo sfondo
       now = state.now; weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes; roads = state.roads; rivers = state.rivers; marks = state.event ? state.event.points : [];
       silentAfter = state.settings.silence_warn * 60;
       dmrButton.hidden = !state.boards.some(b => LoRaText.dmrBoard(b.id));

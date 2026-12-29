@@ -90,6 +90,7 @@ class Store:
                              " lat REAL, lon REAL, note TEXT, created REAL, changed REAL, removed REAL)")
             self._db.execute("CREATE TABLE IF NOT EXISTS event_rivers (event_id INTEGER, code TEXT, name TEXT, PRIMARY KEY (event_id, code))")
             self._db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+            self._db.execute("CREATE TABLE IF NOT EXISTS last_known (name TEXT PRIMARY KEY, data TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS quakes (id INTEGER PRIMARY KEY, ts REAL, data TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS volcanoes (id INTEGER PRIMARY KEY, ts REAL, data TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS roads (id INTEGER PRIMARY KEY, ts REAL, data TEXT)")
@@ -400,6 +401,16 @@ class Store:
     def settings(self) -> dict:
         with self._lock:
             return {r["key"]: json.loads(r["value"]) for r in self._db.execute("SELECT * FROM settings")}
+
+    def last_known(self, name: str):
+        """Ultimi dati presi da Internet: dopo un riavvio Internet può non esserci."""
+        with self._lock:
+            row = self._db.execute("SELECT data FROM last_known WHERE name = ?", (name,)).fetchone()
+        return json.loads(row["data"]) if row else None
+
+    def keep_known(self, name: str, data) -> None:
+        with self._lock, self._db:
+            self._db.execute("INSERT OR REPLACE INTO last_known (name, data) VALUES (?, ?)", (name, json.dumps(data)))
 
     def save_settings(self, values: dict) -> None:
         with self._lock, self._db:

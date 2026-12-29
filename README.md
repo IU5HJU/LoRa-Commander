@@ -90,6 +90,7 @@ nelle altre schede ci sono tutti. Le etichette del meteo restano, si tolgono con
 | Verde | operatore sentito di recente |
 | Giallo con ⚠ | **preallarme**: non si sente da oltre 45 minuti |
 | Rosso con ⚠ | **allarme**: non si sente da oltre 75 minuti |
+| Viola con ? | **non verificabile**: manca Internet e si sentiva solo da lì. Non è un allarme, ma va chiamato via radio |
 | Grigio | un suo apparato che non si sente, mentre un altro sì |
 
 MeshCom di fabbrica manda la posizione ogni 30 minuti: a 45 ne è mancata una, a 75 due di fila. Se gli apparati in campo trasmettono più
@@ -162,6 +163,19 @@ Regole:
 - Chi è bloccato sparisce solo dalla scheda Evento. Nulla si cancella: il resto si trova in **Tutto**, e una riga dice
   quanti messaggi sono fuori dall'evento.
 - Il nominativo che arriva via radio non è verificato: chiunque può trasmettere con un nominativo altrui.
+
+## Quando manca Internet
+
+Il programma controlla ogni minuto se c'è Internet. Se manca, in alto compare **un solo avviso viola**: da quando, a che ora sono fermi i fiumi e
+quali operatori non si possono più verificare.
+
+- **Operatori.** Chi si sentiva solo da Internet diventa viola, «non verificabile», e **non passa mai ad allarme da solo**: siamo noi a non
+  sentirlo più. Chi si sentiva via radio segue le regole di sempre, preallarme e allarme. Basta risentirlo via radio e torna verde.
+- **Quando Internet torna**, chi è viola ha il tempo del preallarme per farsi risentire; dopo valgono le regole di sempre.
+- **Fiumi, terremoti e vulcani** restano gli ultimi scaricati, con la loro età, anche dopo un riavvio. Con un evento aperto i fiumi si
+  aggiornano anche se nessuno guarda la pagina. I nuovi superamenti di soglia però non si possono sapere.
+- **La mappa Internet** passa da sola allo sfondo di zona, e torna a OpenStreetMap quando può.
+- Se è fermo solo APRS-IS, l'avviso lo dice e gli operatori seguono le stesse regole.
 
 ## L'orologio
 

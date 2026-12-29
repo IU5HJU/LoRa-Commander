@@ -6,7 +6,9 @@ Dati Internet: INGV, https://terremoti.ingv.it/webservices_and_software (CC BY 4
 from __future__ import annotations
 
 import math
+import logging
 import re
+import sqlite3
 import threading
 import time
 import urllib.request
@@ -18,6 +20,7 @@ from typing import List, Optional
 from .places import find_town
 
 SHOWN = 3 * 86400  # si mostrano gli ultimi tre giorni
+log = logging.getLogger("lora_commander")
 ALARM_MAG, ALARM_KM, ALARM_AGE = 4.0, 150, 86400  # si avvisa per quelli via radio, forti, vicini e dell'ultimo giorno
 INTERNET = "INGV (Internet)"
 URL = ("https://webservices.ingv.it/fdsnws/event/1/query?starttime={}&minlat=35&maxlat=48&minlon=6&maxlon=19&minmag=2"
@@ -216,7 +219,9 @@ def download() -> List[Quake]:
 class Feed:
     """Ultimi dati INGV. Si scaricano solo se qualcuno guarda la mappa Internet, al massimo ogni `every` secondi."""
 
-    def __init__(self, read=download, every: float = 120.0):
+    def __init__(self, read=download, every: float = 120.0, keep=None):
+        """keep(dati, ora) li salva: si chiama quando cambiano, e comunque ogni ora."""
+        self._keep, self._kept = keep, 0.0
         self.every = every
         self._read, self._lock, self._next, self._busy = read, threading.Lock(), 0.0, False
         self.items: list = []
@@ -241,7 +246,14 @@ class Feed:
             items, failed = self._read(), False
         except (OSError, ValueError, HTTPException):
             items, failed = None, True
+        now = time.time()
+        if items is not None and self._keep and (items != self.items or now - self._kept > 3600):
+            self._kept = now
+            try:
+                self._keep(items, now)
+            except (sqlite3.Error, TypeError) as error:  # non salvati: quelli appena arrivati valgono lo stesso
+                log.warning("ultimi dati da Internet non salvati: %s", error)
         with self._lock:
             if items is not None:
-                self.items, self.time = items, time.time()
+                self.items, self.time = items, now
             self.failed, self._busy, self._next = failed, False, time.monotonic() + (min(self.every, 60) if failed else self.every)

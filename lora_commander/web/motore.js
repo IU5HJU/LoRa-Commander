@@ -43,6 +43,7 @@ function show() {
     ...(copy ? [row("Chiavetta USB", (copy.time ? "ultima copia dell'archivio " + ago(copy.time) : "ancora nessuna copia dell'archivio") + (copy.message ? " · " + copy.message : ""), T.backupLate(s))] : []),
     ...(s.disk ? [row("Spazio sulla SD", "liberi " + T.gigabytes(s.disk.free) + " su " + T.gigabytes(s.disk.total) + (s.disk.days ? " · " + (s.disk.days === 1 ? "1 giornata archiviata" : s.disk.days + " giornate archiviate") : "")
       + (s.disk.error ? " · archivio delle posizioni: " + s.disk.error : ""), T.diskLow(s) || s.disk.error)] : []),
+    row("Internet", s.net.ok === null ? "controllo…" : s.net.ok ? "c'è" + (s.net.back ? ", tornata " + ago(s.net.back) : "") : (s.net.kind === "aprs" ? "APRS da Internet fermo" : "manca") + ", dal " + new Date(s.net.lost * 1000).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }), s.net.ok === false),
     row("Orologio del Raspberry", s.clock.ok ? "sincronizzato" : "non sincronizzato: gli orari possono essere sbagliati", !s.clock.ok),
     row("Terremoti, INGV", feed(s.quake_feed), s.quake_feed && s.quake_feed.failed),
     row("Vulcani, INGV", feed(s.volcano_feed), s.volcano_feed && s.volcano_feed.failed),

@@ -39,6 +39,7 @@
   </form>
 </dialog>
 <div id="clock" role="alert" hidden></div>
+<div id="net" role="alert" hidden></div>
 <div id="alarm" role="alert" hidden></div>
 <main>
   <div class="map-panel">
@@ -218,7 +219,19 @@ function showClock(s) {
   $("clock").hidden = !text;
   $("clock").className = wrong.length ? "wrong" : "";
   if ($("clock").textContent !== text) $("clock").textContent = text;
-  document.documentElement.style.setProperty("--clock", $("clock").offsetHeight + "px");  // la mappa si accorcia: i suoi avvisi restano in vista
+  document.documentElement.style.setProperty("--clock", $("clock").offsetHeight + $("net").offsetHeight + "px");  // la mappa si accorcia: i suoi avvisi restano in vista
+}
+
+// Un solo avviso quando manca Internet: che cosa è fermo e chi non si può più verificare.
+function showNet(s) {
+  const n = s.net, lost = s.event ? s.event.members.filter(c => s.event.levels[c] === "unknown").map(c => LoRaText.member(s, c)) : [];
+  const when = ts => (new Date(ts * 1000).toDateString() === new Date(s.now * 1000).toDateString() ? "" : new Date(ts * 1000).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" }) + " ") + clock(ts);
+  const f = s.river_feed, who = lost.length ? " Non verificabili, si sentivano solo da Internet: " + lost.join(", ") + ". " + (lost.length === 1 ? "Chiamalo" : "Chiamali") + " via radio." : "";
+  const text = n.ok === false ? "⚠ " + (n.kind === "aprs" ? "APRS da Internet fermo" : "Senza Internet") + " dalle " + when(n.lost) + "." +
+      (n.kind === "aprs" ? "" : f && f.time ? " Fiumi fermi alle " + when(f.time) + ": nuovi superamenti non fanno suonare l'avviso." : " Nessun dato sui fiumi.") + who
+    : lost.length ? "Internet è tornata alle " + when(n.back) + ": si aspetta di risentire " + lost.join(", ") + "." : "";
+  $("net").hidden = !text;
+  if ($("net").textContent !== text) $("net").textContent = text;
 }
 
 let drawnMessages = "";
@@ -250,11 +263,11 @@ function show(s) {
   const up = s.boards.filter(b => b.status === "online").length;
   $("summary").textContent = "Motore · " + up + " di " + s.boards.length + " schede online";
   // Il dettaglio sta nella pagina Motore: qui si dicono solo i problemi.
-  const copy = s.backup, troubles = s.boards.filter(b => b.status !== "online").map(b => "scheda «" + b.name + "» non collegata" + (b.error ? ": " + b.error : "") + (b.last_contact ? ", ultimo dato " + LoRaMap.age(s.now - b.last_contact) : ""));
+  const copy = s.backup, troubles = s.boards.filter(b => b.status !== "online" && !(b.internet && s.net.ok === false)).map(b => "scheda «" + b.name + "» non collegata" + (b.error ? ": " + b.error : "") + (b.last_contact ? ", ultimo dato " + LoRaMap.age(s.now - b.last_contact) : ""));
   if (LoRaText.backupLate(s)) troubles.push("copia su chiavetta: " + (copy.message || "") + (copy.time ? (copy.message ? ", " : "") + "l'ultima è di " + LoRaMap.age(s.now - copy.time) : ""));
   if (LoRaText.diskLow(s)) troubles.push("spazio sulla SD quasi finito: restano " + LoRaText.gigabytes(s.disk.free));
   if (s.disk && s.disk.error) troubles.push("archivio delle posizioni: " + s.disk.error);
-  if (LoRaMap.internet) for (const [feed, what] of [[s.quake_feed, "terremoti"], [s.volcano_feed, "vulcani"]])
+  if (LoRaMap.internet && s.net.kind !== "internet") for (const [feed, what] of [[s.quake_feed, "terremoti"], [s.volcano_feed, "vulcani"]])
     if (feed && feed.failed) troubles.push(what + ": INGV non raggiungibile" + (feed.time ? ", in mappa i dati di " + LoRaMap.age(s.now - feed.time) : ""));
   const trouble = troubles.length ? "⚠ " + troubles.join(" · ") : "";
   if ($("engine-note").textContent !== trouble) $("engine-note").textContent = trouble;
@@ -282,12 +295,13 @@ function show(s) {
   const away = !s.event || LoRaMap.internet ? [] : s.event.members.filter(c => { const o = LoRaMap.operator(s, c); return o.place && o.place !== o.shown; });
   $("map-online").hidden = !away.length;
   $("map-online").textContent = "Posizione più recente solo sulla mappa Internet: " + away.join(", ");
+  showNet(s);
   showClock(s);
   filters.update(s);
   rivers.follow(s);
   alarm.update(s);
   // Un avviso che non può suonare va detto: qui i dati vengono da Internet, che in emergenza può mancare.
-  const stuck = rivers.trouble(s);
+  const stuck = s.net.kind === "internet" && s.river_feed && s.river_feed.failed ? "" : rivers.trouble(s);  // lo dice già l'avviso in alto
   $("river-alarm-state").hidden = !stuck; $("river-alarm-state").textContent = stuck;
   $("quake-alarm-place").hidden = s.own_position || !$("quake-alarm-on").checked;
   // Solo le stazioni in giallo o rosso; tutte le misure sono sulla mappa e nella pagina Motore.

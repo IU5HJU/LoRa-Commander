@@ -26,6 +26,7 @@ from .archive import Archive, days
 from .report import event_report
 from .filters import Filter
 from .multisend import MultiSend, recipients
+from .internet import AGAIN, EVERY, Link
 from . import afsk, aprs, backup, direwolf, dmr, points, quakes, radio, rivers, roads, settings, volcanoes
 from .places import locator
 from .radioid import RadioId
@@ -174,7 +175,7 @@ class Board:
 class Hub:
     def __init__(self, boards: Iterable[dict], store: Store, first_delay: float = 1.0, max_delay: float = 60.0,
                  positions: Optional[dict] = None, zone: str = "Europe/Rome", radio_file: Optional[Path] = None,
-                 radioid_file: Optional[Path] = None, archive: Optional[Path] = None):
+                 radioid_file: Optional[Path] = None, archive: Optional[Path] = None, probe=None):
         self.store = store
         self.lock, self.ptt_test = threading.Lock(), threading.Lock()
         self.nodes: Dict[Tuple[str, str, bool], Node] = {}
@@ -200,11 +201,19 @@ class Hub:
         self.dmr_lock, self.tuner = threading.Lock(), None
         self.clock = Clock()
         self.quakes = store.quakes_since(time.time() - quakes.SHOWN)
-        self.feed = quakes.Feed()
+        self.feed = quakes.Feed(keep=self._keeper("terremoti"))
         self.volcanoes = store.volcanoes_since(time.time() - volcanoes.KEEP)
         self.roads = store.roads_since(time.time() - roads.KEEP)
-        self.vona = quakes.Feed(volcanoes.download, volcanoes.EVERY)
-        self.rivers = quakes.Feed(rivers.download, rivers.EVERY)
+        self.vona = quakes.Feed(volcanoes.download, volcanoes.EVERY, self._keeper("vulcani"))
+        self.rivers = quakes.Feed(rivers.download, rivers.EVERY, self._keeper("fiumi"))
+        for feed, name, kind in ((self.feed, "terremoti", quakes.Quake), (self.vona, "vulcani", volcanoes.Notice), (self.rivers, "fiumi", rivers.River)):
+            try:
+                saved = store.last_known(name)
+                if saved:
+                    feed.items, feed.time = [kind(**item) for item in saved["items"]], saved["time"]
+            except (ValueError, TypeError, KeyError) as error:  # salvati da un'altra versione
+                log.warning("%s salvati non leggibili: %s", name, error)
+        self.probe, self.link = probe, Link(store.last_known("internet"))  # probe() dice se c'è Internet; senza, non si controlla
         self.river_held: Dict[str, int] = {}
         self.zone = ZoneInfo(zone)  # per gli orari del registro: quella del Raspberry può essere un'altra
         self.archive = Archive(archive, store, self.zone) if archive else None
@@ -555,6 +564,8 @@ class Hub:
         self.radioid.start(self._stop, self._radioid_changed)
         if self.archive:
             threading.Thread(target=self._rotate, name="archivio", daemon=True).start()
+        if self.probe:
+            threading.Thread(target=self._watch, name="internet", daemon=True).start()
         for board in self.boards.values():
             if dmr.is_board(board.id):
                 continue
@@ -741,6 +752,33 @@ class Hub:
     def event_days(self, event: Event) -> List[date]:
         return days(event.opened, event.closed or time.time(), self.zone)
 
+    def _keeper(self, name: str):
+        return lambda items, now: self.store.keep_known(name, {"time": now, "items": [asdict(i) for i in items]})
+
+    def _missing(self) -> str:
+        """Che cosa manca di Internet: tutto, solo APRS-IS, o niente."""
+        if not self.probe():
+            return "internet"
+        boards = [b for b in self.boards.values() if b.driver.internet]
+        return "aprs" if boards and all(b.status != "online" and b.error for b in boards) else ""
+
+    def _watch(self) -> None:
+        """Controlla se c'è Internet. Con un evento aperto tiene aggiornati i fiumi anche se nessuno guarda la pagina: serviranno se poi manca."""
+        saved, wait = 0.0, 1.0
+        while not self._stop.wait(wait):
+            try:
+                changed, now = self.link.update(self._missing()), time.time()
+                if changed:
+                    log.warning("Internet: %s", {"": "c'è", "internet": "manca", "aprs": "manca APRS-IS"}[self.link.kind])
+                if changed or self.link.ok and now - saved > 600:
+                    self.store.keep_known("internet", self.link.saved())
+                    saved = now
+                if self.event and self.link.ok:
+                    self.rivers.get()
+            except Exception as exc:  # il controllo non deve mai fermarsi
+                log.warning("controllo di Internet: %s", exc)
+            wait = EVERY if self.link.ok else AGAIN
+
     def _rotate(self) -> None:
         """Ogni ora: le giornate vecchie degli eventi passano nell'archivio a giorni."""
         wait = 120.0
@@ -816,8 +854,8 @@ class Hub:
             for call, ts in [*((n["node_id"], n["last_seen"]) for n in far if n["operator"]), *found["contacts_net"].items()]:
                 if event.follows(call):
                     via_net[base(call)] = max(ts, via_net.get(base(call), 0))
-            levels = event.levels({c: max(ts or 0, via_net.get(c, 0)) or None for c, ts in contacts.items()}, calls, now,
-                                  self.settings["silence_warn"], self.settings["silence_alarm"])
+            levels = event.levels(contacts, calls, now,
+                                  self.settings["silence_warn"], self.settings["silence_alarm"], via_net, self.link.lost, self.link.back)
             confirmed = {}  # chi ha risposto con una conferma di consegna, e quando
             for call, ts in found["confirmed"].items():
                 if event.follows(call):
@@ -862,6 +900,6 @@ class Hub:
                 "rivers": [{**asdict(r), "state": r.state, "trend": r.trend} for r in levels_now] if internet else [],
                 "river_alarms": river_alarms, "river_times": {r.code: r.ts for r in levels_now if r.level is not None},
                 "river_feed": self.rivers.state() if internet or watch_rivers else None,
-                "now": now, "clock": self.clock.state(), "backup": backup.state(), "disk": self.disk(), "boards": boards, "nodes": nodes + far, "weather": weather,
+                "now": now, "clock": self.clock.state(), "net": self.link.state(), "backup": backup.state(), "disk": self.disk(), "boards": boards, "nodes": nodes + far, "weather": weather,
                 "dmr": self.dmr_state(), "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}
