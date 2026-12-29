@@ -5,7 +5,7 @@ Riferimento: APRS Protocol Reference 1.0.1. Le posizioni sono confrontate nelle 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Optional
 
 
@@ -37,17 +37,21 @@ def passcode(callsign: str) -> int:
     return code & 0x7FFF
 
 
+GENERIC = re.compile(r"(?:WIDE|TRACE|RELAY)\d?(?:-\d+)?")
+
+
 @dataclass
 class Frame:
     source: str
     destination: str
     path: List[str]
     info: bytes
+    repeated: List[str] = field(default_factory=list)  # chi l'ha già ripetuto, senza i nomi generici come WIDE1
 
 
 @dataclass
 class Packet:
-    kind: str  # "position", "message" o "other"
+    kind: str  # "position", "message", "ack", "rej" (ricevute, con number) o "other"
     sender: str
     lat: Optional[float] = None
     lon: Optional[float] = None
@@ -66,18 +70,20 @@ def _address(raw: bytes) -> str:
 
 
 def parse_frame(data: bytes) -> Frame:
-    addresses, offset = [], 0
+    addresses, used, offset = [], [], 0
     while True:
         block = data[offset:offset + 7]
         if len(block) < 7 or len(addresses) > 10:
             raise ValueError("indirizzi AX.25 non validi")
         addresses.append(_address(block))
+        if len(addresses) > 2 and block[6] & 0x80:  # bit «già ripetuto»
+            used.append(addresses[-1])
         offset += 7
         if block[6] & 1:
             break
     if len(addresses) < 2 or data[offset:offset + 2] != b"\x03\xf0":
         raise ValueError("non è una trama UI")
-    return Frame(addresses[1], addresses[0], addresses[2:], data[offset + 2:])
+    return Frame(addresses[1], addresses[0], addresses[2:], data[offset + 2:], [c for c in used if not GENERIC.fullmatch(c)])
 
 
 def build_frame(source: str, destination: str, path: List[str], info: bytes) -> bytes:
@@ -94,8 +100,8 @@ def build_frame(source: str, destination: str, path: List[str], info: bytes) -> 
     return bytes(out) + b"\x03\xf0" + info
 
 
-def message_info(addressee: str, text: str) -> bytes:
-    return f":{addressee:<9}:{text}".encode("utf-8")
+def message_info(addressee: str, text: str, number: str = "") -> bytes:
+    return f":{addressee:<9}:{text}{'{' + number if number else ''}".encode("utf-8")
 
 
 def parse(frame: Frame) -> Packet:
@@ -129,6 +135,9 @@ def _content(sender: str, destination: str, info: bytes, depth: int) -> Packet:
         return (match and _position(match[1].strip(), text[match.end():])) or other
     if kind == ":" and len(text) > 10 and text[10] == ":":
         addressee, body = text[1:10].strip(), text[11:]
+        receipt = re.fullmatch(r"(ack|rej)(\w{1,5})(?:\}\w{0,2})?\s*", body)
+        if receipt and addressee != sender:
+            return Packet(receipt[1], sender, addressee=addressee, number=receipt[2])
         if addressee == sender or re.match(r"(ack|rej)\w{1,5}\}?", body):
             return other  # definizioni di telemetria e ricevute
         body, _, number = body.partition("{")

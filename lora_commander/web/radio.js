@@ -67,7 +67,7 @@
     $("radio-port").replaceChildren(...radio.ports.map(p => option(p.path, p.device + (p.role === "ptt" ? " (Standard)" : p.role === "cat" ? " (Enhanced)" : ""))));
     if (best) $("radio-port").value = best.path;
     $("radio-ptt").value = r.ptt; $("radio-tx").checked = r.tx; serial();
-    $("radio-tx-text").textContent = "Permetti la trasmissione: chi apre la pagina potrà inviare messaggi APRS" + (now ? " come " + now.callsign : "");
+    $("radio-tx-text").textContent = "Permetti la trasmissione: chi apre la pagina potrà inviare messaggi APRS" + (now ? " come " + now.callsign : "") + ", e a chi ci scrive parte da sola la ricevuta";
   }
   async function fill() {
     fillRadio();
@@ -98,7 +98,7 @@
   $("radio-ptt").onchange = serial;
   $("radio-save").onclick = async () => {
     const tx = $("radio-tx").checked;
-    if (tx && !radio.radio.tx && !confirm("Accendo la trasmissione: chi apre la pagina potrà far trasmettere la radio. Continuare?")) return;
+    if (tx && !radio.radio.tx && !confirm("Accendo la trasmissione: chi apre la pagina potrà far trasmettere la radio, e la radio risponderà da sola con la ricevuta ai messaggi diretti a noi. Continuare?")) return;
     if (await post({ action: "radio", audio: $("radio-card").value || null, ptt: $("radio-ptt").value, port: $("radio-ptt").value.match(/RTS|DTR/) ? $("radio-port").value : null, tx }, "", "radio-message"))
       $("radio-message").textContent = "Salvata. L'ascolto riparte entro un minuto.";
   };

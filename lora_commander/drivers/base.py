@@ -23,7 +23,8 @@ class Sink(Protocol):
     def network_time(self, ts: float) -> None:
         """Ora trasmessa dalla rete radio (secondi Unix), da consegnare appena arriva: serve a controllare l'orologio."""
 
-    def delivery(self, radio_id: str, status: str, by: Optional[str] = None, new_id: Optional[str] = None) -> None:
+    def delivery(self, radio_id: str, status: str, by: Optional[str] = None, new_id: Optional[str] = None,
+                 internet: bool = False) -> None:
         """Stato (model.DELIVERY) del messaggio inviato con quel codice; new_id è il codice dato dalla scheda.
 
         Aspetta la fine di un invio in corso: non va chiamata dal thread di cui send_text attende la risposta.

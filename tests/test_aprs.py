@@ -2,6 +2,7 @@
 import socket
 import threading
 import unittest
+from unittest import mock
 
 from lora_commander import aprs
 from lora_commander.drivers.aprs import FEND, AprsDriver, kiss_decode, kiss_encode
@@ -39,7 +40,7 @@ class ParserTest(unittest.TestCase):
     def test_messages_and_garbage(self):
         message = packet(":N0CALL-9 :ciao{12")
         self.assertEqual((message.addressee, message.text, message.number), ("N0CALL-9", "ciao", "12"))
-        for info in ("", "!", "!99", "=/abc", "`abcde>/x", ":N0CALL-9 :ack12", ">solo stato", ";corto"):
+        for info in ("", "!", "!99", "=/abc", "`abcde>/x", ":N0CALL-9 :ackabcdefg", ">solo stato", ";corto"):
             self.assertEqual(packet(info, "PPPPPP").kind, "other", info)
 
     def test_frame_and_kiss_round_trip(self):
@@ -79,7 +80,11 @@ class DriverTest(unittest.TestCase):
             data = heard + position + heard  # la seconda copia è quella ripetuta da un digipeater
             connection.sendall(data[:5])
             connection.sendall(data[5:])
-            sent.append(connection.recv(1024))
+            while True:
+                data = connection.recv(1024)
+                if not data:
+                    return
+                sent.append(data)
 
         def rigctld(connection):
             with connection:
@@ -100,9 +105,60 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(hub.boards["r"].driver.info, "144.800 MHz")
         self.assertEqual(commands[:3], ["F 144800000", "M PKTFM 0", "f"])
         hub.send("r", "risposta", "n0call-2")
-        wait_for(lambda: sent)
-        frame = aprs.parse_frame(kiss_decode(sent[0].strip(FEND)))
-        self.assertEqual(frame.info, b":N0CALL-2 :risposta")
+        wait_for(lambda: len(sent) == 2)
+        first, second = (aprs.parse_frame(kiss_decode(data.strip(FEND))).info for data in sent)
+        self.assertEqual(first, b":N0CALL-2 :ack1")  # una sola ricevuta per le due copie
+        self.assertRegex(second, rb"^:N0CALL-2 :risposta\{\d{1,3}$")
+
+    def test_repeated_then_delivered(self):
+        hub = Hub([{"id": "r", "driver": "aprs", "options": {"callsign": "N0CALL-9", "tx": True}}], Store())
+        board, sent = hub.boards["r"], []
+        driver = board.driver
+        driver._sock, driver._sink = mock.Mock(sendall=lambda data: sent.append(aprs.parse_frame(kiss_decode(data.strip(FEND))))), board
+
+        def hear(source, path, info, used=0):
+            raw = bytearray(aprs.build_frame(source, "APZTST", path, info))
+            for n in range(used):  # bit «già ripetuto»
+                raw[14 + 7 * n + 6] |= 0x80
+            driver.handle(bytes(raw), board)
+        state = lambda: next((m.status, m.status_by) for m in hub.store.last() if m.direction == "tx")
+        hub.send("r", "ciao", "n0call-2")
+        info = sent[0].info
+        number = info.split(b"{")[1]
+        wait_for(lambda: state() == ("accepted", None))
+        hear("N0CALL-9", ["WIDE1-1"], info)  # la nostra trama senza ripetitori non dice niente
+        self.assertEqual(state()[0], "accepted")
+        hear("N0CALL-9", ["IR0AAA", "WIDE1", "IR0BBB", "WIDE2"], info, 4)
+        self.assertEqual(state(), ("heard", "IR0AAA"))
+        for source, text in (("N0CALL-3", b"ack" + number), ("N0CALL-2", b"ack0"), ("N0CALL-2", b"ack")):  # di un altro, o di un altro messaggio
+            hear(source, [], b":N0CALL-9 :" + text)
+            self.assertEqual(state()[0], "heard", text)
+        hear("N0CALL-2", [], b":N0CALL-8 :ack" + number)
+        self.assertEqual(state()[0], "heard")
+        hear("N0CALL-2", [], b":N0CALL-9 :ack" + number + b"}")
+        self.assertEqual(state(), ("delivered", "N0CALL-2"))
+        self.assertEqual([m.text for m in hub.store.last() if m.direction == "rx"], ["ack"])  # le ricevute non sono messaggi
+        hub.send("r", "a tutti")
+        self.assertEqual(sent[-1].info, b":BLN0     :a tutti")  # un bollettino non ha numero
+
+    def test_automatic_receipt(self):
+        driver, sent = AprsDriver("r", {"callsign": "N0CALL-9", "tx": True}), []
+        driver._sock = mock.Mock(sendall=lambda data: sent.append(aprs.parse_frame(kiss_decode(data.strip(FEND))).info))
+        hear = lambda info, path=(): driver.handle(aprs.build_frame("N0CALL-2", "APZTST", list(path), info), mock.Mock())
+        with mock.patch("lora_commander.drivers.aprs.time.time") as clock:
+            clock.return_value = 1000.0
+            hear(b":N0CALL-9 :ciao{ab}")
+            hear(b":N0CALL-9 :ciao{ab}")
+            self.assertEqual(sent, [b":N0CALL-2 :ackab}"])
+            for n in range(1, 10):  # insiste
+                clock.return_value = 1000.0 + 20 * n
+                hear(b":N0CALL-9 :ciao{ab}")
+            self.assertEqual(len(sent), 5)
+            for info, path in ((b":N0CALL-8 :altro{1", ()), (b":N0CALL-9 :senza numero", ()), (b":BLN1     :tutti{2", ()), (b":N0CALL-9 :rete{3", ("TCPIP",)), (b":N0CALL-9 :ack12", ())):
+                hear(info, path)
+            driver.use(False)
+            hear(b":N0CALL-9 :spenta{4")
+        self.assertEqual(len(sent), 5)
 
     def test_transmission_is_off_unless_enabled(self):
         driver = AprsDriver("r", {})

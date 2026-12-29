@@ -139,8 +139,9 @@ entrambi, via CAT, scheda USB CM108 o VOX. Il CAT è facoltativo: senza, la freq
 3. Si alza poco per volta finché la finestra dice quale ripetitore l'ha ripetuto. Più su non serve: il suono si distorce.
 
 **Stato:** provato con una radio vera il 29 dicembre 2026, PTT su RTS della porta «Standard» di una CP2105: il pacchetto di prova è stato ripetuto
-da tre ripetitori. Con la scheda Burr-Brown il volume al 64% (-27 dB) non bastava, al 74% (-20 dB) sì. **Non ancora provati** con una radio vera:
-i messaggi degli operatori con la trasmissione accesa, e il PTT via CAT, CM108 e VOX.
+da tre ripetitori. Con la scheda Burr-Brown il volume al 64% (-27 dB) non bastava, al 74% (-20 dB) sì. Anche un messaggio scritto dalla
+pagina è stato ripetuto da un digipeater. **Non ancora provati** con una radio vera: numero, conferma di consegna e ricevuta automatica (aggiunti dopo),
+e il PTT via CAT, CM108 e VOX.
 
 **CAT con Hamlib.** Serve `sudo apt install libhamlib-utils`. Nella stessa finestra si scelgono porta, radio e velocità; **Cerca la radio**
 prova a riconoscerla da sola (Yaesu). Con una CP2105 il CAT è la porta «Enhanced»; la «Standard» di solito è quella del PTT e per il CAT non si può scegliere.
@@ -218,6 +219,10 @@ rete di casa fidata (la pagina è in HTTP, non cifrata).
 Dire Wolf accetta collegamenti KISS da tutta la rete: chiudere la porta 8001 nel firewall.
 
 - Senza destinatario il testo parte come bollettino `BLN0`; con un nominativo è un messaggio APRS.
-- Non si inviano né si aspettano le ricevute (ack): chi manda un messaggio numerato lo ripeterà.
+- Un messaggio a un nominativo parte numerato: sotto si legge **Ripetuto da** (il primo digipeater da cui lo si risente) e poi **Consegnato**,
+  quando l'apparato risponde con la ricevuta (ack). La consegna vale come contatto dell'operatore. Un messaggio non viene ritrasmesso da solo.
+- A chi scrive al nostro nominativo via radio si risponde **da soli** con la ricevuta, altrimenti ripeterebbe il messaggio. Solo a trasmissione
+  accesa: una ogni 15 secondi al massimo, e non più di cinque per messaggio.
+- Una ricevuta che arriva solo da Internet, o dopo un riavvio del programma, non viene abbinata al messaggio.
 - Non si trasmette ancora la propria posizione.
 - Sono gestite le trame AX.25 «UI» (APRS). Il packet connesso (BBS) non c'è.

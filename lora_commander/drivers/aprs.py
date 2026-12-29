@@ -5,6 +5,7 @@ La trasmissione è spenta finché in options non c'è "tx": true con il proprio 
 from __future__ import annotations
 
 import logging
+import random
 import re
 import socket
 import threading
@@ -24,6 +25,9 @@ DESTINATION = "APZLRC"  # APZ = programma sperimentale
 RIG_SECONDS = 15.0
 REPEAT_SECONDS = 30.0
 RETRY_SECONDS = 1800.0  # chi manda un messaggio numerato lo ripete finché non riceve la ricevuta
+ACK_SECONDS = 15.0  # lo stesso messaggio arriva anche dai ripetitori: una sola ricevuta per volta
+ACK_MOST = 5  # e poche in tutto: se non arrivano, insistere occupa solo la frequenza
+PENDING_SECONDS = 3600.0
 QUIET_SECONDS = 300.0  # da Internet arriva sempre qualcosa: un silenzio così lungo è un guasto
 
 
@@ -69,6 +73,10 @@ class AprsDriver(Driver):
             raise ValueError(f"scheda {board_id}: modo radio non valido")
         self._sock: Optional[socket.socket] = None
         self._lock = threading.Lock()
+        self._sink: Optional[Sink] = None
+        self._number = random.randrange(1000)
+        self._pending: dict = {}  # numero del messaggio inviato -> (destinatario, ref, quando)
+        self._acked: dict = {}  # ricevute mandate: (mittente, numero) -> [quando, quante]
         self._seen: dict = {}  # messaggi recenti: i digipeater li ripetono
 
     def use(self, tx: bool) -> None:
@@ -87,7 +95,7 @@ class AprsDriver(Driver):
                 if hasattr(socket, option):
                     sock.setsockopt(level, getattr(socket, option), value)
             tuned, next_rig, buffer = False, 0.0, b""
-            self._sock = sock
+            self._sock, self._sink = sock, sink
             try:
                 heard = time.monotonic()
                 if not self.internet:  # collegati a Dire Wolf non vuol dire collegati ad APRS-IS: si aspetta il primo pacchetto
@@ -147,8 +155,14 @@ class AprsDriver(Driver):
             if reading:
                 reading.internet, reading.network = internet, network
                 sink.weather(reading)
+        if own and not internet and packet.kind == "message" and frame.repeated:
+            self._outcome(packet.number, packet.addressee, "heard", frame.repeated[0], sink)
+        if packet.kind in ("ack", "rej") and packet.addressee == self.callsign and not own:
+            self._outcome(packet.number, packet.sender, "delivered" if packet.kind == "ack" else "failed", packet.sender, sink, internet)
         if packet.kind != "message" or own:
             return
+        if packet.number and packet.addressee == self.callsign and not internet:
+            self._acknowledge(packet.sender, packet.number, now)
         key = (packet.sender, packet.addressee, packet.text, packet.number)
         self._seen = {k: t for k, t in self._seen.items() if now - t < (RETRY_SECONDS if k[3] else REPEAT_SECONDS)}
         if key in self._seen:
@@ -165,7 +179,40 @@ class AprsDriver(Driver):
             raise ValueError("destinatario non valido")
         if any(c in "{|~" or not c.isprintable() for c in text):
             raise ValueError("il testo APRS non può contenere { | ~ o caratteri di controllo")
-        frame = aprs.build_frame(self.callsign, DESTINATION, self.path, aprs.message_info(addressee, text))
+        number = ""
+        if to and ref and re.search(r"[A-Z]", addressee):  # a una stazione: con il numero, il suo apparato risponde con la ricevuta
+            now = time.time()
+            self._number = self._number % 999 + 1
+            number = str(self._number)
+            self._pending = {k: v for k, v in self._pending.items() if now - v[2] < PENDING_SECONDS}
+            self._pending[number] = (addressee, ref, now)
+        self._transmit(aprs.message_info(addressee, text, number))
+        if number and self._sink:  # non da qui: aspetterebbe la fine di questo invio
+            threading.Timer(0.2, self._sink.delivery, (ref, "accepted")).start()
+        return self.callsign
+
+    def _outcome(self, number: str, station: str, status: str, by: str, sink: Sink, internet: bool = False) -> None:
+        """Un nostro messaggio ripetuto da un digipeater, o la risposta del destinatario."""
+        to, ref, _ = self._pending.get(number, ("", "", 0))
+        if ref and station == to:
+            sink.delivery(ref, status, by=by, internet=internet)
+
+    def _acknowledge(self, sender: str, number: str, now: float) -> None:
+        """Ricevuta automatica, solo a trasmissione accesa: senza, chi ci scrive ripete il messaggio."""
+        if not self.tx:
+            return
+        self._acked = {k: v for k, v in self._acked.items() if now - v[0] < RETRY_SECONDS}
+        last, times = self._acked.get((sender, number), (0.0, 0))
+        if now - last < ACK_SECONDS or times >= ACK_MOST:
+            return
+        self._acked[sender, number] = (now, times + 1)
+        try:
+            self._transmit(aprs.message_info(sender, "ack" + number))
+        except (NotConnected, ValueError) as exc:
+            log.warning("scheda %s: ricevuta non inviata: %s", self.board_id, exc)
+
+    def _transmit(self, info: bytes) -> None:
+        frame = aprs.build_frame(self.callsign, DESTINATION, self.path, info)
         with self._lock:
             sock = self._sock
             if sock is None:
@@ -174,4 +221,3 @@ class AprsDriver(Driver):
                 sock.sendall(kiss_encode(frame))
             except OSError as exc:
                 raise NotConnected(f"invio non riuscito: {exc}") from exc
-        return self.callsign
