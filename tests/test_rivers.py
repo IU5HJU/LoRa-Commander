@@ -100,7 +100,7 @@ class RiverTest(unittest.TestCase):
         self.assertIsNone(hub.snapshot(watch_rivers=True)["river_alarms"])
         wait_for(lambda: hub.rivers.failed)
         s = hub.snapshot(watch_rivers=True)
-        self.assertEqual((s["river_alarms"], s["river_feed"], s["river_times"]), (None, {"time": None, "failed": True}, {}))
+        self.assertEqual((s["river_alarms"], s["river_feed"], s["river_times"]), (None, {"time": None, "failed": True, "radio": None}, {}))
 
 
 class EventRiversTest(unittest.TestCase):

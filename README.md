@@ -177,6 +177,9 @@ quali operatori non si possono più verificare.
 - **La mappa Internet** passa da sola allo sfondo di zona, e torna a OpenStreetMap quando può.
 - Se è fermo solo APRS-IS, l'avviso lo dice e gli operatori seguono le stesse regole.
 
+**Bollettini via radio**: una stazione ponte che ha ancora Internet può mandare fiumi, operatori e terremoti a una centrale isolata, ogni 15 minuti o in
+Tempo Reale. L'allarme dei fiumi torna a suonare. Provato fra due programmi, **non ancora in radio**: vedi [docs/bollettini.md](docs/bollettini.md).
+
 ## L'orologio
 
 Il Raspberry non ha una pila: senza Internet, dopo uno spegnimento, riparte con un'ora vecchia, e con lei tutti gli orari di

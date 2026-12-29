@@ -26,6 +26,11 @@
     <div class="label muted" id="dmr-note"></div>
     <div class="tools"><button type="button" id="dmr-all" class="quiet">Aggiungi all'evento tutte le radio ricevute</button><span id="dmr-all-message" class="label" role="alert"></span></div>
     <div id="dmr-radios"></div></section>
+  <section id="bulletins" hidden><h2>Bollettini via radio</h2>
+    <div class="label muted">Per una centrale senza Internet. Il ponte manda fiumi, operatori dell'evento e terremoti; la centrale li riceve.</div>
+    <label class="alarm-option" id="bulletin-live-row"><input type="checkbox" id="bulletin-live"> <span>Tempo Reale: il ponte trasmette di continuo, prima le novità e poi tutto a rotazione. Spento: ogni 15 minuti, e subito se si supera una soglia</span></label>
+    <div id="bulletin-message" class="label" role="alert"></div>
+    <div id="bulletin-boards"></div></section>
   <section><h2>Archivio e fonti Internet</h2><div class="panel rows" id="sources"></div></section>
   <div class="tools">
     <input id="search" type="search" placeholder="Cerca stazione, luogo, strada o vulcano" aria-label="Cerca" autocomplete="off">
@@ -80,6 +85,7 @@
 </dialog>
 <script src="texts.js"></script>
 <script src="motore.js"></script>
+<script src="bulletins.js"></script>
 <script src="dmr.js"></script>
 <script src="radio.js"></script>
 </body>

@@ -228,7 +228,7 @@ function showNet(s) {
   const when = ts => (new Date(ts * 1000).toDateString() === new Date(s.now * 1000).toDateString() ? "" : new Date(ts * 1000).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" }) + " ") + clock(ts);
   const f = s.river_feed, who = lost.length ? " Non verificabili, si sentivano solo da Internet: " + lost.join(", ") + ". " + (lost.length === 1 ? "Chiamalo" : "Chiamali") + " via radio." : "";
   const text = n.ok === false ? "⚠ " + (n.kind === "aprs" ? "APRS da Internet fermo" : "Senza Internet") + " dalle " + when(n.lost) + "." +
-      (n.kind === "aprs" ? "" : f && f.time ? " Fiumi fermi alle " + when(f.time) + ": nuovi superamenti non fanno suonare l'avviso." : " Nessun dato sui fiumi.") + who
+      (n.kind === "aprs" ? "" : LoRaText.bridged(s) ? " Fiumi via radio dal ponte " + f.radio.bridge + ", bollettino delle " + when(f.radio.heard) + ": l'avviso funziona." : f && f.time ? " Fiumi fermi alle " + when(f.time) + ": nuovi superamenti non fanno suonare l'avviso." : " Nessun dato sui fiumi.") + who
     : lost.length ? "Internet è tornata alle " + when(n.back) + ": si aspetta di risentire " + lost.join(", ") + "." : "";
   $("net").hidden = !text;
   if ($("net").textContent !== text) $("net").textContent = text;
@@ -317,7 +317,7 @@ function show(s) {
   const lost = [...s.quakes.filter(q => q.radio && q.lat === null && s.now - q.ts < 86400).map(LoRaMap.quakeLines), ...s.volcanoes.filter(v => v.radio && v.lat === null).map(LoRaMap.volcanoLines)];
   $("lost-section").hidden = !lost.length;
   $("lost-list").replaceChildren(...lost.map(([title, ...rest]) => el("div", "", el("div", "body", el("div", "title", title), ...rest.map(t => el("div", "label muted", t))))));
-  const feedNote = (feed, who) => !feed ? "" : feed.failed ? ": " + who + " non raggiungibile" + (feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : "")
+  const feedNote = (feed, who) => !feed ? "" : feed.failed && feed.radio && LoRaText.bridged(s) ? ", via radio dal ponte " + feed.radio.bridge + ", bollettino di " + LoRaMap.age(s.now - feed.radio.heard) : feed.failed ? ": " + who + " non raggiungibile" + (feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : "")
     : feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : ": scarico…";
   // Fiumi: tutte le stazioni, con la spunta per seguirle (rivers.js).
   const levels = LoRaMap.riversHere(), over = levels.filter(r => r.state === "first" || r.state === "second").length;
@@ -341,11 +341,11 @@ const alarm = RadioAlarm($("alarm"), el, [
       return { keys: [s.event.id + ":" + c], name: LoRaText.member(s, c), text: last ? "ultimo contatto " + LoRaMap.age(s.now - last) : "mai sentito",
         age: place ? "ultima posizione: " + place.node_id + (place.internet ? " (Internet)" : "") : "posizione sconosciuta", fresh: true, show: () => { if (shown) LoRaMap.show(shown); } };
     }) },
-  { storage: "riverAlarm", title: "⚠ Fiumi oltre soglia (dati da Internet, non validati)", active: () => rivers.active(), note: $("river-alarm-note"),
+  { storage: "riverAlarm", title: "⚠ Fiumi oltre soglia (dati da Internet o dal ponte, non validati)", active: () => rivers.active(), note: $("river-alarm-note"),
     items: s => s.river_alarms && s.river_alarms.filter(rivers.has).map(r => {
       const [, , ...rest] = LoRaMap.riverLines(r), metres = LoRaMap.metres;
       return { keys: r.number === 2 ? [r.code + ":1", r.code + ":2"] : [r.code + ":1"], name: (r.river ? r.river + " · " : "") + r.name + (r.level === null ? "" : ": " + metres(r.level) + (r.trend > 0 ? " ↑" : r.trend < 0 ? " ↓" : "")),
-        text: "soglia " + r.number + " (" + metres(r.limit) + ")" + (r.level !== null && r.level < r.limit ? ": tornato appena sotto" : " superata"), age: rest.join(" · "),
+        text: "soglia " + r.number + (r.limit === null ? "" : " (" + metres(r.limit) + ")") + (r.level !== null && r.limit !== null && r.level < r.limit ? ": tornato appena sotto" : " superata"), age: rest.join(" · "),
         fresh: s.now - r.ts <= 7200, show: () => { if (!LoRaMap.internet) document.querySelector("[data-mode=osm]").click(); LoRaMap.showRiver(r); refresh(); } };
     }) },
   { storage: "weatherAlarm", title: "⚠ Meteo: situazione grave", check: $("alarm-on"), note: $("alarm-note"),

@@ -19,6 +19,7 @@ from .model import Message, Node, Weather
 from .storage import Store
 from .cat import Cat
 from .drivers.aprs import DESTINATION, AprsDriver
+from .drivers.bulletin import BulletinDriver
 from .drivers.dmr import DmrDriver, Tuner
 from .clock import Clock
 from .events import DMR, Event, base, read_devices
@@ -38,6 +39,8 @@ WEATHER_KEEP = 30 * 86400  # e dopo questo tempo si cancellano dall'archivio
 POSITION_KEEP = 90 * 86400  # una posizione vale per il meteo anche se la stazione non la ripete da tempo
 NEWER = 300  # secondi: sotto, la posizione via radio e quella da Internet sono lo stesso annuncio
 INTERNET_AGE = 3 * 3600  # le stazioni sentite da Internet sono molte: si tengono poco e solo in memoria
+COVERED = 2400  # un operatore di cui il ponte parla da meno di così è seguito: i bollettini sono ogni 15 minuti
+BRIDGE = "ponte"  # rete delle stazioni arrivate con i bollettini
 SAVE_SECONDS = 600  # la posizione di una stazione ferma si riscrive al massimo ogni 10 minuti
 
 log = logging.getLogger("lora_commander")
@@ -127,6 +130,14 @@ class Board:
                 items.append(item)
             save(item)
 
+    def bulletin(self, central) -> None:
+        """Gli operatori sentiti dal ponte diventano stazioni; fiumi e terremoti si uniscono in snapshot."""
+        for call, data in list(central.operators.items()):
+            known = self.hub.nodes.get((self.id, call, True))
+            if not known or known.last_seen < data["ts"]:
+                self.node(Node(self.id, call, name=call, last_seen=data["ts"], lat=data["lat"], lon=data["lon"], internet=True, network=BRIDGE))
+        self.hub.keep_bulletins(central)
+
     def network_time(self, ts: float) -> None:
         self.hub.clock.network_time(ts)
 
@@ -213,6 +224,7 @@ class Hub:
                     feed.items, feed.time = [kind(**item) for item in saved["items"]], saved["time"]
             except (ValueError, TypeError, KeyError) as error:  # salvati da un'altra versione
                 log.warning("%s salvati non leggibili: %s", name, error)
+        self.bulletins_live, self.bulletins_kept = store.settings().get("bulletins_live") is True, 0.0
         self.probe, self.link = probe, Link(store.last_known("internet"))  # probe() dice se c'è Internet; senza, non si controlla
         self.river_held: Dict[str, int] = {}
         self.zone = ZoneInfo(zone)  # per gli orari del registro: quella del Raspberry può essere un'altra
@@ -245,6 +257,13 @@ class Hub:
                 road = board and roads.from_text(board.network(bool(m["internet"])), m["sender"], m["text"], m["ts"], self.zone)
                 if road:
                     board.road(road, bool(m["internet"]))
+        for driver in self._bulletins("bridge"):
+            driver.source, driver.live = self.bulletin_data, lambda: self.bulletins_live
+        if self.central:
+            try:
+                self.central.load(store.last_known("bollettini"))
+            except (KeyError, TypeError) as error:
+                log.warning("bollettini salvati non leggibili: %s", error)
         aprs_boards = [b.driver for b in self.boards.values() if isinstance(b.driver, AprsDriver)]
         for driver in aprs_boards:
             driver.peers = aprs_boards
@@ -752,6 +771,50 @@ class Hub:
     def event_days(self, event: Event) -> List[date]:
         return days(event.opened, event.closed or time.time(), self.zone)
 
+    # ---- bollettini via radio, per quando Internet non c'è (bulletin.py)
+    def _bulletins(self, role: str) -> list:
+        return [b.driver for b in self.boards.values() if isinstance(b.driver, BulletinDriver) and b.driver.role == role]
+
+    @property
+    def central(self):
+        return next((d.central for d in self._bulletins("central")), None)
+
+    def keep_bulletins(self, central) -> None:
+        if time.monotonic() - self.bulletins_kept > 300:  # in Tempo Reale arrivano di continuo: la SD non si consuma
+            self.bulletins_kept = time.monotonic()
+            self.store.keep_known("bollettini", central.saved())
+
+    def change_bulletins(self, data: dict) -> None:
+        if type(data["live"]) is not bool:
+            raise TypeError
+        self.store.save_settings({"bulletins_live": data["live"]})
+        self.bulletins_live = data["live"]
+
+    def bulletin_data(self) -> dict:
+        """Che cosa manda il ponte: i fiumi, gli operatori dell'evento aperto qui, i terremoti dell'ultimo giorno."""
+        now, people = time.time(), {}
+        with self.lock:
+            event, nodes = self.event, list(self.nodes.values())
+        for n in nodes:
+            if event and n.lat is not None and not n.own and n.network != BRIDGE and not dmr.is_board(n.board_id) and now - n.last_seen < INTERNET_AGE and self.counts(event, n.board_id, n.node_id):
+                call = n.node_id.upper()
+                if call not in people or people[call][3] < n.last_seen:
+                    people[call] = (call, n.lat, n.lon, n.last_seen)
+        strong = [q for q in self.feed.get() if now - q.ts < 86400 and q.mag >= 2.5 and q.lat is not None]
+        return {"rivers": self.rivers.get(), "operators": list(people.values()), "quakes": sorted(strong, key=lambda q: -q.ts)[:15]}
+
+    def _lost(self, event: Event):
+        """Da quando non si può verificare ogni operatore: chi è nei bollettini del ponte si segue da lì, finché il ponte si sente."""
+        central, lost = self.central, self.link.lost
+        if not central or not lost or self.link.back:
+            return lost
+        listed = {}
+        for call, data in list(central.operators.items()):
+            if event.follows(call):
+                listed[base(call)] = max(data["listed"], listed.get(base(call), 0))
+        now = time.time()
+        return {c: lost if listed.get(c, 0) <= lost else None if now - listed[c] < COVERED else listed[c] for c in event.members}
+
     def _keeper(self, name: str):
         return lambda items, now: self.store.keep_known(name, {"time": now, "items": [asdict(i) for i in items]})
 
@@ -779,6 +842,11 @@ class Hub:
                 log.warning("controllo di Internet: %s", exc)
             wait = EVERY if self.link.ok else AGAIN
 
+    @staticmethod
+    def _bridged(central, now: float) -> list:
+        return [quakes.Quake(q["ts"], q["mag"], q["depth"], q["place"], q["lat"], q["lon"], origins=[{"network": "INGV, dal ponte " + central.bridge, "station": "", "ts": q["ts"], "internet": True}])
+                for q in list(central.quakes.values()) if q["ts"] > now - quakes.SHOWN] if central else []
+
     def _rotate(self) -> None:
         """Ogni ora: le giornate vecchie degli eventi passano nell'archivio a giorni."""
         wait = 120.0
@@ -803,6 +871,7 @@ class Hub:
         """internet: la pagina mostra la mappa Internet, quindi si aggiungono i terremoti presi dalla rete.
         watch_rivers: segue almeno un idrometro: l'avviso vale con qualunque mappa."""
         now = time.time()
+        central = self.central
         with self.lock:
             event = replace(self.event) if self.event else None  # una copia: un'altra postazione può cambiarlo
             past = [{"id": e.id, "name": e.name, "opened": e.opened, "days": [str(d) for d in self.event_days(e)]} for e in self.events if e.closed is not None][:5]
@@ -855,7 +924,7 @@ class Hub:
                 if event.follows(call):
                     via_net[base(call)] = max(ts, via_net.get(base(call), 0))
             levels = event.levels(contacts, calls, now,
-                                  self.settings["silence_warn"], self.settings["silence_alarm"], via_net, self.link.lost, self.link.back)
+                                  self.settings["silence_warn"], self.settings["silence_alarm"], via_net, self._lost(event), self.link.back)
             confirmed = {}  # chi ha risposto con una conferma di consegna, e quando
             for call, ts in found["confirmed"].items():
                 if event.follows(call):
@@ -887,9 +956,9 @@ class Hub:
             if twin and n["lat"] is not None:
                 newer = n.get("operator") and not twin["own"] and n["located"] - (twin["located"] or 0) > NEWER
                 (twin if newer else n)["double"] = True
-        shaken = quakes.merged(shaken, [*shaken_online, *(q for q in self.feed.get() if q.ts > now - quakes.SHOWN)] if internet else [])
+        shaken = quakes.merged(shaken, [*shaken_online, *(q for q in self.feed.get() if q.ts > now - quakes.SHOWN), *self._bridged(central, now)] if internet else [])
         watch_rivers = watch_rivers or bool(info and info["rivers"])  # quelli dell'evento valgono per tutte le postazioni
-        levels_now = self.rivers.get() if internet or watch_rivers else []
+        levels_now = rivers.with_radio(self.rivers.get(), central) if internet or watch_rivers else []
         with self.lock:  # None = non si sa ancora: gli avvisi già dati restano
             river_alarms = rivers.alarms(levels_now, self.river_held) if levels_now else None
         return {"quakes": [{**asdict(q), "radio": q.radio} for q in shaken],
@@ -899,7 +968,8 @@ class Hub:
                 "volcano_feed": self.vona.state() if internet else None,
                 "rivers": [{**asdict(r), "state": r.state, "trend": r.trend} for r in levels_now] if internet else [],
                 "river_alarms": river_alarms, "river_times": {r.code: r.ts for r in levels_now if r.level is not None},
-                "river_feed": self.rivers.state() if internet or watch_rivers else None,
+                "river_feed": {**self.rivers.state(), "radio": {"time": max(r["ts"] for r in list(central.rivers.values())), "heard": central.heard, "bridge": central.bridge} if central and central.rivers else None} if internet or watch_rivers else None,
+                "bulletins": {"live": self.bulletins_live, "boards": [d.state() for role in ("bridge", "central") for d in self._bulletins(role)]},
                 "now": now, "clock": self.clock.state(), "net": self.link.state(), "backup": backup.state(), "disk": self.disk(), "boards": boards, "nodes": nodes + far, "weather": weather,
                 "dmr": self.dmr_state(), "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

@@ -55,7 +55,9 @@ window.LoRaText = (function () {
   }
   // Copia su chiavetta: è un problema un errore, o copie ferme da più di due giorni; con un evento aperto bastano 3 ore, o che non ce ne sia nessuna.
   const backupLate = s => { const c = s.backup; return Boolean(c && (c.result === "error" || (c.result === "ok" && c.message) || (c.time ? s.now - c.time > (s.event ? 3 * 3600 : 2 * 86400) : s.event))); };
+  // I bollettini del ponte arrivano ogni 15 minuti: dopo 40 non ci si conta più.
+  const bridged = s => { const r = s.river_feed && s.river_feed.radio; return r && s.now - r.heard < 2400 ? r : null; };
   const gigabytes = n => (n / 1e9).toLocaleString("it-IT", { maximumFractionDigits: 1 }) + " GB";
   const diskLow = s => Boolean(s.disk && s.disk.free < s.disk.total / 10);
-  return { isDmr, dmrBoard, member, ROAD, roadCode, roadLines, VOLCANO, volcanoName, quakeName, quakeLines, volcanoLines, backupLate, diskLow, gigabytes, num, age, has, WIND, windLevel, longText, alertText, origin };
+  return { isDmr, dmrBoard, member, ROAD, roadCode, roadLines, VOLCANO, volcanoName, quakeName, quakeLines, volcanoLines, backupLate, bridged, diskLow, gigabytes, num, age, has, WIND, windLevel, longText, alertText, origin };
 })();

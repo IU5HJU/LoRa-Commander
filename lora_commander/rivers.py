@@ -9,7 +9,7 @@ import html
 import re
 import time
 import urllib.request
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -41,12 +41,14 @@ class River:
     province: str = ""
     area: str = ""  # bacino o tratto, "-" se la pagina non lo dice
     zone: str = ""  # zona di allerta, per esempio A3
+    via: str = ""  # nominativo del ponte, se la misura è arrivata via radio
+    mark: str = ""  # stato detto dal ponte: serve solo finché le soglie non si conoscono
 
     @property
     def state(self) -> str:
         """Rispetto alle soglie: "second", "first", "below" o "" se non ci sono."""
         if self.level is None or (self.first is None and self.second is None):
-            return ""
+            return self.mark
         if self.second is not None and self.level >= self.second:
             return "second"
         return "first" if self.first is not None and self.level >= self.first else "below"
@@ -103,6 +105,23 @@ def download() -> List[River]:
         return read_page(reply.read(2_000_000).decode("utf-8", "replace"), time.time(), places())
 
 
+def with_radio(known: List[River], central) -> List[River]:
+    """Le misure arrivate dal ponte, dove sono più recenti. central: bulletin.Central."""
+    if not central or not central.rivers:
+        return known
+    out, by_code, where = [], {r.code: r for r in known}, places()
+    for code in [*by_code, *(c for c in central.rivers if c not in by_code)]:
+        r, new, limit = by_code.get(code), central.rivers.get(code), central.limits.get(code, {})
+        if new and (r is None or new["ts"] > r.ts):
+            lat, lon = where.get(code, (None, None))
+            r = r or River(code, "", code, 0, None, None, None, None, None, None, None, lat, lon)  # mai avuta Internet: il nome non si sa
+            first, second = limit.get("first", r.first), limit.get("second", r.second)
+            r = replace(r, ts=new["ts"], level=new["level"], change1=new["change1"], change3=None, change6=None, flow=None, first=first, second=second,
+                        via=central.bridge, mark=new["state"] if first is None and second is None else "")
+        out.append(r)
+    return out
+
+
 BACK = 0.05  # metri sotto la soglia prima di dirla finita: un livello che oscilla non deve suonare ogni volta
 
 
@@ -114,7 +133,7 @@ def alarms(rivers: List[River], held: Dict[str, int]) -> List[dict]:
         if r.level is not None:  # senza misura vale l'ultima situazione nota
             before = held.get(r.code, 0)
             held[r.code] = next((n for n, limit in ((2, r.second), (1, r.first))
-                                 if limit is not None and r.level >= limit - (BACK if before >= n else 0) - 1e-9), 0)
+                                 if limit is not None and r.level >= limit - (BACK if before >= n else 0) - 1e-9), {"first": 1, "second": 2}.get(r.state if r.mark else "", 0))
         number = held.get(r.code, 0)
         if number:
             out.append({**asdict(r), "number": number, "limit": r.second if number == 2 else r.first, "trend": r.trend, "state": r.state})

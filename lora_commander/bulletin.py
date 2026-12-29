@@ -23,11 +23,11 @@ DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 RIVERS, LIMITS, OPERATORS, QUAKES, ASK = "F", "S", "O", "T", "R"
 STATES = {"": "=", "below": ".", "first": "!", "second": "#"}
 NAMES = {mark: state for state, mark in STATES.items()}
-HEAD = re.compile(r"\{\{1([A-Z])([0-9a-z]{5})([1-9a-z])([1-9a-z]) ")
+HEAD = re.compile(r"\{\{1([A-Z])([0-9a-z]{6})([1-9a-z])([1-9a-z]) ")
 RIVER = re.compile(r"([0-9a-z]+|~[^ =.!#]+)([=.!#])(-?\d+)([+-]\d+)?(?:@(\d+))?")
 LIMIT = re.compile(r"([0-9a-z]+|~[^ :]+):(-?\d*):(-?\d*)")
 OPERATOR = re.compile(r"([A-Z0-9]{3,7}(?:-[A-Z0-9]{1,2})?)/([!-{]{8})(\d+)")
-QUAKE = re.compile(r"(\d+)/([!-{]{8})(\d+\.\d)(?:p(\d+))?(?:_(\S*))?")
+QUAKE = re.compile(r"([0-9a-z]{6})/([!-{]{8})(\d+\.\d)(?:p(\d+))?(?:_(\S*))?")
 
 
 class Invalid(ValueError):
@@ -37,7 +37,7 @@ class Invalid(ValueError):
 @dataclass
 class Packet:
     kind: str
-    minute: int  # del bollettino, da 1970: insieme al tipo lo identifica
+    stamp: int  # secondi dal 1970: insieme al tipo identifica il bollettino, e le età partono da qui
     part: int
     total: int
     records: List[str]
@@ -94,7 +94,7 @@ def _sign(text: str, sender: str, key: bytes) -> str:
 def pack(kind: str, now: float, records: Iterable[str], sender: str, key: bytes, first: str = "", size: int = SIZE) -> List[bytes]:
     """Divide le voci in pacchetti che valgono ognuno da solo; first si ripete in tutti."""
     parts: List[List[str]] = []
-    room = size - 12 - 1 - SIGN - (len(first) + 1 if first else 0)
+    room = size - 13 - 1 - SIGN - (len(first) + 1 if first else 0)
     for record in records:
         if len(record) > room:
             raise ValueError(f"voce troppo lunga: {record[:30]}")
@@ -105,7 +105,7 @@ def pack(kind: str, now: float, records: Iterable[str], sender: str, key: bytes,
         raise ValueError("bollettino troppo lungo")
     out = []
     for number, part in enumerate(parts, 1):
-        text = f"{START}{kind}{base36(int(now // 60), 5)}{base36(number)}{base36(len(parts))} " + " ".join([first] * bool(first) + part)
+        text = f"{START}{kind}{base36(int(now), 6)}{base36(number)}{base36(len(parts))} " + " ".join([first] * bool(first) + part)
         out.append(f"{text} {_sign(text, sender, key)}".encode("ascii"))
     return out
 
@@ -130,7 +130,7 @@ def read(info: bytes, sender: str, key: bytes) -> Packet:
 
 def river_records(rivers: Iterable, now: float) -> Tuple[str, List[str]]:
     """Voci dei fiumi e l'intestazione con l'età, in minuti, della misura più comune. Livelli in centimetri."""
-    minutes = {r.code: max(0, int(now // 60) - round(r.ts / 60)) for r in rivers}
+    minutes = {r.code: max(0, int((now - r.ts) // 60)) for r in rivers}
     common = Counter(minutes.values()).most_common(1)[0][0] if minutes else 0
     out = []
     for r in rivers:
@@ -148,7 +148,7 @@ def limit_records(rivers: Iterable) -> List[str]:
 
 def operator_records(stations: Iterable[Tuple[str, float, float, float]], now: float) -> List[str]:
     """(nominativo, lat, lon, ora). Le radio DMR del gruppo non partono mai: qui chiunque può leggere."""
-    return [f"{call.upper()}/{_place(lat, lon)}{max(0, round((now - ts) / 60))}" for call, lat, lon, ts in stations
+    return [f"{call.upper()}/{_place(lat, lon)}{max(0, round(now - ts))}" for call, lat, lon, ts in stations
             if not DMR.fullmatch(call.upper().split("-")[0]) and not RADIO.fullmatch(call.upper()) and OPERATOR.fullmatch(f"{call.upper()}/{'!' * 8}0")]
 
 
@@ -157,56 +157,98 @@ def quake_records(quakes: Iterable, now: float) -> List[str]:
     for q in quakes:
         if q.lat is not None:
             place = re.sub(r"[^A-Za-z0-9().'-]+", "_", unicodedata.normalize("NFKD", q.place).encode("ascii", "ignore").decode())[:28].strip("_")
-            out.append(f"{max(0, round((now - q.ts) / 60))}/{_place(q.lat, q.lon)}{q.mag:.1f}" + ("" if q.depth is None else f"p{round(q.depth)}") + (f"_{place}" if place else ""))
+            out.append(f"{base36(round(q.ts), 6)}/{_place(q.lat, q.lon)}{q.mag:.1f}" + ("" if q.depth is None else f"p{round(q.depth)}") + (f"_{place}" if place else ""))
     return out
 
 
 # ---- le due parti
 
+GRAVE = {"first": 1, "second": 2}
+
+
+def _value(kind: str, item):
+    """Che cosa deve cambiare perché una voce sia una novità."""
+    return (item.ts, item.level, item.state) if kind == RIVERS else item[3] if kind == OPERATORS else (item.first, item.second) if kind == LIMITS else True
+
+
 class Bridge:
-    """Stazione ponte: prepara i pacchetti nell'ordine in cui servono."""
+    """Stazione ponte: decide che cosa mandare e in che ordine."""
 
     def __init__(self, sender: str, key: str, size: int = SIZE, full_every: float = 3600.0):
         self.sender, self.key, self.size, self.full_every = sender.upper(), check_key(key), size, full_every
-        self._sent: Dict[str, tuple] = {}
-        self._full = 0.0
+        self._sent: Dict[tuple, tuple] = {}  # (tipo, nome) -> (quando, valore)
+        self._full, self._stamp = 0.0, 0
         self._recent: Dict[Tuple[str, int, int], bytes] = {}
 
+    def raised(self, rivers: Iterable) -> bool:
+        """Un fiume ha superato una soglia e non lo si è ancora detto."""
+        return any(GRAVE.get(r.state, 0) > GRAVE.get(self._sent.get((RIVERS, r.code), (0, (0, 0, "")))[1][2], 0) for r in rivers if r.level is not None)
+
     def compose(self, now: float, rivers=(), operators=(), quakes=()) -> List[bytes]:
-        """Prima le soglie superate, poi operatori, fiumi cambiati e terremoti. Ogni ora tutto, con le soglie. Le superate si ripetono in fondo."""
+        """Un bollettino: prima le soglie superate, poi operatori, fiumi cambiati e terremoti. Ogni ora tutto, con le soglie. Le superate si ripetono in fondo."""
         rivers = [r for r in rivers if r.level is not None]
         full = now - self._full >= self.full_every
-        grave = {"second": 0, "first": 1}
-        urgent = sorted((r for r in rivers if r.state in grave), key=lambda r: grave[r.state])
-        value = lambda r: (r.ts, r.level, r.state)
-        rest = [r for r in rivers if r.state not in grave and (full or self._sent.get(r.code, (0,))[1:] != value(r)[1:])]
-        # Due bollettini di fiumi nello stesso minuto si confonderebbero: è uno solo, con le superate davanti.
-        head, records = river_records(urgent + rest, now)
-        flood = self._pack(RIVERS, now, records, head)
-        out = [*flood[:1], *self._pack(OPERATORS, now, operator_records(operators, now)), *flood[1:], *self._pack(QUAKES, now, quake_records(quakes, now))]
+        urgent = sorted((r for r in rivers if r.state in GRAVE), key=lambda r: -GRAVE[r.state])
+        old = lambda r: self._sent.get((RIVERS, r.code), (0, (0, None, None)))[1][1:]
+        rest = [r for r in rivers if r.state not in GRAVE and (full or old(r) != (r.level, r.state))]
         if full:
-            out += self._pack(LIMITS, now, limit_records(rivers))
             self._full = now
-        if urgent:
-            out.append(flood[0])
-        self._sent.update({r.code: value(r) for r in rivers})
-        return out
+        packets = self._emit(now, {RIVERS: urgent + rest, OPERATORS: list(operators), QUAKES: list(quakes), LIMITS: rivers if full else []})
+        return packets + packets[:1] if urgent else packets
 
-    def _pack(self, kind: str, now: float, records: List[str], first: str = "") -> List[bytes]:
-        packets = pack(kind, now, records, self.sender, self.key, first, self.size)
-        for number, info in enumerate(packets, 1):
-            self._recent[kind, int(now // 60), number] = info
-        self._recent = {k: v for k, v in self._recent.items() if k[1] > now // 60 - 60}
-        return packets
+    def stream(self, now: float, rivers=(), operators=(), quakes=(), most: int = 20) -> List[bytes]:
+        """Tempo reale: al massimo `most` pacchetti pieni. Prima le novità, poi a rotazione ciò che non si manda da più tempo: chi si collega
+        adesso, o ha perso qualcosa, riceve tutto in pochi giri senza chiederlo."""
+        turn = []
+        rivers = [r for r in rivers if r.level is not None]
+        for kind, items in ((RIVERS, rivers), (OPERATORS, operators), (QUAKES, quakes), (LIMITS, [r for r in rivers if r.first is not None or r.second is not None])):
+            for item in items:
+                when, value = self._sent.get((kind, _name(kind, item)), (0.0, None))
+                new = value != _value(kind, item)
+                if kind == RIVERS and item.state in GRAVE:  # le superate tornano almeno ogni minuto
+                    rank = 0 if value is None or value[1:] != (item.level, item.state) else 1 if now - when >= 60 else 5
+                else:
+                    rank = {OPERATORS: 2, RIVERS: 3, QUAKES: 3, LIMITS: 4}[kind] if new else 5
+                turn.append((rank, when + 600 * (kind == LIMITS and not new), len(turn), kind, item))  # le soglie non cambiano quasi mai: più di rado
+        turn.sort(key=lambda t: t[:3])
+        take = min(len(turn), most * self.size // 9)
+        while take:
+            chosen: Dict[str, list] = {}
+            for _, _, _, kind, item in turn[:take]:
+                chosen.setdefault(kind, []).append(item)
+            packets = self._emit(now, chosen, most)
+            if packets is not None:
+                return packets
+            take = take * 19 // 20
+        return []
+
+    def _emit(self, now: float, chosen: Dict[str, list], most: Optional[int] = None) -> Optional[List[bytes]]:
+        """None se servono più di `most` pacchetti: allora non si segna niente come mandato."""
+        stamp = max(int(now), self._stamp + 1)
+        head, floods = river_records(chosen.get(RIVERS, []), stamp)
+        records = {RIVERS: floods, OPERATORS: operator_records(chosen.get(OPERATORS, []), stamp), QUAKES: quake_records(chosen.get(QUAKES, []), stamp), LIMITS: limit_records(chosen.get(LIMITS, []))}
+        done = {kind: pack(kind, stamp, found, self.sender, self.key, head if kind == RIVERS else "", self.size) for kind, found in records.items()}
+        if most is not None and sum(map(len, done.values())) > most:
+            return None
+        self._stamp = stamp
+        for kind, items in chosen.items():
+            self._sent.update({(kind, _name(kind, item)): (now, _value(kind, item)) for item in items})
+        self._recent = {k: v for k, v in self._recent.items() if k[1] > stamp - 3600}
+        self._recent.update({(kind, stamp, n): info for kind, packets in done.items() for n, info in enumerate(packets, 1)})
+        return [*done[RIVERS][:1], *done[OPERATORS], *done[RIVERS][1:], *done[QUAKES], *done[LIMITS]]
 
     def again(self, info: bytes, sender: str) -> List[bytes]:
         """I pacchetti chiesti da una centrale, se sono dell'ultima ora."""
         packet = read(info, sender, self.key)
         if packet.kind != ASK:
             return []
-        asked = [re.fullmatch(r"([A-Z])([0-9a-z]{5})([1-9a-z]+)", r) for r in packet.records]
+        asked = [re.fullmatch(r"([A-Z])([0-9a-z]{6})([1-9a-z]+)", r) for r in packet.records]
         wanted = [(m[1], int(m[2], 36), int(n, 36)) for m in asked if m for n in m[3]]
         return [self._recent[k] for k in dict.fromkeys(wanted) if k in self._recent]
+
+
+def _name(kind: str, item):
+    return item[0] if kind == OPERATORS else (round(item.ts), item.lat) if kind == QUAKES else item.code
 
 
 class Central:
@@ -215,10 +257,11 @@ class Central:
     def __init__(self, sender: str, key: str):
         self.sender, self.key = sender.upper(), check_key(key)
         self.rivers: Dict[str, dict] = {}
-        self.limits: Dict[str, tuple] = {}  # codice -> (minuto, prima soglia, seconda)
-        self.operators: Dict[str, dict] = {}
+        self.limits: Dict[str, dict] = {}
+        self.operators: Dict[str, dict] = {}  # "listed": l'ultimo bollettino che ne parla
         self.quakes: Dict[tuple, dict] = {}
-        self.heard: Optional[int] = None  # minuto dell'ultimo bollettino
+        self.heard: Optional[int] = None  # ora dell'ultimo bollettino, secondo il ponte
+        self.bridge = ""  # chi l'ha mandato
         self.refused: Counter = Counter()
         self._parts: Dict[Tuple[str, int], Tuple[int, set]] = {}
 
@@ -231,13 +274,17 @@ class Central:
         except (Invalid, ValueError) as error:
             self.refused[str(error) if isinstance(error, Invalid) else "contenuto sbagliato"] += 1
             return False
+        if packet.kind == ASK:  # un'altra centrale: non è per noi
+            return False
         for known, name, data in changes:
-            if name not in known or known[name]["minute"] < data["minute"]:
-                known[name] = data
-        if packet.kind != ASK:
-            self.heard = max(self.heard or 0, packet.minute)
-            self._parts.setdefault((packet.kind, packet.minute), (packet.total, set()))[1].add(packet.part)
-            self._parts = {k: v for k, v in self._parts.items() if k[1] > self.heard - 60}
+            if name not in known or known[name]["ts"] < data["ts"]:
+                known[name] = {**known.get(name, {}), **data}
+            if known is self.operators:
+                known[name]["listed"] = max(known[name].get("listed", 0), packet.stamp)
+        if packet.stamp >= (self.heard or 0):
+            self.heard, self.bridge = packet.stamp, sender.upper()
+        self._parts.setdefault((packet.kind, packet.stamp), (packet.total, set()))[1].add(packet.part)
+        self._parts = {k: v for k, v in self._parts.items() if k[1] > self.heard - 3600}
         return True
 
     def _read(self, packet: Packet) -> list:
@@ -246,36 +293,44 @@ class Central:
             if not found:
                 raise Invalid("voce che non si capisce")
             return found
-        minute, records, out = packet.minute, packet.records, []
+        stamp, records, out = packet.stamp, packet.records, []
         if packet.kind == RIVERS:
             common = int(match(re.compile(r"\*(\d+)"), records[0])[1])
             for m in (match(RIVER, r) for r in records[1:]):
-                taken = minute - (common if m[5] is None else int(m[5]))
-                out.append((self.rivers, _uncode(m[1]), {"minute": taken, "level": int(m[3]) / 100, "state": NAMES[m[2]], "change1": None if m[4] is None else int(m[4]) / 100}))
+                taken = (stamp - (common if m[5] is None else int(m[5])) * 60) // 60 * 60  # le misure sono al minuto
+                out.append((self.rivers, _uncode(m[1]), {"ts": taken, "level": int(m[3]) / 100, "state": NAMES[m[2]], "change1": None if m[4] is None else int(m[4]) / 100}))
         elif packet.kind == LIMITS:
             for m in (match(LIMIT, r) for r in records):
-                out.append((self.limits, _uncode(m[1]), {"minute": minute, "first": int(m[2]) / 100 if m[2] else None, "second": int(m[3]) / 100 if m[3] else None}))
+                out.append((self.limits, _uncode(m[1]), {"ts": stamp, "first": int(m[2]) / 100 if m[2] else None, "second": int(m[3]) / 100 if m[3] else None}))
         elif packet.kind == OPERATORS:
             for m in (match(OPERATOR, r) for r in records):
                 lat, lon = _unplace(m[2])
-                out.append((self.operators, m[1], {"minute": minute - int(m[3]), "lat": lat, "lon": lon}))
+                out.append((self.operators, m[1], {"ts": stamp - int(m[3]), "lat": lat, "lon": lon}))
         elif packet.kind == QUAKES:
             for m in (match(QUAKE, r) for r in records):
                 lat, lon = _unplace(m[2])
-                when = minute - int(m[1])
-                out.append((self.quakes, (when, round(lat, 1), round(lon, 1)), {"minute": when, "lat": lat, "lon": lon, "mag": float(m[3]), "depth": int(m[4]) if m[4] else None, "place": (m[5] or "").replace("_", " ")}))
+                when = int(m[1], 36)
+                out.append((self.quakes, (when, round(lat, 1), round(lon, 1)), {"ts": when, "lat": lat, "lon": lon, "mag": float(m[3]), "depth": int(m[4]) if m[4] else None, "place": (m[5] or "").replace("_", " ")}))
         return out  # un tipo che non si conosce, di una versione futura, si ignora
 
     def missing(self) -> Dict[Tuple[str, int], List[int]]:
         """Pacchetti persi dell'ultimo bollettino di ogni tipo. Uno perso per intero non si può sapere: arriva il prossimo."""
-        last = {kind: max(m for k, m in self._parts if k == kind) for kind, _ in self._parts}
-        lost = {(k, m): sorted(set(range(1, self._parts[k, m][0] + 1)) - self._parts[k, m][1]) for k, m in last.items()}
+        parts = dict(self._parts)  # la pagina lo chiede mentre arrivano altri pacchetti
+        last = {kind: max(m for k, m in parts if k == kind) for kind, _ in parts}
+        lost = {(k, m): sorted(set(range(1, parts[k, m][0] + 1)) - parts[k, m][1]) for k, m in last.items()}
         return {k: v for k, v in lost.items() if v}
 
     def ask(self, now: float) -> List[bytes]:
         """La richiesta dei pacchetti persi, da trasmettere al ponte."""
-        records = [f"{kind}{base36(minute, 5)}" + "".join(map(base36, parts)) for (kind, minute), parts in self.missing().items()]
+        records = [f"{kind}{base36(stamp, 6)}" + "".join(map(base36, parts)) for (kind, stamp), parts in self.missing().items()]
         return pack(ASK, now, records, self.sender, self.key)
+
+    def saved(self) -> dict:
+        return {"rivers": self.rivers, "limits": self.limits, "heard": self.heard, "bridge": self.bridge}
+
+    def load(self, saved: Optional[dict]) -> None:
+        if saved:
+            self.rivers, self.limits, self.heard, self.bridge = (saved[k] for k in ("rivers", "limits", "heard", "bridge"))
 
 
 def seconds(packets: List[bytes], speed: int, delay: float = 0.5) -> float:

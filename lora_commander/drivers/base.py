@@ -30,6 +30,9 @@ class Sink(Protocol):
         Aspetta la fine di un invio in corso: non va chiamata dal thread di cui send_text attende la risposta.
         """
 
+    def bulletin(self, central) -> None:
+        """È arrivato un pezzo di bollettino dal ponte (bulletin.Central)."""
+
     def transmitted(self, radio_id: str, times: int) -> None:
         """Quante volte è stato trasmesso finora il messaggio con quel codice, se lo ripete il driver."""
 
