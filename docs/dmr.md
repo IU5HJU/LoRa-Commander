@@ -1,6 +1,7 @@
 # Posizioni delle radio DMR con una chiavetta SDR
 
-Con una chiavetta RTL-SDR si vedono sulla mappa le radio DMR del proprio gruppo che trasmettono la posizione (LRRP).
+Con una chiavetta RTL-SDR si vedono sulla mappa le radio DMR del proprio gruppo che trasmettono la posizione: Motorola (LRRP) e,
+con la [patch](../tools/dsd-fme-hytera.patch) qui sotto, Hytera (Location Protocol).
 Solo ricezione: la voce non si ascolta e non si registra, e non si trasmette nulla.
 
 **Usarlo solo sulla propria rete, o con il consenso di chi la gestisce.** Sono posizioni di persone, e chi raggiunge la pagina le vede.
@@ -15,13 +16,33 @@ Su Raspberry Pi OS a 64 bit; la compilazione richiede pochi minuti:
 sudo apt install cmake build-essential git librtlsdr-dev rtl-sdr libsndfile1-dev libpulse-dev libncurses-dev libcodec2-dev libusb-1.0-0-dev
 mkdir ~/dsd-fme && cd ~/dsd-fme
 git clone --depth 1 -b ambe_tones https://github.com/lwvmobile/mbelib.git
-git clone --depth 1 https://github.com/lwvmobile/dsd-fme.git src
+git init -q src
+git -C src fetch --depth 1 https://github.com/lwvmobile/dsd-fme.git 7dd2a43b4c4c426f6d01c16bf6d08e3716ac20b6
+git -C src checkout -q FETCH_HEAD
+git -C src apply ~/LoRa-Commander/tools/dsd-fme-hytera.patch   # posizioni Hytera: correggere il percorso se il programma è altrove
 export CMAKE_PREFIX_PATH=$PWD/inst
 cmake -S mbelib -B mbelib/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/inst && make -C mbelib/build -j3 install
 cmake -S src -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/inst -DCMAKE_INSTALL_RPATH=$PWD/inst/lib && make -C build -j3 install
 ```
 
-Il programma lo cerca in `~/dsd-fme/inst/bin` o fra i comandi del sistema.
+Il programma lo cerca in `~/dsd-fme/inst/bin` o fra i comandi del sistema. Se dsd-fme era già installato senza la patch, spostare la cartella
+`~/dsd-fme` e ripetere i comandi.
+
+## Radio Hytera
+
+dsd-fme da solo non legge le posizioni Hytera: la patch aggiunge la lettura del rapporto di posizione standard (`0xA002`), che finisce sulla mappa
+come quelle Motorola. Il pacchetto si riconosce dal suo contenuto e dal codice di controllo, qualunque intestazione lo porti.
+
+**Provata solo con i pacchetti di esempio di [ok-dmrlib](https://github.com/OK-DMR/ok-dmrlib), non ancora con una radio vera.** Gli altri tipi di
+messaggio (emergenza, rapporti a tempo o a condizione, con RSSI) non sono letti: dsd-fme li scrive in esadecimale con `opcode ... not decoded`.
+
+Per controllare la ricezione si avvia dsd-fme a mano, con LoRa-Commander fermo (la frequenza è un esempio):
+
+```sh
+~/dsd-fme/inst/bin/dsd-fme -fs -i rtl:0:430.100000M:38:0:12:0:2 -o null -V 0 -Z -L posizioni.txt 2>&1 | tee dmr.log
+```
+
+Se le radio trasmettono la posizione ma `posizioni.txt` resta vuoto, serve `dmr.log`. Contiene posizioni di persone: non pubblicarlo.
 
 ## Usarlo
 
