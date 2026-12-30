@@ -239,10 +239,11 @@ def copy_all(database: Path, config: Path, known: Optional[str], zone: tzinfo) -
     errors, used, warnings, good = [], None, [], {}
     days = database.resolve().with_name(archive.FOLDER)
     with tempfile.TemporaryDirectory(prefix="lora-copia-") as work:
-        fresh, root = Path(work) / "archivio.db", Path(work) / "chiavetta"
-        root.mkdir()
+        fresh = Path(work) / "archivio.db"
         snapshot(database, fresh)
         for number, device in enumerate(found):
+            # Fuori da work, che alla fine si cancella con tutto quello che contiene: se lo smontaggio fallisce, lì dentro c'è ancora la chiavetta.
+            root = Path(tempfile.mkdtemp(prefix="lora-chiavetta-"))
             try:
                 _run("mount", "-t", SYSTEMS[device["fstype"]], "-o", "nosuid,nodev,noexec", device["path"], str(root))
                 try:
@@ -268,6 +269,11 @@ def copy_all(database: Path, config: Path, known: Optional[str], zone: tzinfo) -
             except (Failure, OSError, subprocess.TimeoutExpired) as error:
                 used = None
                 errors.append(str(error))
+            finally:
+                try:
+                    root.rmdir()  # mai rmtree: toglie solo una cartella vuota
+                except OSError:
+                    pass
     if used:
         return "ok", "; ".join(warnings)[:300], used, good
     return "error", "; ".join(errors), known, {}

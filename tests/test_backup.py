@@ -1,5 +1,6 @@
 """Copia su chiavetta: qui la parte senza privilegi; montaggio e udev si provano a mano con un disco finto."""
 import json
+import shutil
 import sqlite3
 import tempfile
 import unittest
@@ -90,6 +91,27 @@ class BackupTest(unittest.TestCase):
             backup.store_books(books, self.root)
         self.assertEqual(sorted(p.name for p in (self.folder / backup.REPORTS).glob("*.xlsx")), [p.name for p in found])
         self.assertTrue(zipfile.is_zipfile(self.folder / backup.REPORTS / found[0].name))
+
+    def test_stick_that_does_not_unmount_is_never_emptied(self):
+        """Se lo smontaggio fallisce la chiavetta è ancora lì: la pulizia della cartella di lavoro non deve cancellarla."""
+        places = []
+
+        def run(*command):
+            if command[0] == "mount":
+                places.append(Path(command[-1]))
+                (places[-1] / "foto.jpg").write_text("di altri")
+            elif command[0] == "umount":
+                raise backup.Failure("target is busy")
+            return ""
+        with closing(sqlite3.connect(self.work / "l.db")) as db:
+            db.execute("CREATE TABLE prova (x)")
+        stick = {"path": "/dev/finta", "fstype": "vfat", "uuid": "A"}
+        with mock.patch.object(backup, "sticks", return_value=[stick]), mock.patch.object(backup, "_run", side_effect=run), mock.patch.object(backup, "reports"):
+            result = backup.copy_all(self.work / "l.db", self.work / "manca.json", None, timezone.utc)
+        self.assertEqual("error", result[0])
+        self.assertTrue((places[0] / "foto.jpg").exists())
+        self.assertTrue(list((places[0] / backup.FOLDER).glob("*.db")))
+        shutil.rmtree(places[0])
 
     def test_broken_reports_do_not_stop_the_copy(self):
         Store(str(self.work / "l.db")).close()
