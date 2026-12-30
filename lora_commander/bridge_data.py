@@ -8,18 +8,19 @@ from typing import Dict, Optional
 
 from . import dmr, quakes, roads, volcanoes
 from .bulletin import MESSAGES, ROADS, WEATHER, Sheet
-from .events import base
+from .events import DMR, base
 from .model import Message, Node, Weather
 from .places import locator
 from .sources import BRIDGE
 
 # Voci che si scelgono con la spunta nella pagina Motore del ponte. Le altre stazioni sono molte e di base non partono.
-CHOICES = {"event": "Evento: operatori, apparati seguiti e idrometri scelti", "operators": "Posizioni degli operatori", "messages": "Messaggi degli operatori, ultime 12 ore",
+CHOICES = {"event": "Evento: operatori, apparati seguiti e idrometri scelti", "operators": "Posizioni degli operatori", "dmr": "Radio DMR: ID, nome, posizione, ultime 24 ore", "messages": "Messaggi degli operatori, ultime 12 ore",
            "points": "Punti messi a mano sulla mappa", "roads": "Strade", "rivers": "Fiumi e soglie", "weather": "Meteo delle stazioni", "volcanoes": "Vulcani",
            "quakes": "Terremoti da M 2,5, ultimo giorno", "stations": "Altre stazioni sentite nell'ultima ora"}
 OFF = ["stations"]
 HEARD = 3 * 3600  # operatori e meteo più vecchi non servono
 MESSAGES_AGE, MESSAGES_MOST = 12 * 3600, 40
+RADIOS_AGE = 86400
 REMOVED = 7 * 86400  # per quanto si ripete che un punto è stato tolto
 STATIONS_MOST, WEATHER_MOST, ROADS_MOST, QUAKES_MOST = 150, 100, 40, 15
 TECHNICAL = re.compile(r"(?:PARM|UNIT|EQNS|BITS)\.")
@@ -45,10 +46,11 @@ def _stations(nodes, wanted, since: float) -> list:
 
 
 def collect(hub, all_kinds: bool = False) -> dict:
-    """Le radio DMR del gruppo non entrano mai: né posizioni né contatti. Nemmeno ciò che è arrivato da un altro ponte."""
+    """Ciò che è arrivato da un altro ponte non si rimanda. Le radio DMR partono complete, ma senza frequenze."""
     now, off = time.time(), () if all_kinds else set(hub.bulletin_off)
     with hub.lock:
         event, events, nodes = hub.event, list(hub.events), [n for n in hub.nodes.values() if n.network != BRIDGE and not n.own and not dmr.is_board(n.board_id)]
+        radios = [n for n in hub.nodes.values() if dmr.is_board(n.board_id) and now - n.last_seen < RADIOS_AGE]
         readings = [w for w in hub.weather.values() if w.network != BRIDGE and now - w.ts < HEARD]
         shaken, notices, streets = ([i for i in x if not any(o.get("bridge") for o in i.origins)] for x in (hub.quakes, hub.volcanoes, hub.roads))
     automatic = hub.weather_stations()
@@ -60,6 +62,7 @@ def collect(hub, all_kinds: bool = False) -> dict:
     last = event or next((e for e in events if e.closed and now - e.closed < 86400), None)
     add("event", lambda: [Sheet(last.id, last.opened, last.name, {c: list(last.devices.get(c, [])) for c in last.members}, list(hub.store.event_rivers(last.id)), last.closed is not None)] if last else [])
     add("operators", lambda: _stations(nodes, mine, now - HEARD))
+    add("dmr", lambda: _radios(hub, radios, event))
     add("messages", lambda: _messages(hub, event, now) if event else [])
     add("points", lambda: [p for p in hub.store.event_points(event.id) if not p.removed or now - p.removed < REMOVED] if event else [])
     add("roads", lambda: sorted((r for r in streets if now - r.ts < roads.ON_MAP), key=lambda r: (-r.level, -r.ts))[:ROADS_MOST])
@@ -72,6 +75,22 @@ def collect(hub, all_kinds: bool = False) -> dict:
     add("quakes", strong)
     add("stations", lambda: _stations(nodes, lambda n: n.lat is not None and not mine(n), now - 3600)[:STATIONS_MOST])
     return out
+
+
+def _radios(hub, nodes, event) -> list:
+    """Le radio sentite, e quelle dell'evento che non si sono sentite: chi legge deve sapere che ci sono, e come si chiamano."""
+    out, networks = {}, hub.dmr["networks"]
+    for n in nodes:
+        network = hub.network_of(n.board_id)
+        if network:
+            call = hub.device(n.board_id, n.node_id)
+            out[call] = (call, n.lat, n.lon, n.last_seen, n.located or n.last_seen, network["radios"].get(n.node_id) or hub.dmr_call(network, n.node_id), network["group"])
+    for call in event.members if event else ():
+        found = DMR.fullmatch(call)
+        network = found and call not in out and next((n for n in networks if dmr.member(n, found[1]) == call), None)
+        if network:
+            out[call] = (call, None, None, 0, 0, network["radios"].get(found[1], ""), network["group"])
+    return sorted(out.values(), key=lambda r: -r[3])
 
 
 def _messages(hub, event, now: float) -> list:
@@ -98,12 +117,22 @@ def _weather(hub, readings, nodes) -> list:
 
 # ---- centrale
 
+def radio_name(call: str, radio: dict) -> str:
+    """Come dmr.label."""
+    return " ".join(filter(None, [radio["group"] and radio["group"] + " ·", re.sub(r".*DMR(\d+).*", r"\1", call), radio["name"]]))
+
+
+def radio_key(station: str) -> str:
+    """La stessa radio DMR può essere abbinata a un operatore da una parte sola: conta l'ID."""
+    return re.sub(r"^.+-(?=DMR\d)", "", station.upper())
+
+
 def deliver(board, central) -> None:
     """Ciò che è appena arrivato entra nel programma come se lo portasse una scheda. Fiumi, terremoti, vulcani e punti si leggono in hub.snapshot."""
     hub = board.hub
-    for call, data in [*list(central.operators.items()), *list(central.stations.items())]:
+    for call, data in [*list(central.operators.items()), *list(central.stations.items()), *((c, r) for c, r in list(central.radios.items()) if r["ts"])]:
         known, located = hub.nodes.get((board.id, call, True)), data.get("located") or data["ts"]
-        node = lambda ts, lat, lon: board.node(Node(board.id, call, name=call, last_seen=ts, lat=lat, lon=lon, internet=True, network=BRIDGE))
+        node = lambda ts, lat, lon: board.node(Node(board.id, call, name=radio_name(call, data) if "group" in data else call, last_seen=ts, lat=lat, lon=lon, internet=True, network=BRIDGE))
         if known and known.last_seen >= data["ts"]:
             continue
         if data["lat"] is not None and located < data["ts"]:  # la posizione è più vecchia del contatto

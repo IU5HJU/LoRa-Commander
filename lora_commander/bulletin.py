@@ -22,9 +22,9 @@ SIGN = 11  # caratteri della firma: 64 bit
 PARTS = 35
 DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 RIVERS, LIMITS, OPERATORS, QUAKES, ASK = "F", "S", "O", "T", "R"
-EVENT, POINTS, MESSAGES, WEATHER, ROADS, VOLCANOES, STATIONS = "E", "P", "M", "W", "A", "V", "N"
+EVENT, POINTS, MESSAGES, WEATHER, ROADS, VOLCANOES, STATIONS, RADIOS = "E", "P", "M", "W", "A", "V", "N", "D"
 # Che cosa si può mandare, con il nome usato nei dati e nella pagina Motore. Le soglie partono con i fiumi.
-KINDS = {"event": EVENT, "operators": OPERATORS, "messages": MESSAGES, "points": POINTS, "roads": ROADS, "rivers": RIVERS, "weather": WEATHER,
+KINDS = {"event": EVENT, "operators": OPERATORS, "dmr": RADIOS, "messages": MESSAGES, "points": POINTS, "roads": ROADS, "rivers": RIVERS, "weather": WEATHER,
          "volcanoes": VOLCANOES, "quakes": QUAKES, "limits": LIMITS, "stations": STATIONS}
 STATES = {"": "=", "below": ".", "first": "!", "second": "#"}
 NAMES = {mark: state for state, mark in STATES.items()}
@@ -32,10 +32,12 @@ HEAD = re.compile(r"\{\{1([A-Z])([0-9a-z]{6})([1-9a-z])([1-9a-z]) ")
 RIVER = re.compile(r"([0-9a-z]+|~[^ =.!#]+)([=.!#])(-?\d+)([+-]\d+)?(?:@(\d+))?")
 LIMIT = re.compile(r"([0-9a-z]+|~[^ :]+):(-?\d*):(-?\d*)")
 CALL = r"[A-Z0-9]{3,10}(?:-[A-Z0-9]{1,2})?"
+DMR_ID = r"(?:[A-Z0-9]{3,10}-)?DMR\d{1,8}(?:G\d{1,2})?"
+RADIO_DMR = re.compile(rf"({DMR_ID})/([!-{{]{{8}})(?:(\d+)(?:-(\d+))?|\?)_([^|]*)\|(\S*)")
 OPERATOR = re.compile(rf"({CALL})/([!-{{]{{8}})(\d+)(?:-(\d+))?")
 QUAKE = re.compile(r"([0-9a-z]{6})/([!-{]{8})(\d+\.\d)(?:p(\d+))?(x)?(\?)?(?:_(\S*))?")
 SHEET = re.compile(r"([0-9a-z]+)/([0-9a-z]{6})([+-])_(\S+)")
-MEMBER = re.compile(rf"=({CALL})(?::({CALL}(?:,{CALL})*))?|\+([0-9a-z]+|~\S+)|\*")
+MEMBER = re.compile(rf"=({CALL}|{DMR_ID})(?::({CALL}(?:,{CALL})*))?|\+([0-9a-z]+|~\S+)|\*")
 POINT = re.compile(r"([0-9a-z]+)\.([0-9a-z]+)/([!-{]{8})([a-z])([0-9a-z]{6})(?:(-)|_([^|]+)\|(\S*))")
 MESSAGE = re.compile(r"([0-9a-z]{6})/([A-Z0-9-]{1,12})>([A-Z0-9*-]{0,12})\|(\S+)")
 MEASURE = re.compile(rf"({CALL})/([!-{{]{{8}})(\d+)((?:[a-zA-Z]-?\d+)+)(?:_(\S*))?")
@@ -112,8 +114,8 @@ def _text(word: str) -> str:
     return word.replace("_", " ")
 
 
-def private(call: str) -> bool:
-    """Le radio DMR del gruppo non partono mai: qui chiunque può leggere."""
+def is_dmr(call: str) -> bool:
+    """Le radio DMR hanno voci loro, con il nome e il gruppo (radio_records)."""
     return bool(DMR.fullmatch(call.upper().split("-")[0]) or RADIO.fullmatch(call.upper()))
 
 
@@ -205,9 +207,19 @@ def operator_records(stations: Iterable[tuple], now: float) -> List[str]:
     for call, lat, lon, ts, *located in stations:
         older = round(ts - located[0]) if located and located[0] and lat is not None else 0
         record = f"{call.upper()}/{_place(lat, lon)}{max(0, round(now - ts))}" + (f"-{older}" if older > 0 else "")
-        if not private(call) and OPERATOR.fullmatch(record):
+        if not is_dmr(call) and OPERATOR.fullmatch(record):
             out.append(record)
     return out
+
+
+def radio_records(radios: Iterable[tuple], now: float) -> List[str]:
+    """(come si chiama nell'evento, lat, lon, ora o 0 se non si è sentita, ora della posizione, nome, gruppo). La frequenza non parte mai: non serve."""
+    out = []
+    for call, lat, lon, ts, located, name, group in radios:
+        older = round(ts - located) if ts and located and lat is not None else 0
+        age = f"{max(0, round(now - ts))}" + (f"-{older}" if older > 0 else "") if ts else "?"
+        out.append(f"{call.upper()}/{_place(lat, lon)}{age}_{_word(name)[:20]}|{_word(group)[:20]}")
+    return [r for r in out if RADIO_DMR.fullmatch(r)]
 
 
 @dataclass
@@ -223,7 +235,7 @@ class Sheet:
 
 def event_records(sheets: Iterable[Sheet]) -> Tuple[str, List[str]]:
     for e in sheets:  # uno solo
-        out = [f"={c.upper()}" + (":" + ",".join(d) if d else "") for c, d in e.members.items() if not private(c)] + ["+" + _code(c) for c in e.rivers]
+        out = [f"={c.upper()}" + (":" + ",".join(d) if d else "") for c, d in e.members.items()] + ["+" + _code(c) for c in e.rivers]
         return f"{base36(e.id)}/{base36(int(e.opened), 6)}{'-' if e.closed else '+'}_{_word(e.name)[:50] or '-'}", out or ["*"]
     return "", []
 
@@ -242,7 +254,7 @@ def point_time(p) -> float:
 
 
 def message_records(messages: Iterable) -> List[str]:
-    out = [_say(f"{base36(int(m.ts), 6)}/{m.sender.upper()}>{(m.recipient or '').upper()}|", m.text) for m in messages if not private(m.sender) and not private(m.recipient or "")]
+    out = [_say(f"{base36(int(m.ts), 6)}/{m.sender.upper()}>{(m.recipient or '').upper()}|", m.text) for m in messages]
     return [r for r in out if MESSAGE.fullmatch(r)]
 
 
@@ -282,13 +294,13 @@ def records(kind: str, items: list, now: float) -> Tuple[str, List[str]]:
     if kind == EVENT:
         return event_records(items)
     make = {LIMITS: limit_records, POINTS: point_records, MESSAGES: message_records, ROADS: road_records, VOLCANOES: volcano_records}
-    return "", make[kind](items) if kind in make else {OPERATORS: operator_records, STATIONS: operator_records, QUAKES: quake_records, WEATHER: weather_records}[kind](items, now)
+    return "", make[kind](items) if kind in make else {OPERATORS: operator_records, STATIONS: operator_records, RADIOS: radio_records, QUAKES: quake_records, WEATHER: weather_records}[kind](items, now)
 
 
 # ---- le due parti
 
 GRAVE = {"first": 1, "second": 2}
-NEW = {EVENT: 1, OPERATORS: 2, MESSAGES: 2, POINTS: 3, ROADS: 3, RIVERS: 3, QUAKES: 3, VOLCANOES: 3, WEATHER: 4, LIMITS: 4, STATIONS: 4}  # Tempo Reale: precedenza delle novità
+NEW = {EVENT: 1, OPERATORS: 2, RADIOS: 2, MESSAGES: 2, POINTS: 3, ROADS: 3, RIVERS: 3, QUAKES: 3, VOLCANOES: 3, WEATHER: 4, LIMITS: 4, STATIONS: 4}  # Tempo Reale: precedenza delle novità
 RARE = {LIMITS: 600, QUAKES: 300, VOLCANOES: 300, STATIONS: 300}  # secondi: ciò che non cambia quasi mai, o conta meno, si ripete più di rado
 
 
@@ -298,6 +310,8 @@ def _value(kind: str, item):
         return item.ts, item.level, item.state
     if kind in (OPERATORS, STATIONS):
         return item[3]
+    if kind == RADIOS:
+        return item[3], *item[5:]
     if kind == LIMITS:
         return item.first, item.second
     if kind == EVENT:
@@ -422,7 +436,7 @@ class Bridge:
 
 def _name(kind: str, item):
     """Che cosa distingue una voce dalle altre dello stesso tipo."""
-    if kind in (OPERATORS, STATIONS):
+    if kind in (OPERATORS, STATIONS, RADIOS):
         return item[0]
     if kind in (EVENT, POINTS):
         return item.id
@@ -452,6 +466,7 @@ class Central:
         self.weather: Dict[tuple, dict] = {}
         self.roads: Dict[tuple, dict] = {}
         self.volcanoes: Dict[tuple, dict] = {}
+        self.radios: Dict[str, dict] = {}  # radio DMR del gruppo: come gli operatori, più "name" e "group"
         self.stations: Dict[str, dict] = {}  # le altre stazioni sentite dal ponte
         self.fresh: list = []  # (tipo, nome) appena arrivati: li prende il nucleo (hub.Board.bulletin)
         self.heard: Optional[int] = None  # ora dell'ultimo bollettino, secondo il ponte
@@ -475,10 +490,10 @@ class Central:
             self._sheet(packet, changes)
             changes = []
         for known, name, data in changes:
-            if name not in known or known[name]["ts"] < data["ts"]:
+            if name not in known or known[name]["ts"] < data["ts"] or not known[name]["ts"]:
                 known[name] = {**known.get(name, {}), **data}
                 self.fresh.append((packet.kind, name))
-            if known is self.operators:
+            if known is self.operators or known is self.radios:
                 known[name]["listed"] = max(known[name].get("listed", 0), packet.stamp)
         if packet.stamp > (self.heard or 0):
             self._forget(packet.stamp)
@@ -502,8 +517,8 @@ class Central:
         self.event = {**head, "ts": now, "seen": seen, "rivers": codes}
 
     def _forget(self, now: float) -> None:
-        for known, age in ((self.messages, 86400), (self.weather, 86400), (self.roads, 86400), (self.stations, 3 * 3600), (self.quakes, 4 * 86400), (self.volcanoes, 30 * 86400)):
-            for name in [n for n, data in known.items() if data["ts"] < now - age]:
+        for known, age in ((self.messages, 86400), (self.weather, 86400), (self.roads, 86400), (self.stations, 3 * 3600), (self.radios, 2 * 86400), (self.quakes, 4 * 86400), (self.volcanoes, 30 * 86400)):
+            for name in [n for n, data in known.items() if 0 < data["ts"] < now - age]:  # 0: radio DMR dell'evento mai sentita
                 del known[name]
         for name in [n for n in self.points if self.event and n[0] != self.event["key"][0]]:
             del self.points[name]
@@ -528,6 +543,11 @@ class Central:
                 lat, lon = _unplace(m[2])
                 ts = stamp - int(m[3])
                 out.append((self.operators if packet.kind == OPERATORS else self.stations, m[1], {"ts": ts, "lat": lat, "lon": lon, "located": None if lat is None else ts - int(m[4] or 0)}))
+        elif packet.kind == RADIOS:
+            for m in (match(RADIO_DMR, r) for r in records):
+                lat, lon = _unplace(m[2])
+                ts = stamp - int(m[3]) if m[3] else 0
+                out.append((self.radios, m[1], {"ts": ts, "lat": lat, "lon": lon, "located": None if lat is None or not ts else ts - int(m[4] or 0), "name": _text(m[5]), "group": _text(m[6])}))
         elif packet.kind == QUAKES:
             for m in (match(QUAKE, r) for r in records):
                 lat, lon = _unplace(m[2])
@@ -573,7 +593,7 @@ class Central:
         records = [f"{kind}{base36(stamp, 6)}" + "".join(map(base36, parts)) for (kind, stamp), parts in self.missing().items()]
         return pack(ASK, now, records, self.sender, self.key)
 
-    KEPT = ("rivers", "limits", "operators", "quakes", "points", "messages", "weather", "roads", "volcanoes", "stations")
+    KEPT = ("rivers", "limits", "operators", "quakes", "points", "messages", "weather", "roads", "volcanoes", "stations", "radios")
 
     def saved(self) -> dict:
         """Tutto: dopo un riavvio, in una centrale isolata, non c'è altro."""

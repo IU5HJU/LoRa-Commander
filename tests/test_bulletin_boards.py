@@ -7,7 +7,8 @@ import unittest
 from unittest import mock
 
 from lora_commander.drivers import bulletin as driver
-from lora_commander.hub import Hub
+from lora_commander.hub import Board, Hub
+from lora_commander.drivers.simulator import SimulatorDriver
 from lora_commander.model import Message, Node, Weather
 from lora_commander.quakes import Feed, Quake
 from lora_commander.rivers import River
@@ -179,7 +180,7 @@ class BoardsTest(unittest.TestCase):
         central = Hub([board("central", air.port)], central_store, first_delay=.1)
         for hub in (bridge, central):
             self.addCleanup(hub.stop)
-        bridge.change_event("open", name="Piena dell'Arno", calls="N1OP N2OP-7 N3OP DMR9001")
+        bridge.change_event("open", name="Piena dell'Arno", calls="N1OP N2OP-7 N3OP")
         code = "TOS01004005"
         bridge.rivers.items = [River(code, "Carrione", "Carrara", now - 600, 1.0, 1.8, 2.5, None, 0.1, None, None)]
         bridge.change_rivers("add", bridge.event.id, [code])
@@ -216,8 +217,6 @@ class BoardsTest(unittest.TestCase):
         self.assertEqual((s["event"]["name"], s["event"]["members"], s["event"]["devices"], s["event"]["rivers"]), ("Piena dell'Arno", ["N1OP", "N2OP", "N3OP"], {"N2OP": ["N2OP-7"]}, {code: "Carrione · Carrara"}))
         self.assertEqual((s["event"]["levels"], s["bridge"]["event"]["new_members"]), ({"N1OP": "ok", "N2OP": "ok", "N3OP": "ok"}, []))
         self.assertEqual([(q["km"], q["from_operators"]) for q in s["quake_alarms"]], [(8, True)])  # la distanza si conta dagli operatori
-        # niente che riguardi le radio DMR
-        self.assertFalse(any(b"DMR" in f for f in air.said))
         # dopo un riavvio c'è ancora tutto, e i messaggi non raddoppiano
         self.wait(lambda: central_store.last_known("bollettini") and len(central_store.last_known("bollettini")["points"]) == 2 and central_store.last_known("bollettini")["volcanoes"])
         central.stop()
@@ -225,6 +224,35 @@ class BoardsTest(unittest.TestCase):
         for name in ("nodes", "weather", "roads", "quakes", "volcanoes", "rivers", "messages"):
             self.assertEqual(len(again[name]), len(s[name]), name)
         self.assertEqual(len(again["bridge"]["points"]), 1)
+
+    def test_group_radios_reach_the_command_post(self):
+        air = Air()
+        self.addCleanup(air.close)
+        for p in (mock.patch.object(Feed, "get", lambda feed: feed.items), mock.patch.object(driver, "CHECK", 0.1)):
+            p.start()
+            self.addCleanup(p.stop)
+        now, store = time.time(), Store()
+        store.save_settings({"dmr": {"on": False, "networks": [{"id": 1, "group": "GRUPPO 1", "kind": "civil", "frequency": 161.2345, "on": True, "priority": False, "radios": {"9001": "Alfa", "9002": "N1OP", "9003": "Bravo"}}]}})
+        bridge = Hub([board("bridge", air.port, tx=True)], store, first_delay=.1)
+        central = Hub([board("central", air.port)], Store(), first_delay=.1)
+        for hub in (bridge, central):
+            self.addCleanup(hub.stop)
+        bridge.boards["dmr"] = Board(bridge, "dmr", "DMR", SimulatorDriver("dmr", {}))
+        bridge.change_event("open", name="Piena", calls="N1OP DMR9001 DMR9003")
+        for radio, lat, ago in (("9001", 43.70, 60), ("9002", 43.71, 60), ("9009", 43.72, 20000)):  # l'ultima tace da ore, ma si vede ancora
+            bridge.boards["dmr"].node(Node("dmr", radio, last_seen=now - ago, lat=lat, lon=10.9))
+        central.start()
+        self.wait(lambda: central.boards["central"].status == "online")
+        bridge._start_bulletins()  # solo questi: niente chiavette
+        self.wait(lambda: len(central.central.radios) == 4 and central.central.event)
+        central.follow_bridge()
+        s = central.snapshot()
+        self.assertEqual({n["node_id"]: (n["name"], n["bridge"], n["operator"]) for n in s["nodes"]}, {"DMR9001": ("GRUPPO 1 · 9001 Alfa", True, True), "N1OP-DMR9002": ("GRUPPO 1 · 9002 N1OP", True, True), "DMR9009": ("GRUPPO 1 · 9009", True, False)})
+        self.assertEqual(s["event"]["levels"], {"N1OP": "ok", "DMR9001": "ok", "DMR9003": "wait"})
+        self.assertEqual((s["dmr"]["names"]["DMR9001"], s["dmr"]["names"]["DMR9003"], s["dmr"]["groups"]["1"], s["event"]["heard"]), ("Alfa", "Bravo", "GRUPPO 1", {}))
+        self.assertFalse(any(b"161" in f and b"2345" in f for f in air.said))  # la frequenza non parte mai
+        bridge.change_bulletin_content(["dmr"])
+        self.assertNotIn("dmr", bridge.bulletin_data())
 
     def test_a_tick_for_every_source(self):
         hub = Hub([board("central"), {"id": "x", "driver": "simulator", "name": "MeshCom"}], Store())
@@ -276,7 +304,7 @@ class BoardsTest(unittest.TestCase):
         self.assertEqual((found["operators"], found["stations"], found["event"]), ((False, 1), (True, 1), (True, 1)))
         self.assertEqual(Hub([board("bridge")], hub.store).bulletin_off, ["operators"])
         with self.assertRaises(ValueError):
-            hub.change_bulletin_content(["dmr"])
+            hub.change_bulletin_content(["frequenze"])
 
     def test_wrong_options(self):
         for bad in ({"role": "altro"}, {"key": "corta"}, {"callsign": ""}, {"speed": 1}):

@@ -26,7 +26,7 @@ window.EventPanel = function ($, el, changed) {
       el("span", "label", (level === "unknown" ? "non verificabile, si sentiva solo da Internet · " : "") + (level === "wait" ? "in attesa del primo contatto" + (heard ? " · prima, via radio " + LoRaMap.age(s.now - heard) : "") : heard ? "sentito via radio " + LoRaMap.age(s.now - heard) : "mai sentito via radio") +
         (online ? (s.bulletins.boards.some(b => b.role === "central") ? " · da Internet o dal ponte " : " · da Internet ") + LoRaMap.age(s.now - online) : "") +
         (s.event.confirmed[call] ? " · conferma di consegna " + LoRaMap.age(s.now - s.event.confirmed[call]) : "") +
-        (!place ? " · posizione sconosciuta" : place.located ? " · posizione di " + LoRaMap.age(s.now - place.located) + " (" + (LoRaText.dmrBoard(place.board_id) ? "radio DMR " : "") + place.node_id + (place.network === "ponte" ? ", dal ponte via radio" : place.internet ? ", Internet" : "") + ")" : "")));
+        (!place ? " · posizione sconosciuta" : place.located ? " · posizione di " + LoRaMap.age(s.now - place.located) + " (" + (LoRaText.dmrNode(place) ? "radio DMR " : "") + place.node_id.replace(/^DMR/, "") + (place.network === "ponte" ? ", dal ponte via radio" : place.internet ? ", Internet" : "") + ")" : "")));
     if (place) show.title = shown ? "Mostra in mappa" : "Posizione da Internet: si vede solo sulla mappa Internet";
     const drop = button("✕", () => { if (confirm("Togliere " + LoRaText.member(s, call) + " dall'evento?")) send("remove", { calls: call }); });
     drop.setAttribute("aria-label", "Togli " + call);

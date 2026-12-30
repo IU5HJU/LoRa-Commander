@@ -39,6 +39,7 @@ Finché dalla pagina non si salva niente vale una scheda del `config.json`, da u
 |---|---|
 | Evento | nome, operatori, apparati seguiti, idrometri scelti |
 | Operatori | posizione e ultimo contatto di ogni apparato, da qualunque rete del ponte; anche senza posizione |
+| Radio DMR | ID, nome, gruppo, posizione e ultimo contatto delle radio sentite nelle ultime 24 ore, e quelle dell'evento mai sentite. **Mai la frequenza** |
 | Messaggi | quelli degli operatori, scritti o ricevuti, ultime 12 ore, al massimo 40 |
 | Punti | quelli messi a mano sulla mappa del ponte, e quali sono stati tolti |
 | Strade | gli avvisi delle ultime 3 ore, con il loro testo |
@@ -97,8 +98,8 @@ tolta per sbaglio non spegne un allarme. Finché una fonte è spenta, sulla mapp
 - **Prima le soglie superate**, che si ripetono in fondo; poi evento, operatori, messaggi, punti, strade, fiumi, meteo, vulcani, terremoti, soglie, altre stazioni.
   Ogni volta solo ciò che è cambiato, ogni ora tutto.
 - **La centrale può chiedere** i pacchetti persi: il ponte rimanda solo quelli, se sono dell'ultima ora.
-- **Le radio DMR del gruppo non partono mai**: il programma le scarta, perché qui chiunque può leggere. Nella centrale non compaiono nemmeno fra gli operatori,
-  e chi ha solo una radio DMR lì risulta non sentito.
+- **Le radio DMR partono complete**, in chiaro come sono già sulla loro frequenza; la frequenza invece non parte. Chi non le vuole mandare toglie la spunta.
+- Con più reti DMR, il numero della rete (`G2`) è quello del ponte: se anche la centrale riceve il DMR, le reti vanno aggiunte nello stesso ordine.
 
 ## Il pacchetto
 
@@ -111,7 +112,7 @@ Un pacchetto UI (controllo `03`, PID `F0`), al massimo 200 byte. Comincia con `{
 | Pezzo | Significato |
 |---|---|
 | `{{1` | bollettino, versione 1 |
-| `F` | tipo: `E` evento, `O` operatori, `M` messaggi, `P` punti, `A` strade, `F` fiumi, `S` soglie, `W` meteo, `V` vulcani, `T` terremoti, `N` altre stazioni, `R` richiesta |
+| `F` | tipo: `E` evento, `O` operatori, `D` radio DMR, `M` messaggi, `P` punti, `A` strade, `F` fiumi, `S` soglie, `W` meteo, `V` vulcani, `T` terremoti, `N` altre stazioni, `R` richiesta |
 | `u9j91c` | secondi del bollettino dal 1970, in base 36 |
 | `1` `2` | pacchetto 1 di 2 (base 36, al massimo 35) |
 | voci | separate da uno spazio |
@@ -123,6 +124,7 @@ Un pacchetto UI (controllo `03`, PID `F0`), al massimo 200 byte. Comincia con `{
 | Soglie | codice, prima e seconda soglia in cm | `lip1:180:250` |
 | Evento | prima numero, ora di apertura, `+` aperto o `-` chiuso, nome; poi `=` operatore con i suoi apparati, `+` idrometro | `2/u9j69c+_Piena =N0CALL:N0CALL-9 +lip1` |
 | Operatori, altre stazioni | nominativo, posizione compressa come nell'APRS, secondi trascorsi, `-` di quanto è più vecchia la posizione. `!!!!!!!!` = posizione sconosciuta | `N0CALL-9/5L!!<*e7300-60` |
+| Radio DMR | come nell'evento, posizione, secondi trascorsi o `?` se mai sentita, nome e gruppo | `DMR9001/5L!!<*e7300_Alfa\|GRUPPO_1` |
 | Messaggi | ora, mittente, destinatario, testo | `u9j69c/N0CALL-9>N1CALL\|Tutto_bene` |
 | Punti | evento e numero, posizione, tipo, ora, nome e nota; `-` se tolto | `2.7/5L!!<*e7xu9j69c_Ponte\|chiuso` |
 | Strade | ora e testo del messaggio, che la centrale legge con le stesse regole | `u9j69c_A1_Firenze-Roma:_code` |

@@ -19,7 +19,7 @@ const LoRaBulletins = (() => {
       b.next ? "Prossimo bollettino " + (b.next > s.now ? "fra " + Math.ceil((b.next - s.now) / 60) + " min" : "adesso") : "Tempo Reale acceso"];
     const refused = Object.entries(b.refused).map(([why, n]) => n + " " + why).join(", ");
     return [b.heard ? "Dal ponte " + b.bridge + ", bollettino di " + T.age(s.now - b.heard) : "Ancora nessun bollettino",
-      [["idrometri", b.rivers], ["operatori", b.operators], ["messaggi", b.messages], ["punti", b.points], ["strade", b.roads], ["meteo", b.weather], ["terremoti", b.quakes], ["vulcani", b.volcanoes], ["altre stazioni", b.stations]].filter(([, n]) => n).map(([t, n]) => t + ": " + n).join(", ") + (b.missing ? " · pacchetti mancanti: " + b.missing + (b.tx ? " (richiesti)" : "") : ""),
+      [["idrometri", b.rivers], ["operatori", b.operators], ["radio DMR", b.radios], ["messaggi", b.messages], ["punti", b.points], ["strade", b.roads], ["meteo", b.weather], ["terremoti", b.quakes], ["vulcani", b.volcanoes], ["altre stazioni", b.stations]].filter(([, n]) => n).map(([t, n]) => t + ": " + n).join(", ") + (b.missing ? " · pacchetti mancanti: " + b.missing + (b.tx ? " (richiesti)" : "") : ""),
       refused ? "⚠ Scartati: " + refused : ""];
   }
   function show(s) {

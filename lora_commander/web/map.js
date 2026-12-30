@@ -366,17 +366,17 @@
 
   // Operatore dell'evento: verde se si sente, rosso se non si sente più, grigio un suo apparato spento mentre un altro si sente.
   // Radio DMR: un colore solo loro, mai il rosso degli operatori in silenzio; grigie dopo un'ora.
-  const pointColor = p => LoRaText.dmrBoard(p.board_id) && !p.operator ? (now - p.last_seen > 3600 ? "#6b7280" : "#00838f") : !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.level === "alarm" ? "#b3261e" : p.level === "warn" ? "#f2c200" : p.level === "unknown" ? "#7b3fa0" : now - Math.max(p.last_seen, p.confirmed || 0) > silentAfter ? "#6b7280" : "#1b7f3b";
-  const dmrShown = n => !LoRaText.dmrBoard(n.board_id) || dmrOn || n.operator;  // un operatore non sparisce mai
+  const pointColor = p => LoRaText.dmrNode(p) && !p.operator ? (now - p.last_seen > 3600 ? "#6b7280" : "#00838f") : !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.level === "alarm" ? "#b3261e" : p.level === "warn" ? "#f2c200" : p.level === "unknown" ? "#7b3fa0" : now - Math.max(p.last_seen, p.confirmed || 0) > silentAfter ? "#6b7280" : "#1b7f3b";
+  const dmrShown = n => !LoRaText.dmrNode(n) || dmrOn || n.operator;  // un operatore non sparisce mai
   function pointName(p) {
     const name = (p.name || p.node_id) + (p.network === "ponte" ? " (dal ponte, via radio)" : p.internet ? " (" + (p.network ? p.network + ", " : "") + "Internet)" : "");
-    if (LoRaText.dmrBoard(p.board_id) && !p.operator) return name + (now - p.last_seen > 600 ? " · " + age(now - p.last_seen) : "");
+    if (LoRaText.dmrNode(p) && !p.operator) return name + (now - p.last_seen > 600 ? " · " + age(now - p.last_seen) : "");
     if (!p.operator || p.own) return name;
     return (p.level === "alarm" || p.level === "warn" ? "⚠ " : p.level === "unknown" ? "? " : "") + name + " · " + (p.confirmed > p.last_seen ? "conferma " + age(now - p.confirmed) : age(now - p.last_seen)) + (p.located && Math.max(p.last_seen, p.confirmed || 0) - p.located > 600 ? " · posizione di " + age(now - p.located) : "");
   }
   function drawPoint(p, x, y) {
     p.at = [x, y];
-    if (p.internet && !p.own && !p.operator) {  // da Internet: tante, quindi un punto piccolo e il nome solo da vicino
+    if (p.internet && !p.own && !p.operator && !LoRaText.dmrNode(p)) {  // da Internet: tante, quindi un punto piccolo e il nome solo da vicino
       const near = view.zoom >= 10.5, icon = p.role && (near || p.role !== "fixed");  // le fisse sono tante: il disegno solo da vicino
       if (icon) drawRole(p, x, y, "#7b4fa3", 8);
       else { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = "#7b4fa3"; g.fill(); g.lineWidth = 1.5; g.strokeStyle = "#fff"; g.stroke(); }
@@ -659,8 +659,8 @@
       if (was && !offline || !offline && blind() && Date.now() - tried > 60000) { tried = Date.now(); ok = failed = layerChecked = 0; cache.clear(); }  // si riprova lo sfondo
       now = state.now; weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes; roads = state.roads; rivers = state.rivers; marks = [...(state.event ? state.event.points : []), ...(state.bridge ? state.bridge.points : [])];
       silentAfter = state.settings.silence_warn * 60;
-      dmrButton.hidden = !state.boards.some(b => LoRaText.dmrBoard(b.id));
-      nodesNow = state.nodes.filter(here).filter(n => !n.double && n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own || LoRaText.dmrBoard(n.board_id)))  // le radio DMR si vedono sempre
+      dmrButton.hidden = !state.boards.some(b => LoRaText.dmrBoard(b.id)) && !state.nodes.some(LoRaText.dmrNode);
+      nodesNow = state.nodes.filter(here).filter(n => !n.double && n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own || LoRaText.dmrNode(n)))  // le radio DMR si vedono sempre
         .sort((a, b) => (b.internet ? 1 : 0) - (a.internet ? 1 : 0) || (a.operator ? 1 : 0) - (b.operator ? 1 : 0) || GRAVITY.indexOf(a.level) - GRAVITY.indexOf(b.level) || a.last_seen - b.last_seen);  // i più importanti sopra, poi i più recenti
       points = nodesNow.filter(dmrShown);
       const entered = onlyEvent !== restricted && (onlyEvent || !moved);

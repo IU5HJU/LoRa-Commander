@@ -80,11 +80,14 @@ class BulletinTest(unittest.TestCase):
         self.assertTrue(self.central.receive(pack("Z", NOW, ["novità"[:5]], "N0PNT-1", check_key(KEY))[0], "N0PNT-1"))  # tipo futuro
         self.assertRaises(Invalid, read, b"\xff\xfe", "N0PNT-1", check_key(KEY))
 
-    def test_group_radios_never_leave(self):
+    def test_group_radios_have_their_own_records(self):
         packets = self.bridge.compose(NOW, (), [(c, 43.0, 10.0, NOW) for c in ("DMR1234", "DMR77G2", "N1OP-DMR77", "N1OP-DMR77G2", "N1OP-7")])
         self.assertEqual(len(packets), 1)
         self.assertNotIn(b"DMR", packets[0])
         self.assertIn(b"N1OP-7/", packets[0])
+        self.send(self.bridge.compose(NOW + 60, dmr=[("DMR9001", 43.7, 10.9, NOW, NOW - 40, "Alfa", "GRUPPO 1"), ("N1OP-DMR9002G2", 43.7, 10.9, NOW, NOW, "N1OP", "GRUPPO 2"), ("DMR12345678", None, None, 0, 0, "", "GRUPPO 1")]))
+        found = {c: (r["ts"], r["located"], r["lat"], r["name"], r["group"]) for c, r in self.central.radios.items()}
+        self.assertEqual(found, {"DMR9001": (NOW, NOW - 40, 43.7, "Alfa", "GRUPPO 1"), "N1OP-DMR9002G2": (NOW, NOW, 43.7, "N1OP", "GRUPPO 2"), "DMR12345678": (0, None, None, "", "GRUPPO 1")})
 
     def test_asking_for_lost_packets(self):
         packets = self.bridge.compose(NOW, [river(n) for n in range(1000, 1150)])

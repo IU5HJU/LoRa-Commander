@@ -476,7 +476,13 @@ class Hub:
 
     def dmr_names(self) -> Dict[str, str]:
         """Come si chiama nell'evento ogni radio con un nome: DMR1234 -> Alfa."""
-        return {dmr.member(n, r): name for n in self.dmr["networks"] for r, name in n["radios"].items()}
+        told = {bridge_data.radio_key(c): r["name"] for c, r in list(self.central.radios.items()) if r["name"]} if self.central else {}
+        return {**told, **{dmr.member(n, r): name for n in self.dmr["networks"] for r, name in n["radios"].items()}}
+
+    def dmr_groups(self) -> Dict[str, str]:
+        """Numero della rete -> nome del gruppo; anche quelli detti dal ponte."""
+        told = {(DMR.fullmatch(bridge_data.radio_key(c))[2] or "G1")[1:]: r["group"] for c, r in list(self.central.radios.items()) if r["group"]} if self.central else {}
+        return {**told, **{str(n["id"]): n["group"] for n in self.dmr["networks"]}}
 
     def _radioid_changed(self) -> None:
         with self.lock:
@@ -503,7 +509,7 @@ class Hub:
             networks.append({**n, "board": key, "radios": {r: {"name": n["radios"].get(r, ""), "call": self.dmr_call(n, r), "radioid": self.radioid.call(r), "member": dmr.member(n, r)} for r in listed},
                              "status": board and board.status, "error": board and board.error,
                              **{f: getattr(board.driver, f) or None if board else None for f in ("heard", "asked", "listening", "fixes", "discarded", "visits", "rounds", "held")}})
-        return {"on": self.dmr["on"], "networks": networks, "names": self.dmr_names(), "groups": {str(n["id"]): n["group"] for n in self.dmr["networks"]},
+        return {"on": self.dmr["on"], "networks": networks, "names": self.dmr_names(), "groups": self.dmr_groups(),
                 "dongles": tuner.dongles if tuner else None, "radioid": self.radioid.state(), "installed": bool(dmr.program())}
 
     def _volume(self) -> Optional[dict]:
@@ -810,7 +816,7 @@ class Hub:
             return None
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
         return event_report(self.store, event, calls, {b.id: b.name for b in self.boards.values()}, self.zone,
-                            self.dmr_names(), {str(n["id"]): n["group"] for n in self.dmr["networks"]}, self.archive, day)
+                            self.dmr_names(), self.dmr_groups(), self.archive, day)
 
     def event_days(self, event: Event) -> List[date]:
         return days(event.opened, event.closed or time.time(), self.zone)
@@ -964,7 +970,7 @@ class Hub:
             raise ValueError("dal ponte non è ancora arrivato nessun evento")
         if sheet["closed"]:
             raise ValueError("sul ponte questo evento è chiuso")
-        words = lambda calls: " ".join(d for c in calls for d in (sheet["seen"][c][1] or [c]))
+        words = lambda calls: " ".join(d for c in calls for d in (sheet["seen"][c][1] or [self._dmr_owner(c) or c]))  # qui la radio può essere abbinata a un operatore
         with self.lock:
             event = self.event
         if not event:
@@ -994,7 +1000,7 @@ class Hub:
         if not central or not lost or self.link.back:
             return lost
         listed = {}
-        for call, data in list(central.operators.items()):
+        for call, data in [*list(central.operators.items()), *list(central.radios.items())]:
             if event.follows(call):
                 listed[base(call)] = max(data["listed"], listed.get(base(call), 0))
         now = time.time()
@@ -1057,7 +1063,7 @@ class Hub:
         with self.lock:
             event = replace(self.event) if self.event else None  # una copia: un'altra postazione può cambiarlo
             past = [{"id": e.id, "name": e.name, "opened": e.opened, "days": [str(d) for d in self.event_days(e)]} for e in self.events if e.closed is not None][:5]
-            for key in [k for k, n in self.nodes.items() if n.internet and now - n.last_seen > INTERNET_AGE
+            for key in [k for k, n in self.nodes.items() if n.internet and now - n.last_seen > (bridge_data.RADIOS_AGE if n.network == BRIDGE and bridge_data.radio_key(n.node_id).startswith("DMR") else INTERNET_AGE)
                         and not (event and event.follows(n.node_id))]:
                 del self.nodes[key]
             everyone = sorted((asdict(n) for n in self.nodes.values()), key=lambda n: -n["last_seen"])
@@ -1126,7 +1132,7 @@ class Hub:
                 if event.follows(call):
                     confirmed[base(call)] = max(ts, confirmed.get(base(call), 0))
             devices = {}  # apparati sentiti di ogni operatore, fra cui scegliere
-            for call, ts, net in [*((n["node_id"], n["last_seen"], n["internet"]) for n in everyone if not dmr.is_board(n["board_id"])),
+            for call, ts, net in [*((n["node_id"], n["last_seen"], n["internet"]) for n in everyone if not dmr.is_board(n["board_id"]) and not (n["network"] == BRIDGE and bridge_data.radio_key(n["node_id"]).startswith("DMR"))),
                                   *((c, ts, False) for c, ts in found["contacts"].items()),
                                   *((c, ts, True) for c, ts in found["contacts_net"].items())]:
                 if base(call) in contacts and "-" in call:
@@ -1150,13 +1156,13 @@ class Hub:
             q["from_operators"] = not own
         # Lo stesso apparato sentito via radio e da Internet: un solo punto. Vince la radio, salvo un operatore con dati molto più nuovi.
         # Sulle mappe solo radio quello da Internet non si disegna: niente da nascondere.
-        heard_radio = {n["node_id"].upper(): n for n in nodes if n["lat"] is not None and not n["off"]}
-        from_net = {n["node_id"].upper(): n for n in far if internet and not n["bridge"] and not n["off"] and n["lat"] is not None}
+        heard_radio = {bridge_data.radio_key(n["station"]): n for n in nodes if n["lat"] is not None and not n["off"]}
+        from_net = {bridge_data.radio_key(n["station"]): n for n in far if internet and not n["bridge"] and not n["off"] and n["lat"] is not None}
         for n in far:
             if n["off"] or not (internet or n["bridge"]):
                 continue
-            twin = heard_radio.get(n["node_id"].upper())
-            other = from_net.get(n["node_id"].upper()) if n["bridge"] and not twin else None
+            twin = heard_radio.get(bridge_data.radio_key(n["station"]))
+            other = from_net.get(bridge_data.radio_key(n["station"])) if n["bridge"] and not twin else None
             if other and n["lat"] is not None:  # da APRS-IS e dal ponte: vale la posizione più recente
                 (n if (other["located"] or 0) >= n["located"] else other)["double"] = True
             if twin and n["lat"] is not None:

@@ -179,5 +179,5 @@ class BulletinDriver(Driver):
             return {**out, "next": self.next, "busy": min(1.0, sum(min(s, now - t) for t, s in air if t > now - WINDOW) / span)}
         c = self.central
         return {**out, "bridge": c.bridge, "heard": c.heard, "rivers": len(c.rivers), "operators": len(c.operators), "quakes": len(c.quakes),
-                **{name: len(getattr(c, name)) for name in ("points", "messages", "weather", "roads", "volcanoes", "stations")},
+                **{name: len(getattr(c, name)) for name in ("points", "messages", "weather", "roads", "volcanoes", "stations", "radios")},
                 "missing": sum(map(len, c.missing().values())), "refused": dict(c.refused)}
