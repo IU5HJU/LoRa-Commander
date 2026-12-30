@@ -27,6 +27,8 @@ LONGEST = 300.0  # in ogni caso le altre reti non aspettano di più
 RETRY = 10.0
 SYNC = b"Sync: +DMR", b"Sync: -DMR"
 REQUEST = re.compile(rb"LRRP SRC: \d+; Request from TGT: (\d+)")  # dsd-fme chiama TGT la radio interrogata
+BLANK = re.compile(rb"Hytera LP; Radio: \d+; No valid position")
+UNREAD = re.compile(rb"Hytera LP; Opcode: ([0-9A-F]{4}) not decoded")  # tools/dsd-fme-hytera.patch
 CHIPS = {("0bda", "2832"), ("0bda", "2838")}
 USB = Path("/sys/bus/usb/devices")
 
@@ -53,6 +55,8 @@ class DmrDriver(Driver):
         super().__init__(board_id, options)
         self.frequency = options["frequency"]
         self.fixes = self.discarded = self.visits = 0
+        self.blank = 0  # radio Hytera che rispondono senza GPS agganciato
+        self.unread: Dict[str, int] = {}  # messaggi Hytera di altri tipi: tipo -> quanti
         self.heard = 0.0  # ultimo segnale DMR
         self.asked = 0.0  # ultima richiesta della centrale
         self.listening: Optional[float] = None  # da quando la si ascolta; None = aspetta il suo turno
@@ -128,6 +132,11 @@ class DmrDriver(Driver):
             if asked:
                 self.asked = time.time()
                 self._requests.heard(asked[1].decode(), time.monotonic())
+            elif BLANK.search(line):
+                self.blank += 1
+            elif UNREAD.search(line):
+                kind = UNREAD.search(line)[1].decode()
+                self.unread = {**self.unread, kind: self.unread.get(kind, 0) + 1}
             elif any(s in line for s in SYNC):
                 self.heard = time.time()
             elif self.heard < begun and line.strip():

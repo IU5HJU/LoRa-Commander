@@ -33,8 +33,12 @@ Il programma lo cerca in `~/dsd-fme/inst/bin` o fra i comandi del sistema. Se ds
 dsd-fme da solo non legge le posizioni Hytera: la patch aggiunge la lettura del rapporto di posizione standard (`0xA002`), che finisce sulla mappa
 come quelle Motorola. Il pacchetto si riconosce dal suo contenuto e dal codice di controllo, qualunque intestazione lo porti.
 
-**Provata solo con i pacchetti di esempio di [ok-dmrlib](https://github.com/OK-DMR/ok-dmrlib), non ancora con una radio vera.** Gli altri tipi di
-messaggio (emergenza, rapporti a tempo o a condizione, con RSSI) non sono letti: dsd-fme li scrive in esadecimale con `opcode ... not decoded`.
+**Non è ancora provata con una radio Hytera vera.** È provata con i pacchetti di esempio di [ok-dmrlib](https://github.com/OK-DMR/ok-dmrlib) e con trasmissioni
+DMR complete ma costruite al computer: 6 intestazioni diverse, anche mescolate a radio Motorola, che si leggono come prima, e con errori di ricezione.
+Gli altri tipi di messaggio (emergenza, rapporti a tempo o a condizione, con RSSI) non sono letti.
+
+La pagina **Motore** dice quante risposte Hytera arrivano senza GPS agganciato, e quali tipi di messaggio non si leggono: con quel codice (per esempio `B003`) si
+può aggiungere la lettura. Le posizioni cifrate non si leggono.
 
 Per controllare la ricezione si avvia dsd-fme a mano, con LoRa-Commander fermo (la frequenza è un esempio):
 

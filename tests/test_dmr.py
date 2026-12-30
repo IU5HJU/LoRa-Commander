@@ -44,6 +44,14 @@ class DmrTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 dmr.parse(line)
 
+    def test_hytera_lines(self):
+        """Ciò che scrive tools/dsd-fme-hytera.patch."""
+        self.assertEqual(dmr.parse("2026/12/30\t12:00:00\t00009001\t43.71100\t10.90000\t22\t90\t"), dmr.Fix("9001", 43.711, 10.9, 22.0, 90))
+        driver = DmrDriver("dmr", {"frequency": 446.0})
+        driver._listen([b" Hytera LRRP SRC: 9990; Request from TGT: 9008;\n", b" Hytera LP; Radio: 9007; No valid position (result 0);\n"] + [b" Hytera LP; Opcode: B003 not decoded;08B003\n"] * 2
+                       + [b" Hytera LP; Radio: 9001; Lat: 43.71100; Lon: 10.90000; Spd: 22 km/h; Dir: 90;\n"])
+        self.assertEqual((driver.asked > 0, driver.blank, driver.unread), (True, 1, {"B003": 2}))
+
     def test_settings(self):
         row = {"id": 1, "kind": "civil", "frequency": " 446,00625 ", "group": "  Gruppo   A ", "on": True}
         start = {**dmr.DEFAULT, "networks": [{**dmr.FIRST, "radios": {"1": "Alfa"}, "priority": True}]}
