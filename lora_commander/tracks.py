@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 MOVE = 50  # metri: sotto è il GPS che balla, da ferme le stazioni si spostano anche di 30 m
 MOBILE = 250  # metri: chi non si è allontanato almeno così dal primo punto non è un mezzo in movimento
+SILENCE = 1800  # secondi senza posizioni: oltre, la strada fatta non si sa (nella pagina la linea è tratteggiata)
 LATE = 180  # secondi: la stessa posizione di poco prima è un pacchetto ripetuto in ritardo, non un ritorno
 FAST = 300  # km/h: più veloce è un errore di posizione, o due apparati con lo stesso nominativo
 SAVE = 600  # secondi: di chi è fermo si riscrive l'ora al massimo ogni 10 minuti
@@ -96,6 +97,32 @@ def thinned(points: List[Point]) -> List[Point]:
             return points[-MAX_POINTS:]
         points = [*kept, points[-1]]
     return points
+
+
+@dataclass
+class Step:
+    """Una sosta di un percorso, e come ci si è arrivati dalla precedente."""
+    point: Point
+    metres: float = 0.0  # in linea retta, quindi la strada vera è di più
+    seconds: float = 0.0
+    blind: bool = False  # dopo più di SILENCE senza posizioni
+    broken: bool = False  # spostamento impossibile: non si conta
+
+
+def travelled(positions: Iterable[dict]) -> Dict[str, List[Step]]:
+    """I percorsi per il registro, da posizioni in ordine di tempo: tutti i punti, di chi si è mosso davvero."""
+    found: Dict[str, List[Point]] = {}
+    for p in positions:
+        add(found.setdefault(p["station"], []), p["ts"], p["lat"], p["lon"])
+    out = {}
+    for station in sorted(found):
+        points = cleaned(found[station])
+        if mobile(points):
+            out[station] = [Step(points[0])]
+            for a, b in zip(points, points[1:]):
+                broken, gap = _fast(a, b), b.ts - a.until
+                out[station].append(Step(b, 0.0 if broken else metres(a, b), gap, gap > SILENCE, broken))
+    return out
 
 
 class Tracks:

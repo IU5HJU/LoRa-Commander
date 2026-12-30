@@ -1,5 +1,6 @@
 import time
 import unittest
+import unittest.mock
 
 from lora_commander import tracks
 from lora_commander.hub import Hub
@@ -121,6 +122,46 @@ class HubTest(unittest.TestCase):
         self.hub.tracks.prune(self.now + 8 * 86400)
         self.assertEqual({}, self.hub.tracks.points)
         self.assertEqual(1, len(self.store.track_points(0)))
+
+    def book(self, day=None):
+        import io, zipfile
+        from xml.etree import ElementTree
+        data = zipfile.ZipFile(io.BytesIO(self.hub.report(self.hub.event.id, day)[1]))
+        ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+        return [[{c.get("r")[0]: "".join(c.itertext()) for c in row} for row in ElementTree.fromstring(data.read(f"xl/worksheets/sheet{i}.xml")).iter(ns + "row")][1:] for i in (2, 8, 9)]
+
+    def test_report(self):
+        self.hub.change_event("open", name="Prova", calls="N0CALL N1CALL")
+        self.hub.event.opened = self.now - 7200
+        for call, minutes, km in (("N0CALL-9", 130, 50), ("N0CALL-9", 110, 0), ("N0CALL-9", 105, 2), ("N0CALL-9", 95, 2), ("N0CALL-9", 40, 5), ("N0CALL-9", 39, 90),
+                                  ("N0CALL-7", 100, 0), ("N0CALL-7", 90, 1), ("N1CALL-1", 100, 0), ("N1CALL-1", 90, 0)):
+            self.hear(call, minutes, km)
+        people, days, trail = self.book()
+        self.assertEqual([("N0CALL", "5", "N0CALL-9"), ("N1CALL", None, None)], [(p["A"], p.get("K") and p["K"].removesuffix(".0"), p.get("L")) for p in people])
+        self.assertAlmostEqual(6, sum(float(d["D"]) for d in days), places=1)
+        self.assertAlmostEqual(3, sum(float(d.get("E", 0)) for d in days), places=1)  # 55 minuti di silenzio
+        car = [r for r in trail if r["A"] == "N0CALL-9"]
+        self.assertEqual(["0", "10", "0", "0"], [r["E"] for r in car])
+        self.assertEqual("24", car[1]["J"])
+        self.assertIn("mezz'ora", car[2]["K"])
+        self.assertIn("impossibile", car[3]["K"])
+        self.assertEqual({"N0CALL-9", "N0CALL-7"}, {r["A"] for r in trail})
+
+    def test_days_add_up_across_midnight(self):
+        from datetime import datetime, timedelta
+        zone = self.hub.zone
+        midnight = datetime.now(zone).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        self.hub.change_event("open", name="Prova", calls="N0CALL")
+        self.hub.event.opened = midnight - 7200
+        self.hub.event.closed = None
+        for i in range(8):
+            self.store.event_position(self.hub.event.id, "N0CALL-9", midnight - 1900 + i * 600, 43.7 + i / 111.195, 10.9, "DMR")
+        with unittest.mock.patch("lora_commander.report.time.time", return_value=midnight + 9000):
+            total = {d["A"]: d["D"] for d in self.book()[1]}
+            today = datetime.fromtimestamp(midnight, zone).date()
+            single = [self.book(d)[1] for d in (today - timedelta(days=1), today)]
+        self.assertEqual(["3", "4"], [v.removesuffix(".0") for v in total.values()])
+        self.assertEqual([[(k, v)] for k, v in total.items()], [[(d["A"], d["D"]) for d in rows] for rows in single])
 
 
 if __name__ == "__main__":
