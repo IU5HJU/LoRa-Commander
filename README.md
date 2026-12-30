@@ -151,7 +151,8 @@ dalla mappa, ma restano nel registro, anche quelli tolti, con gli orari.
 **Scarica registro** crea un file Excel (`.xlsx`, si apre anche con LibreOffice), a evento aperto o chiuso, con i fogli:
 riassunto, operatori (ultimo messaggio e ultima posizione), messaggi con orario ed esito, posizioni ricevute durante
 l'evento, terremoti e vulcani ricevuti via radio (con orario, provenienza e testo), operazioni (chi è stato aggiunto, bloccato o tolto, e quando), punti messi sulla mappa, **chilometri** di ogni apparato giorno per giorno e **tracce** punto per punto, con soste e velocità media. Comprende anche chi è stato tolto e i diretti a noi
-di chi è stato bloccato. Una stazione ferma è registrata al massimo ogni 10 minuti. Il file contiene nominativi, testi e
+di chi è stato bloccato. Una stazione ferma è registrata al massimo ogni 10 minuti.
+Nel registro di una giornata il foglio Operatori mostra l'elenco **com'era quel giorno**, con gli apparati seguiti allora; chi è stato tolto quel giorno c'è, con l'orario. Il file contiene nominativi, testi e
 posizioni: va trattato come riservato.
 
 I chilometri sono la somma delle linee rette fra le posizioni ricevute, dall'apertura dell'evento: la strada vera è più lunga. Quelli fatti dopo più di mezz'ora

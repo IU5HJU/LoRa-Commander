@@ -149,16 +149,17 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
 
     now = time.time()
     own = sorted({base(c) for c in own if c})
-    steps = store.event_steps(event.id)
+    steps = history = store.event_steps(event.id)
     ever = list(dict.fromkeys([*event.members, *(c for s in steps if s["action"] in ("open", "add")
                                                  for c in map(base, s["calls"].split()))]))
     since, until = event.opened - BEFORE, event.closed or now
-    start = None
+    start, then, gone = None, event, {}  # then: l'elenco da mostrare, quello di adesso o quello di quel giorno
     if day:
         first, end = bounds(day, zone)
         if day == local(event.opened).date():  # la prima giornata comprende le 24 ore prima dell'apertura
             first = since
         since, until = max(since, first), min(until, end - 0.001)
+        then, gone = event.during(steps, since, until)
         steps = [s for s in steps if since <= s["ts"] <= until]
         positions = archive.positions(event, since, until + 0.001) if archive else store.positions_between(event.id, since, until + 0.001)
     else:
@@ -170,10 +171,15 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
     messages = store.event_messages([*ever, *own], own, since, until)
 
     def role(call: str) -> str:
-        if DMR.fullmatch(call) and call not in event.blocked:
-            return " ".join(filter(None, ["radio DMR", (groups or {}).get((DMR.fullmatch(call)[2] or "G1")[1:]), (radios or {}).get(call), "" if call in event.members else "(tolta)"]))
-        return ("nostra stazione" if call in own else "operatore" if call in event.members else
-                "bloccato" if call in event.blocked else "operatore tolto" if call in ever else "esterno")
+        out = f"alle {local(gone[call]):%H:%M}" if call in gone else ""
+        # di una giornata: c'era prima, o è arrivato dopo?
+        later = bool(day) and call in ever and call not in then.members and not any(s["action"] in ("open", "add") and s["ts"] < since and call in map(base, s["calls"].split()) for s in history)
+        if DMR.fullmatch(call) and call not in then.blocked:
+            return " ".join(filter(None, ["radio DMR", (groups or {}).get((DMR.fullmatch(call)[2] or "G1")[1:]), (radios or {}).get(call),
+                                          f"(tolta {out})" if out else "" if call in then.members else "(aggiunta in seguito)" if later else "(tolta)"]))
+        return ((f"nostra stazione, tolta {out}" if out else "nostra stazione") if call in own else "bloccato" if call in then.blocked else
+                f"operatore tolto {out}" if out else "operatore" if call in then.members else
+                "operatore aggiunto in seguito" if later else "operatore tolto" if call in ever else "esterno")
 
     def note(ts: float) -> str:
         return "prima dell'apertura" if ts < event.opened else ""
@@ -183,7 +189,9 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
     summary = [["Voce", "Valore"], ["Evento", event.name], ["Aperto", local(event.opened)],
                ["Chiuso", local(event.closed) if event.closed else "ancora aperto"], ["Registro creato", local(now)],
                *([["Giornata", f"{day:%d/%m/%Y}"]] if day else []),
-               ["Operatori", ", ".join(event.members)], ["Bloccati", ", ".join(event.blocked)],
+               ["Operatori", ", ".join(c for c in then.members if c not in gone)], ["Bloccati", ", ".join(then.blocked)],
+               *([["Nota", "Operatori e bloccati: com'erano alla fine della giornata. Il foglio Operatori ha tutti quelli presenti quel giorno, anche solo per un po';"
+                           " chi è stato tolto ha l'orario."]] if day else []),
                ["Messaggi", len(messages)], ["Posizioni", len(positions)],
                ["Terremoti e vulcani", len(natural)],
                ["Nota", "Chilometri: somma delle linee rette fra le posizioni ricevute, dall'apertura dell'evento. La strada vera è più lunga. Si contano via radio e da"
@@ -196,12 +204,12 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
         summary.append(["Nota", f"Le posizioni sono troppe per un solo file: qui ci sono tutte dal {start:%d/%m/%Y}, e di prima solo l'ultima di ogni stazione."
                                 " Le altre sono nei registri di ogni giornata. Anche chilometri e tracce partono da quel giorno."])
     people = [["Nominativo", "Ruolo", "Apparati seguiti", "Messaggi", "Ultimo messaggio", "Ultima posizione", "Apparato", "Latitudine", "Longitudine", "Provenienza posizione", "Chilometri", "Apparato dei chilometri"]]
-    for call in [*ever, *(c for c in event.blocked if c not in ever)]:
+    for call in dict.fromkeys([*(then.members if day else ever), *then.blocked]):
         sent = [m["ts"] for m in messages if base(m["sender"]) == call]
-        last = max((p for p in positions if base(p["station"]) == call and (call not in event.members or event.follows(p["station"]))), key=lambda p: p["ts"], default=None)
+        last = max((p for p in positions if base(p["station"]) == call and (call not in then.members or then.follows(p["station"]))), key=lambda p: p["ts"], default=None)
         # con più apparati non si somma: spesso viaggiano insieme. Vale quello che ne ha fatti di più.
-        far = max(((way, s) for s, way in walked.items() if base(s) == call and (call not in event.members or event.follows(s))), default=None)
-        people.append([call, role(call), ", ".join(event.devices.get(call, ["tutti"])) if call in event.members else "", len(sent), local(max(sent)) if sent else "mai",
+        far = max(((way, s) for s, way in walked.items() if base(s) == call and (call not in then.members or then.follows(s))), default=None)
+        people.append([call, role(call), ", ".join(then.devices.get(call, ["tutti"])) if call in then.members else "", len(sent), local(max(sent)) if sent else "mai",
                        *([local(last["ts"]), last["station"], last["lat"], last["lon"], last["network"]] if last else ["sconosciuta", "", "", "", ""]), *([round(far[0] / 1000, 1), far[1]] if far else [])])
     def via(m: dict) -> str:
         names = [boards.get(p["board_id"], p["board_id"]) + (" · " + p["network"] if p["network"] else "") + (" (Internet)" if p["internet"] else "") for p in m["paths"]]
@@ -221,17 +229,17 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
     track += [[local(p["ts"]), p["station"], p["lat"], p["lon"], p["network"], note(p["ts"])] for p in positions]
     natural.insert(0, ["Ricevuto", "Tipo", "Avvenuto o emesso", "Luogo", "Magnitudo", "Profondità km", "Livello", "Latitudine", "Longitudine",
                        "Posizione", "Provenienza", "Testo ricevuto", "Nota"])
-    history = [["Orario", "Operazione", "Nominativi"]]
-    history += [[local(s["ts"]), ACTIONS.get(s["action"], s["action"]), s["calls"] if s["action"].startswith("point_") else s["calls"].replace(" ", ", ")] for s in steps]
+    actions = [["Orario", "Operazione", "Nominativi"]]
+    actions += [[local(s["ts"]), ACTIONS.get(s["action"], s["action"]), s["calls"] if s["action"].startswith("point_") else s["calls"].replace(" ", ", ")] for s in steps]
     points = [["Tipo", "Nome", "Nota", "Latitudine", "Longitudine", "Messo", "Modificato", "Tolto"]]
     points += [[POINTS[p.kind], p.name, p.note, p.lat, p.lon, *(local(t) if t else "" for t in (p.created, p.changed, p.removed))] for p in store.event_points(event.id)]
     plain = unicodedata.normalize("NFKD", event.name).encode("ascii", "ignore").decode().lower()
     slug = re.sub(r"[^a-z0-9]+", "-", plain).strip("-") or "evento"
     name = f"registro-{slug}-{f'giorno-{day}' if day else f'{local(event.opened):%Y-%m-%d}'}.xlsx"
-    return name, workbook([("Evento", [22, 80], summary), ("Operatori", [14, 18, 20, 10, 20, 20, 14, 12, 12, 24, 12, 16], people),
+    return name, workbook([("Evento", [22, 80], summary), ("Operatori", [14, 30, 20, 10, 20, 20, 14, 12, 12, 24, 12, 16], people),
                            ("Messaggi", [20, 10, 13, 13, 70, 20, 28, 34, 10, 9, 20], log),
                            ("Posizioni", [20, 14, 12, 12, 24, 20], track),
-                           ("Terremoti e vulcani", [20, 11, 20, 30, 11, 14, 34, 12, 12, 26, 44, 70, 26], natural), ("Operazioni", [20, 32, 60], history),
+                           ("Terremoti e vulcani", [20, 11, 20, 30, 11, 14, 34, 12, 12, 26, 44, 70, 26], natural), ("Operazioni", [20, 32, 60], actions),
                            ("Punti", [26, 34, 50, 12, 12, 20, 20, 20], points),
                            ("Chilometri", [12, 16, 24, 8, 22, 20, 20, 8],
                             [["Giorno", "Apparato", "Ruolo", "Km", "di cui su strada non nota", "Dalle", "Alle", "Punti"], *kilometres]),

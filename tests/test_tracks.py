@@ -1,6 +1,7 @@
 import time
 import unittest
 import unittest.mock
+from datetime import datetime
 
 from lora_commander import tracks
 from lora_commander.hub import Hub
@@ -146,6 +147,27 @@ class HubTest(unittest.TestCase):
         self.assertIn("mezz'ora", car[2]["K"])
         self.assertIn("impossibile", car[3]["K"])
         self.assertEqual({"N0CALL-9", "N0CALL-7"}, {r["A"] for r in trail})
+
+    def test_operators_of_that_day(self):
+        self.hub.change_event("open", name="Prova", calls="N0CALL N1CALL")
+        event, days = self.hub.event, [datetime(2026, 1, d, tzinfo=self.hub.zone) for d in (10, 11, 12)]
+        event.opened = days[0].timestamp() + 8 * 3600
+        self.hub.clock.state = lambda: {"ok": True}
+        with self.store._lock:
+            self.store._db.execute("DELETE FROM event_steps")
+            for day, hour, action, calls in ((0, 8, "open", "N0CALL N1CALL"), (0, 9, "device", "N0CALL-9"), (0, 10, "remove", "N1CALL"), (0, 11, "add", "N1CALL"),
+                                             (1, 7, "add", "DMR9001 N2CALL"), (1, 9, "device_new", "N0CALL"), (1, 10, "block", "N3CALL"),
+                                             (1, 18, "remove", "DMR9001"), (1, 18, "remove", "N1CALL"), (2, 8, "remove", "N0CALL")):
+                self.store._db.execute("INSERT INTO event_steps (event_id, ts, action, calls) VALUES (?, ?, ?, ?)", (event.id, days[day].timestamp() + hour * 3600, action, calls))
+        event.change("remove", "N0CALL N1CALL")
+        event.change("add", "N2CALL")
+        event.change("block", "N3CALL")
+        seen = [[(p["A"], p["B"], p.get("C")) for p in self.book(d.date())[0]] for d in days]
+        self.assertEqual([("N0CALL", "operatore", "N0CALL-9"), ("N1CALL", "operatore", "tutti")], seen[0])
+        self.assertEqual([("N0CALL", "operatore", "tutti"), ("N2CALL", "operatore", "tutti"), ("DMR9001", "radio DMR GRUPPO 1 (tolta alle 18:00)", "tutti"),
+                          ("N1CALL", "operatore tolto alle 18:00", "tutti"), ("N3CALL", "bloccato", None)], seen[1])
+        self.assertEqual([("N2CALL", "operatore", "tutti"), ("N0CALL", "operatore tolto alle 08:00", "tutti"), ("N3CALL", "bloccato", None)], seen[2])
+        self.assertEqual({"N2CALL", "N0CALL", "N1CALL", "DMR9001", "N3CALL"}, {p["A"] for p in self.book()[0]})  # quello generale ha tutti
 
     def test_days_add_up_across_midnight(self):
         from datetime import datetime, timedelta

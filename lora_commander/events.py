@@ -132,6 +132,28 @@ class Event:
                 out[call] = "alarm" if minutes > alarm else "warn" if minutes > warn else "ok" if heard and (now - heard) / 60 <= warn else "wait"
         return out
 
+    def during(self, steps: Iterable[dict], since: float, until: float) -> Tuple["Event", Dict[str, float]]:
+        """L'elenco com'era in quel periodo, rifacendo le operazioni registrate. Ritorna l'evento com'era alla fine, in cui però gli operatori
+        sono tutti quelli presenti anche solo per un po', con gli apparati seguiti allora; e, di chi alla fine non c'era più, quando è stato tolto."""
+        then, gone, chosen = Event(self.name, self.opened, closed=self.closed, id=self.id), {}, {}
+        for step in steps:
+            action = {"open": "add", "device_new": "device"}.get(step["action"], step["action"])
+            if step["ts"] > until or action not in ("add", "device", "block", "remove") or not step["calls"]:
+                continue
+            before, devices = then.members, then.devices
+            try:
+                then.change(action, step["calls"])
+            except ValueError:  # un'operazione che oggi non sarebbe accettata non deve impedire il registro
+                continue
+            for call in before:
+                if call not in then.members and step["ts"] >= since:
+                    gone[call], chosen[call] = step["ts"], devices.get(call)
+            for call in then.members:
+                gone.pop(call, None)
+        then.members = [*then.members, *gone]
+        then.devices = {**then.devices, **{call: chosen[call] for call in gone if chosen[call]}}
+        return then, gone
+
     def pending(self, own: List[str]) -> Tuple[str, list]:
         """Diretti a noi da chi non è né nell'evento né bloccato: c'è da decidere."""
         known = [*self.members, *self.blocked, *own]
