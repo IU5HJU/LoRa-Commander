@@ -24,6 +24,7 @@ RETRY = 30.0  # in prova il modem può non esserci: ogni quanto lo si cerca
 # Le due configurazioni: come si chiama l'altra postazione, e da dove diciamo che arrivano i suoi dati. Cambia solo chi comincia a parlare.
 ROLES = {"bridge": ("Centrale operativa", "Comando avanzato", "dal comando avanzato"), "central": ("Comando avanzato", "Centrale operativa", "dalla centrale operativa")}
 TELL = 300.0  # in Tempo Reale, ogni quanto si dice che cosa si è ricevuto
+CALLING = (120.0, 240.0, 480.0)  # appena acceso, finché l'altro non si sente, non si aspettano 15 minuti: potrebbe essersi perso proprio il primo
 WINDOW = 600.0  # per il calcolo dell'occupazione
 
 
@@ -96,6 +97,7 @@ class BulletinDriver(Driver):
         free = checked = 0.0  # fine della nostra trasmissione; ultimo sguardo alle soglie
         heard, gap, kept = 0.0, 0.0, True  # ultimo pacchetto dell'altro, e quanto silenzio aspettare
         owed, sent = 0.0, -EVERY  # da quando tocca a noi, perché l'altro ha parlato; ultimo nostro bollettino
+        calls = 0  # quante volte si è chiamato senza sentire nessuno
         behind, told = False, -TELL  # all'altro manca qualcosa; ultimo riassunto in Tempo Reale
         ask, attempts = 0.0, 0  # quando chiedere i pacchetti persi
         if self.next is None or self.next < time.time():
@@ -141,6 +143,8 @@ class BulletinDriver(Driver):
             if self.tx and ask and steady >= ask:
                 asking = self.central.ask(now) if attempts < ATTEMPTS else []
                 attempts, ask = attempts + 1, steady + pause(self.speed) * 2 + random.random() if asking else 0.0
+                if asking:
+                    self.bridge.noisy = now
             # prima si chiede ciò che si è perso: così il riassunto in fondo al nostro bollettino è giusto. Ma non all'infinito
             hold = self.tx and ask and owed and steady - owed < pause(self.speed) * 8
             if replies:  # chi ha chiesto non aspetta il prossimo giro
@@ -159,6 +163,8 @@ class BulletinDriver(Driver):
                 if regular or sent >= 0 and self.bridge.raised(data.get("rivers", ()), data.get("points", ())):
                     if regular:
                         self.next, sent, behind = now + EVERY, steady, False
+                        if self.tx and not heard and calls < len(CALLING):
+                            self.next, calls = now + CALLING[calls], calls + 1
                     packets = self.bridge.compose(now, **data, most=max(10, int(EVERY / 2 / full))) + self._tell(now, data)  # al massimo metà del tempo
             if not hold:
                 owed = 0.0
@@ -194,7 +200,7 @@ class BulletinDriver(Driver):
         except Invalid as error:
             log.warning("scheda %s: richiesta di %s non valida: %s", self.board_id, frame.source, error)
             return []
-        self.asked = time.time()
+        self.asked = self.bridge.noisy = time.time()
         return found
 
     @staticmethod

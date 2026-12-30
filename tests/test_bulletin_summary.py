@@ -30,7 +30,7 @@ class SummaryTest(unittest.TestCase):
         data = data if data is not None else self.data() if who == "a" else {}
         packets = bridge.compose(now, **data)
         summary = bridge.tell(now, own.summary(), data.get("rivers", ()))
-        self.assertEqual(len(summary), 1)
+        self.assertEqual(len(set(summary)), 1)
         missing = 0
         for i, info in enumerate(packets + summary):
             if not lost(i):
@@ -171,6 +171,37 @@ class SummaryTest(unittest.TestCase):
         self.b[1].rivers["TOS09999999"] = dict(self.b[1].rivers[code])  # uno che di là non c'è: non si va avanti all'infinito
         self.turn(NOW + 1800)
         self.assertEqual(self.turn(NOW + 1820, "b")[1], 0)
+
+    def test_a_late_packet_stays_old(self):
+        """Un pacchetto perso e rimandato dopo molti minuti non è un orologio sbagliato: chi tace non deve sembrare presente."""
+        for ahead in (0, 600, -600):  # l'orologio di chi riceve
+            bridge, central = Bridge(A, KEY), Central(B, KEY)
+            people = lambda ts: [("N1OP-9", 43.7, 10.9, ts)]
+            first = bridge.compose(NOW, operators=people(NOW - 60), rivers=self.rivers[:3])
+            lost = next(p for p in first if p.startswith(b"{{1O"))
+            for p in first:
+                if p is not lost:
+                    central.receive(p, A, NOW + ahead + 1)
+            for p in bridge.tell(NOW + 500, ("abcd/-", [])):
+                central.receive(p, A, NOW + ahead + 501)
+            self.assertTrue(central.receive(lost, A, NOW + ahead + 700))
+            self.assertAlmostEqual(central.operators["N1OP-9"]["ts"], NOW + ahead - 60, delta=2)
+
+    def test_noise_repeats_what_matters(self):
+        sheet, people = Sheet(1, NOW, "Piena", {"N1OP": []}, []), [("N1OP-9", 43.7, 10.9, NOW - 60)]
+        kinds = lambda now: "".join(p[3:4].decode() for p in self.a[0].compose(now, event=[sheet], operators=people) + self.a[0].tell(now, self.a[1].summary()))
+        self.assertEqual(kinds(NOW), "EOH")
+        self.a[0].noisy = NOW + 10
+        self.assertEqual(kinds(NOW + 900), "OOHH")
+        self.assertEqual(kinds(NOW + 3700).count("O"), 1)
+        # il doppio non fa credere che vada tutto bene
+        double = self.b[0].tell(NOW, self.b[1].summary()) * 2
+        for info in double:
+            self.a[1].receive(info, B, NOW)
+            if self.a[1].answer:
+                self.a[0].heard(self.a[1].answer, NOW)
+                self.a[1].answer = None
+        self.assertEqual(self.a[0].report["lost"], 2)
 
     def test_broken_or_old_summaries(self):
         c = self.b[1]

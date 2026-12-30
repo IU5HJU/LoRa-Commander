@@ -384,6 +384,7 @@ class Bridge:
         self._doubt = 0.0
         self.answered = 0.0  # ora dell'ultimo riassunto dell'altro
         self.report: Optional[dict] = None  # com'era: per la pagina
+        self.noisy = 0.0  # l'ultima volta che si è perso qualcosa, da una parte o dall'altra: per un'ora si ripete ciò che conta di più
         self._recent: Dict[Tuple[str, int, int], bytes] = {}
 
     def raised(self, rivers: Iterable, points: Iterable = ()) -> bool:
@@ -432,7 +433,8 @@ class Bridge:
                 pages = self._pages(kind, items, stamp)
             most, chosen[kind] = most - pages, items
         packets = self._emit(now, chosen)
-        return packets + packets[:1] if urgent else packets
+        people = [p for p in packets if p[3:4].decode() in (OPERATORS, RADIOS)] if now - self.noisy < 3600 else []
+        return packets + people * (len(people) <= 3) + packets[:1] * bool(urgent)
 
     def stream(self, now: float, rivers=(), operators=(), quakes=(), most: int = 20, **more) -> List[bytes]:
         """Tempo reale: al massimo `most` pacchetti pieni. Prima le novità, poi a rotazione ciò che non si manda da più tempo: chi si collega
@@ -528,6 +530,8 @@ class Bridge:
             for key in [k for k in self._sent if k[0] == RIVERS]:
                 del self._sent[key]
                 lost += 1
+        if lost:
+            self.noisy = now
         self.report = {"ts": now, "last": last, "lost": lost, "new": new}
         return lost + new
 
@@ -574,7 +578,7 @@ class Bridge:
                 break
             out.append(record)
         self._stamp = stamp
-        return pack(SUMMARY, stamp, out or ["-"], self.sender, self.key, head, self.size)
+        return pack(SUMMARY, stamp, out or ["-"], self.sender, self.key, head, self.size) * (2 if now - self.noisy < 3600 else 1)
 
     def saved(self) -> dict:
         """Dopo un riavvio si riprende da qui, senza rimandare tutto."""
@@ -643,6 +647,7 @@ class Central:
         self._parts: Dict[Tuple[str, int], Tuple[int, set]] = {}
         self.memory = base36(random.randrange(36 ** 4), 4)  # a caso: un archivio nuovo si riconosce perché ne ha un altro
         self.answer: Optional[dict] = None  # che cosa ha ricevuto l'altro da noi: la scheda lo passa a chi manda (Bridge.heard)
+        self._summary = b""
         self.doubt = False  # l'ultimo riassunto parlava di fiumi diversi dai nostri
         self._same: Optional[tuple] = None  # (bollettino, da che ora si contano le età, impronta, età, classi): in attesa dei pacchetti persi
 
@@ -662,7 +667,8 @@ class Central:
             packet = read(info, sender, self.key)
             if now is not None and packet.kind != ASK and packet.stamp >= self.stamp:
                 self.late = now - packet.stamp if packet.stamp > self.stamp or self.late is None else min(self.late, now - packet.stamp)
-            here = int(now) if now is not None and self._skewed(now - packet.stamp) else packet.stamp
+            # conta l'orologio dell'altro, non il ritardo di questo pacchetto: uno vecchio, rimandato perché si era perso, resta vecchio
+            here = int(packet.stamp + self.late) if now is not None and self.skewed else packet.stamp
             changes = self._read(packet, here)  # tutto o niente
         except (Invalid, ValueError) as error:
             self.refused[str(error) if isinstance(error, Invalid) else "contenuto sbagliato"] += 1
@@ -676,7 +682,8 @@ class Central:
         if packet.kind == SUMMARY:
             if packet.stamp >= self.stamp:  # non uno vecchio, ritrasmesso
                 (memory, last, doubt), held, same = changes
-                self.answer = {"memory": memory, "last": last, "doubt": doubt, "held": held}
+                if info != self._summary:  # se c'è disturbo arriva due volte
+                    self.answer, self._summary = {"memory": memory, "last": last, "doubt": doubt, "held": held}, info
                 self._same, self.doubt = same and (packet.stamp, here, *same), False
             changes = []
         for known, name, data in changes:

@@ -120,7 +120,7 @@ class BoardsTest(unittest.TestCase):
         self.wait(lambda: self.state()["river_alarms"])
         alarm = self.state()["river_alarms"][0]
         self.assertEqual((alarm["number"], alarm["level"], alarm["limit"]), (2, 5.3, 5.0))
-        self.assertGreater(self.bridge.boards["bridge"].driver.next, time.time() + 800)
+        self.assertGreater(self.bridge.boards["bridge"].driver.next, time.time() + 60)
 
     def test_lost_packets_are_asked(self):
         air = Air(lambda n: n in (2, 4))
@@ -358,6 +358,15 @@ class BoardsTest(unittest.TestCase):
         self.wait(lambda: len(new.snapshot()["messages"]) == 2)
         self.assertEqual([p["name"] for p in new.snapshot()["event"]["points"]], ["Via Roma"])
         self.assertIn("Sono sul posto", [m["text"] for m in new.snapshot()["messages"]])
+
+    def test_first_call_lost(self):
+        """Il primo bollettino di tutti e due si perde: si richiama presto, non dopo 15 minuti."""
+        with mock.patch.object(driver, "CALLING", (1.0, 1.0, 1.0)):
+            air, a, b = self.pair(lambda n: n <= 4)
+            a.change_event("open", name="Piena", calls="N1OP")
+            for hub in (b, a):
+                hub._start_bulletins()
+            self.wait(lambda: b.central.event and a.central.heard, 12)
 
     def test_restart_sends_only_the_differences(self):
         lose = []

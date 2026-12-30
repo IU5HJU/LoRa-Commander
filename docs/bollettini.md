@@ -86,7 +86,7 @@ Il codice è in `lora_commander/bridge_data.py` (`_news`, `told`) e `hub.py` (`m
   Basta farlo da una parte; se si fa da tutte e due va bene lo stesso.
 - **Chi è stato tolto** si riconosce perché manca da un elenco arrivato intero. Si propone, non si toglie da solo; «Lascia così» si ricorda.
 - **Orologi diversi di più di 3 minuti**: i punti non si uniscono, perché «l'ultima modifica» non vuol dire più niente. Le età («sentito 5 minuti fa») si contano
-  dall'ora di chi riceve, così un operatore che tace non sembra presente.
+  dall'ora di chi riceve, così un operatore che tace non sembra presente. Un pacchetto rimandato in ritardo resta vecchio: conta la differenza fra gli orologi, non il ritardo.
 
 ## Il riassunto: si rimanda solo ciò che manca
 
@@ -106,6 +106,8 @@ In fondo a ogni bollettino c'è **un pacchetto solo** (`H`) che dice due cose. I
 
 - Prima di rispondere si chiedono i pacchetti persi: così il riassunto è giusto. Le soglie superate non aspettano.
 - Ogni cosa si ridice comunque ogni 12 ore. Le radio DMR ferme che non sono dell'evento, ogni mezz'ora.
+- **Con disturbo** (qualcosa si è perso nell'ultima ora) operatori, radio dell'evento e riassunto partono due volte nello stesso bollettino.
+- **Appena acceso**, finché l'altro non si sente, si richiama dopo 2, 4 e 8 minuti invece di aspettarne 15.
 - In Tempo Reale il riassunto parte ogni 5 minuti.
 - Un programma più vecchio lo ignora, e non mandandolo riceve tutto ogni ora come prima.
 
@@ -215,6 +217,23 @@ In Tempo Reale, con 195 idrometri e 10 operatori. **Tempo simulato, non radio**:
 | 9600 | 96% | 6 s | 23 s | 6 s |
 | 1200 | 98% | 27 s | 80 s | 26 s |
 | 300 | 98% | 103 s | 255 s | 50 s |
+
+## Le prove di guasto
+
+Con i programmi veri, ma **tempo e canale radio finti**: attese, trasmissioni sovrapposte, pacchetti persi. 194 idrometri, 9 operatori che si muovono ogni 2 minuti.
+Si rifanno con `python3 -m tests.test_bulletin_faults 1200 0.4 4 7` (velocità, perdite, ore, sequenza casuale).
+
+Da quanto è vecchia, al comando avanzato, la posizione di un operatore (senza Tempo Reale, un bollettino ogni 15 minuti):
+
+| Prova | Tipico | Nel 95% dei casi | Massimo | Canale occupato |
+|---|---|---|---|---|
+| 9600, 1200 o 300, senza perdite | 8-9 min | 15 min | 17 min | 0,3% · 1,7% · 6,2% |
+| 1200, 20% perso | 8 min | 15 min | 17 min | 3% |
+| 1200, 40% perso | 8-10 min | 15-27 min | 33 min | 4-7% |
+| 9600, 40% perso, anche a raffiche di un minuto | 8-17 min | 15-30 min | 32 min | 0,5-0,9% |
+| 1200, 20% perso, Tempo Reale | 2 min | 3 min | 4 min | 85% |
+
+In tutte: nessuna misura sbagliata, nessun punto perso alla fine. Provati anche riavvii ripetuti, scheda SD nuova, un'ora e mezza di spegnimento e orologi diversi di 10 minuti.
 
 ## Limiti
 
