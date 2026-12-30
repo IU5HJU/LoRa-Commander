@@ -58,7 +58,7 @@ window.EventPoints = function ($, el, changed) {
       if (!event) LoRaMap.pick(null);
       $("point-list").replaceChildren(...list.map(p => {
         const show = button("", () => LoRaMap.showPoint(p), "member");
-        show.append(el("strong", "", p.name), el("span", "label", KINDS[p.kind].name + (p.note ? " · " + p.note : "") + (p.bridge ? " · dal ponte" : "")));
+        show.append(el("strong", "", p.name), el("span", "label", KINDS[p.kind].name + (p.note ? " · " + p.note : "") + (p.bridge || p.by ? " · " + LoRaText.from() : "")));
         show.style.borderLeftColor = KINDS[p.kind].color;
         if (p.bridge) return el("div", "member-row", show);
         const edit = button("✎", () => open(p));

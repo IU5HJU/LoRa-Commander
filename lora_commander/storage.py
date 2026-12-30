@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import json
+import random
 import sqlite3
 import threading
 import time
 from datetime import date, datetime
 from dataclasses import asdict, fields
-from typing import Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional
 
+from .bulletin import _word
 from .events import RECIPIENT, SENDER, Event, base as base_call, places, read_devices
 from .filters import DIRECT, TO_GROUP, Filter, TECHNICAL
 from .model import DELIVERY, Message, Node, Weather
@@ -58,7 +60,7 @@ class Copies:
     @staticmethod
     def _key(m) -> tuple:
         recipient = (m["recipient"] or "").upper()
-        return m["sender"].upper(), "" if recipient == "*" else recipient, " ".join(m["text"].split())
+        return m["sender"].upper(), "" if recipient == "*" else recipient, _word(m["text"])  # nei bollettini gli accenti si perdono
 
 
 class Store:
@@ -94,6 +96,9 @@ class Store:
                 self._tracks_new = True
             self._db.execute("CREATE TABLE IF NOT EXISTS event_points (id INTEGER PRIMARY KEY, event_id INTEGER, kind TEXT, name TEXT,"
                              " lat REAL, lon REAL, note TEXT, created REAL, changed REAL, removed REAL)")
+            # Lo scambio con l'altra postazione (hub.join_event): con che numero e che ora di apertura conosce l'evento, e il numero dei punti uguale dappertutto.
+            self._db.execute("CREATE TABLE IF NOT EXISTS event_shared (event_id INTEGER, number INTEGER, opened INTEGER, PRIMARY KEY (event_id, number, opened))")
+            self._db.execute("CREATE TABLE IF NOT EXISTS point_shared (point_id INTEGER PRIMARY KEY, uid INTEGER UNIQUE, by TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS event_rivers (event_id INTEGER, code TEXT, name TEXT, PRIMARY KEY (event_id, code))")
             self._db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS last_known (name TEXT PRIMARY KEY, data TEXT)")
@@ -372,6 +377,27 @@ class Store:
         with self._lock:
             return [Point(**dict(r)) for r in self._db.execute("SELECT * FROM event_points WHERE event_id = ? ORDER BY id", (event_id,))]
 
+    def shared_points(self, event_id: int) -> Dict[int, tuple]:
+        """Per ogni punto: (numero uguale su tutte le postazioni, chi l'ha cambiato per ultimo, "" = da qui). Il numero nasce a caso la prima volta che serve."""
+        with self._lock, self._db:
+            rows = self._db.execute("SELECT p.id, s.uid, s.by FROM event_points p LEFT JOIN point_shared s ON s.point_id = p.id WHERE p.event_id = ?", (event_id,)).fetchall()
+            out = {r[0]: (r[1] or random.randrange(36 ** 5, 36 ** 6), r[2] or "") for r in rows}
+            self._db.executemany("INSERT INTO point_shared (point_id, uid, by) VALUES (?, ?, '')", [(r[0], out[r[0]][0]) for r in rows if r[1] is None])
+        return out
+
+    def share_point(self, point_id: int, uid: int, by: str) -> None:
+        with self._lock, self._db:
+            self._db.execute("INSERT OR REPLACE INTO point_shared (point_id, uid, by) VALUES (?, ?, ?)", (point_id, uid, by))
+
+    def event_keys(self, event: Event) -> List[tuple]:
+        """Come si chiama l'evento qui e, dopo, sulle altre postazioni: (numero, ora di apertura)."""
+        with self._lock:
+            return [(event.id, int(event.opened)), *(tuple(r) for r in self._db.execute("SELECT number, opened FROM event_shared WHERE event_id = ? ORDER BY rowid", (event.id,)))]
+
+    def share_event(self, event_id: int, key: tuple) -> None:
+        with self._lock, self._db:
+            self._db.execute("INSERT OR IGNORE INTO event_shared (event_id, number, opened) VALUES (?, ?, ?)", (event_id, *key))
+
     def event_rivers(self, event_id: int) -> Dict[str, str]:
         """Idrometri seguiti da tutte le postazioni: codice e nome."""
         with self._lock:
@@ -389,6 +415,11 @@ class Store:
         with self._lock:
             return self._db.execute("SELECT 1 FROM messages WHERE ts = ? AND board_id = ? AND sender = ? AND coalesce(recipient, '') = ? LIMIT 1",
                                     (ts, board_id, sender, recipient or "")).fetchone() is not None
+
+    def has_longer(self, sender: str, ts: float, start: str) -> bool:
+        with self._lock:
+            rows = self._db.execute("SELECT text FROM messages WHERE ts BETWEEN ? AND ? AND upper(sender) = ?", (ts - COPY_SECONDS, ts + COPY_SECONDS, sender.upper())).fetchall()
+        return any(len(r[0]) > len(start) and _word(r[0]).startswith(_word(start)) for r in rows)
 
     def event_messages(self, senders: List[str], own: List[str], since: float, until: float) -> List[dict]:
         """Per il registro: senza limite di numero e con i diretti a noi di chiunque, anche bloccato."""

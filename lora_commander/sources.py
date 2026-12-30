@@ -30,7 +30,7 @@ def available(boards: Iterable) -> List[dict]:
     out = []
     for b in boards:
         if isinstance(b.driver, BulletinDriver):
-            if b.driver.role == "central":
+            if b.driver.role == "central" or b.driver.central.heard:  # alla centrale operativa solo se il comando avanzato si è sentito
                 out.append({"id": b.id, "name": "Bollettini via radio", "layers": list(LAYERS), "status": b.status, "last": b.driver.central.heard})
         else:
             layers = ["stations"] if dmr.is_board(b.id) else ["stations", "weather", "quakes", "volcanoes", "roads"]

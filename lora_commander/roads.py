@@ -145,7 +145,7 @@ def joined(a: Road, b: Road) -> Road:
 
 
 def merged(roads: List[Road], told: List[Road]) -> List[Road]:
-    """Agli avvisi sentiti qui si uniscono quelli arrivati dal ponte: lo stesso avviso è uno solo."""
+    """Agli avvisi sentiti qui si uniscono quelli arrivati con i bollettini: lo stesso avviso è uno solo."""
     out = list(roads)
     for road in told:
         for i, known in enumerate(out):

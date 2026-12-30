@@ -1,19 +1,21 @@
-"""Ponte: che cosa mettere nei bollettini. Centrale: che cosa farne. Il formato è in bulletin.py, la radio in drivers/bulletin.py."""
+"""Che cosa mettere nei bollettini, e che cosa fare di quelli che arrivano: lo stesso per centrale operativa e comando avanzato. Il formato è in bulletin.py, la radio in drivers/bulletin.py."""
 from __future__ import annotations
 
 import re
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Dict, Optional
 
 from . import dmr, quakes, roads, volcanoes
-from .bulletin import MESSAGES, ROADS, WEATHER, Sheet
+from .bulletin import MESSAGES, ROADS, WEATHER, Sheet, _text, _word, is_dmr, point_time
 from .events import DMR, base
 from .model import Message, Node, Weather
 from .places import locator
 from .sources import BRIDGE
+from .storage import COPY_SECONDS
 
-# Voci che si scelgono con la spunta nella pagina Motore del ponte. Le altre stazioni sono molte e di base non partono.
+# Voci che si scelgono con la spunta nella pagina Motore. Le altre stazioni sono molte e di base non partono.
 CHOICES = {"event": "Evento: operatori, apparati seguiti e idrometri scelti", "operators": "Posizioni degli operatori", "dmr": "Radio DMR: ID, nome, posizione, ultime 24 ore", "messages": "Messaggi degli operatori, ultime 12 ore",
            "points": "Punti messi a mano sulla mappa", "roads": "Strade", "rivers": "Fiumi e soglie", "weather": "Meteo delle stazioni", "volcanoes": "Vulcani",
            "quakes": "Terremoti da M 2,5, ultimo giorno", "stations": "Altre stazioni sentite nell'ultima ora"}
@@ -46,7 +48,8 @@ def _stations(nodes, wanted, since: float) -> list:
 
 
 def collect(hub, all_kinds: bool = False) -> dict:
-    """Ciò che è arrivato da un altro ponte non si rimanda. Le radio DMR partono complete, ma senza frequenze."""
+    """Ciò che è arrivato con i bollettini non si rimanda, e nemmeno ciò che l'altra postazione ci ha già detto uguale o più recente (_news).
+    Le radio DMR partono complete, ma senza frequenze. all_kinds: tutto, per sapere quanto occupa."""
     now, off = time.time(), () if all_kinds else set(hub.bulletin_off)
     with hub.lock:
         event, events, nodes = hub.event, list(hub.events), [n for n in hub.nodes.values() if n.network != BRIDGE and not n.own and not dmr.is_board(n.board_id)]
@@ -60,11 +63,11 @@ def collect(hub, all_kinds: bool = False) -> dict:
         if name not in off:
             out[name] = make()
     last = event or next((e for e in events if e.closed and now - e.closed < 86400), None)
-    add("event", lambda: [Sheet(last.id, last.opened, last.name, {c: list(last.devices.get(c, [])) for c in last.members}, list(hub.store.event_rivers(last.id)), last.closed is not None)] if last else [])
+    add("event", lambda: [Sheet(*hub.event_key(last), last.name, {c: list(last.devices.get(c, [])) for c in last.members}, list(hub.store.event_rivers(last.id)), last.closed is not None)] if last else [])
     add("operators", lambda: _stations(nodes, mine, now - HEARD))
     add("dmr", lambda: _radios(hub, radios, event))
     add("messages", lambda: _messages(hub, event, now) if event else [])
-    add("points", lambda: [p for p in hub.store.event_points(event.id) if not p.removed or now - p.removed < REMOVED] if event else [])
+    add("points", lambda: _points(hub, event, now) if event else [])
     add("roads", lambda: sorted((r for r in streets if now - r.ts < roads.ON_MAP), key=lambda r: (-r.level, -r.ts))[:ROADS_MOST])
     add("rivers", hub.rivers.get)
     add("weather", lambda: _weather(hub, readings, nodes))
@@ -74,7 +77,41 @@ def collect(hub, all_kinds: bool = False) -> dict:
         return [q for q in found if now - q.ts < 86400 and q.mag >= 2.5 and q.lat is not None][:QUAKES_MOST]
     add("quakes", strong)
     add("stations", lambda: _stations(nodes, lambda n: n.lat is not None and not mine(n), now - 3600)[:STATIONS_MOST])
-    return out
+    return out if all_kinds or not hub.central else _news(out, hub.central, event, now)
+
+
+def _points(hub, event, now: float) -> list:
+    numbers, key = hub.store.shared_points(event.id), hub.event_key(event)
+    return [replace(p, id=numbers[p.id][0], event_id=key[0]) for p in hub.store.event_points(event.id) if p.id in numbers and (not p.removed or now - p.removed < REMOVED)]
+
+
+def _news(data: dict, c, event, now: float) -> dict:
+    """Toglie ciò che l'altra postazione sa già, perché ce l'ha detto lei. Gli operatori e le radio dell'evento invece si dicono sempre:
+    se tacciono per tutti e due, è un silenzio vero solo finché ognuno sa che l'altro li sta cercando (hub._lost)."""
+    older = lambda known, name, ts: name in known and known[name]["ts"] >= int(ts)
+    told_quakes, told_volcanoes = shaken("", c, now), notices("", c)
+    said = {_word(r["text"]): r["ts"] for r in sorted(list(c.roads.values()), key=lambda r: r["ts"])}
+    stations = {**dict(c.stations), **dict(c.operators)}
+    keep = {
+        "rivers": lambda r: not older(c.rivers, r.code, r.ts // 60 * 60),
+        "weather": lambda w: not older(c.weather, (w[0].station.upper(), _text(_word(w[0].place)[:30])), w[0].ts),
+        "dmr": lambda r: bool(event and event.follows(r[0])) or not older(c.radios, r[0], r[3]),
+        "stations": lambda s: not older(stations, s[0], s[3]),
+        "roads": lambda r: said.get(_word(r.text), 0) < int(r.ts) - COPY_SECONDS,
+        "quakes": lambda q: not any(quakes.same(q, k) for k in told_quakes),
+        "volcanoes": lambda n: not any(volcanoes.same(n, k) for k in told_volcanoes),
+    }
+    return {name: [i for i in items if keep[name](i)] if name in keep else items for name, items in data.items()}
+
+
+def told(data: dict, c) -> dict:
+    """Punti e messaggi che l'altra postazione sa già. Restano fra i dati da mandare, perché non hanno un'altra fonte che li rinnova: se di là si
+    perde l'archivio devono poter tornare. Vedi Bridge.known."""
+    texts, points = {}, {n[1]: p["ts"] for n, p in list(c.points.items())}
+    for m in list(c.messages.values()):
+        texts.setdefault((m["sender"], (m["recipient"] or "").strip("*"), m["text"].replace(" ", "_")), []).append(m["ts"])
+    same = lambda m: any(abs(ts - m.ts) <= COPY_SECONDS for ts in texts.get((m.sender.upper(), (m.recipient or "").upper().strip("*"), _word(m.text)), ()))
+    return {"points": [p for p in data.get("points", ()) if points.get(p.id, 0) >= int(point_time(p))], "messages": [m for m in data.get("messages", ()) if same(m)]}
 
 
 def _radios(hub, nodes, event) -> list:
@@ -88,7 +125,7 @@ def _radios(hub, nodes, event) -> list:
     for call in event.members if event else ():
         found = DMR.fullmatch(call)
         network = found and call not in out and next((n for n in networks if dmr.member(n, found[1]) == call), None)
-        if network:
+        if network and (hub.dmr["on"] or found[1] in network["radios"]):  # chi non riceve il DMR non può dire che una radio non si sente
             out[call] = (call, None, None, 0, 0, network["radios"].get(found[1], ""), network["group"])
     return sorted(out.values(), key=lambda r: -r[3])
 
@@ -98,7 +135,7 @@ def _messages(hub, event, now: float) -> list:
     out = []
     for m in hub.store.event_messages(event.members, calls, now - MESSAGES_AGE, now):
         ours = m["direction"] == "tx" or base(m["sender"]) in event.members or base(m["recipient"]) in event.members
-        if ours and m["network"] != BRIDGE and not dmr.is_board(m["board_id"]) and not TECHNICAL.match(m["text"]):
+        if ours and not (m["network"] == BRIDGE and m["text"].endswith("...")) and not dmr.is_board(m["board_id"]) and not TECHNICAL.match(m["text"]):
             out.append(SimpleNamespace(ts=m["ts"], sender=m["sender"], recipient=m["recipient"], text=m["text"]))
     return out[-MESSAGES_MOST:]
 
@@ -115,7 +152,7 @@ def _weather(hub, readings, nodes) -> list:
     return sorted(best.values(), key=lambda x: -x[0].ts)[:WEATHER_MOST]
 
 
-# ---- centrale
+# ---- ciò che arriva
 
 def radio_name(call: str, radio: dict) -> str:
     """Come dmr.label."""
@@ -148,8 +185,10 @@ def deliver(board, central) -> None:
             board.weather(Weather(board.id, w["station"], "text" if w["place"] else "sensor", w["ts"], w["place"], internet=True, network=BRIDGE, **w["values"]))
         elif kind == MESSAGES and name in central.messages:
             m = central.messages[name]
-            if not hub.store.has_message(board.id, m["sender"], m["recipient"], m["ts"]):
-                hub.store.add(Message(board.id, "rx", m["sender"], m["text"], m["recipient"], m["ts"], internet=True, network=BRIDGE))
+            cut = m["text"].endswith("...") and hub.store.has_longer(m["sender"], m["ts"], m["text"][:-3])  # accorciato per la radio, e qui c'è intero
+            if not cut and not hub.store.has_message(board.id, m["sender"], m["recipient"], m["ts"]):
+                # un orologio avanti non deve far sembrare presente chi tace
+                hub.store.add(Message(board.id, "rx", m["sender"], m["text"], m["recipient"], min(m["ts"], time.time()), internet=True, network=BRIDGE))
         elif kind == ROADS and name in central.roads:
             r = central.roads[name]
             road = roads.from_text(BRIDGE, central.bridge, r["text"], r["ts"], hub.zone)
@@ -159,33 +198,40 @@ def deliver(board, central) -> None:
                 board.road(road, internet=True)
 
 
-def _origin(board_id: str, bridge: str, ts: float, who: str = "") -> list:
-    return [{"network": (who + ", " if who else "") + "dal ponte " + bridge, "station": "", "ts": ts, "internet": True, "bridge": True, "board": board_id}]
+def _origin(board_id: str, central, ts: float) -> list:
+    return [{"network": central.origin + " " + central.bridge, "station": "", "ts": ts, "internet": True, "bridge": True, "board": board_id}]
 
 
 def shaken(board_id: str, central, now: float) -> list:
-    return [quakes.Quake(q["ts"], q["mag"], q["depth"], q["place"], q["lat"], q["lon"], drill=q.get("drill", False), time_known=q.get("time_known", True), origins=_origin(board_id, central.bridge, q["ts"]))
+    return [quakes.Quake(q["ts"], q["mag"], q["depth"], q["place"], q["lat"], q["lon"], drill=q.get("drill", False), time_known=q.get("time_known", True), origins=_origin(board_id, central, q["ts"]))
             for q in list(central.quakes.values()) if q["ts"] > now - quakes.SHOWN]
 
 
 def notices(board_id: str, central) -> list:
-    return [volcanoes.Notice(v["ts"], v["volcano"], v["color"], v["kind"], v["lat"], v["lon"], v["time_known"], v["drill"], origins=_origin(board_id, central.bridge, v["ts"]))
+    return [volcanoes.Notice(v["ts"], v["volcano"], v["color"], v["kind"], v["lat"], v["lon"], v["time_known"], v["drill"], origins=_origin(board_id, central, v["ts"]))
             for v in list(central.volcanoes.values())]
 
 
 def points(central) -> list:
-    """Punti dell'evento del ponte: qui si guardano, si cambiano là."""
+    """Punti dell'altra postazione finché l'evento non è lo stesso: si guardano e basta. Dopo entrano nei nostri (hub.merge_points)."""
     e = central.event
-    return [{"id": f"ponte-{n[0]}.{n[1]}", "kind": p["kind"], "name": p["name"], "note": p["note"], "lat": p["lat"], "lon": p["lon"], "created": p["ts"], "changed": None, "bridge": central.bridge}
+    return [{"id": f"ponte-{n[0]}.{n[1]}", "kind": p["kind"], "name": p["name"], "note": p["note"], "lat": p["lat"], "lon": p["lon"], "created": p["ts"], "changed": None, "by": p.get("by", central.bridge), "bridge": central.bridge}
             for n, p in list(central.points.items()) if not p["removed"] and not (e and (e["closed"] or e["key"][0] != n[0]))]
 
 
-def event_state(central, event, rivers: Dict[str, str]) -> Optional[dict]:
-    """L'evento del ponte, e che cosa manca al nostro per essere uguale."""
+def event_name(central) -> str:
+    return "evento {}/{}".format(*central.event["key"])
+
+
+def event_state(central, event, rivers: Dict[str, str], same: bool = False, ignored=()) -> Optional[dict]:
+    """L'evento dell'altra postazione e le differenze dal nostro. Non cambia niente da solo: chi è stato tolto là si propone di toglierlo qui.
+    same: è lo stesso evento; ignored: le differenze che una persona ha scelto di lasciare."""
     e = central.event
     if not e:
         return None
     members, codes = list(e["seen"]), list(e["rivers"])
-    return {"name": e["name"], "opened": e["key"][1], "closed": e["closed"], "members": members, "rivers": len(codes), "heard": e["ts"],
-            "new_members": [c for c in members if not event or c not in event.members and c not in event.blocked],
-            "new_rivers": [c for c in codes if c not in rivers]}
+    return {"name": e["name"], "opened": e["key"][1], "closed": e["closed"], "members": members, "rivers": len(codes), "heard": e["ts"], "same": same, "ignored": not same and event_name(central) in ignored,
+            "new_members": [c for c in members if not event or c not in event.members and c not in event.blocked and c not in ignored],
+            "new_rivers": [c for c in codes if c not in rivers and c not in ignored],
+            "gone_members": [c for c in e.get("gone", {}) if same and event and c in event.members and c not in ignored],
+            "gone_rivers": [c for c in e.get("gone_rivers", {}) if same and c in rivers and c not in ignored]}

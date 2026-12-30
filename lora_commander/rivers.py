@@ -43,8 +43,8 @@ class River:
     province: str = ""
     area: str = ""  # bacino o tratto, "-" se la pagina non lo dice
     zone: str = ""  # zona di allerta, per esempio A3
-    via: str = ""  # nominativo del ponte, se la misura è arrivata via radio
-    mark: str = ""  # stato detto dal ponte: serve solo finché le soglie non si conoscono
+    via: str = ""  # nominativo dell'altra postazione, se la misura è arrivata via radio
+    mark: str = ""  # stato detto dal bollettino: serve solo finché le soglie non si conoscono
 
     @property
     def state(self) -> str:
@@ -115,7 +115,7 @@ def download() -> List[River]:
 
 
 def with_radio(known: List[River], central, only: bool = False) -> List[River]:
-    """Le misure arrivate dal ponte, dove sono più recenti. central: bulletin.Central. only: soltanto quelle, senza le misure da Internet."""
+    """Le misure arrivate con i bollettini, dove sono più recenti. central: bulletin.Central. only: soltanto quelle, senza le misure da Internet."""
     if not central or not central.rivers:
         return [] if only else known
     if only:

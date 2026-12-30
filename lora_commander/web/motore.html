@@ -15,11 +15,11 @@
   <section><h2>Schede</h2><div id="boards" class="boards"></div></section>
   <section><h2>Radio APRS</h2><div class="panel rows" id="radio"></div></section>
   <section id="bulletins"><h2>Bollettini via radio</h2>
-    <div class="label muted">Per una centrale senza Internet. Il ponte manda l'evento con operatori, messaggi e punti, e poi fiumi, meteo, strade, terremoti e vulcani; la centrale li riceve.</div>
-    <label class="alarm-option" id="bulletin-live-row"><input type="checkbox" id="bulletin-live"> <span>Tempo Reale: il ponte trasmette di continuo, prima le novità e poi tutto a rotazione. Spento: ogni 15 minuti, e subito se si supera una soglia</span></label>
+    <div class="label muted">Centrale operativa e comando avanzato si scambiano via radio ciò che sanno: evento, operatori, messaggi, punti, fiumi, meteo, strade, terremoti e vulcani. Il programma è lo stesso: la configurazione si sceglie qui sotto. Ognuno manda solo ciò che l'altro non gli ha già detto.</div>
+    <label class="alarm-option" id="bulletin-live-row"><input type="checkbox" id="bulletin-live"> <span>Tempo Reale: questo computer trasmette di continuo, prima le novità e poi tutto a rotazione, e lascia il turno all'altro. Per averlo nei due sensi si accende su tutti e due. Spento: ogni 15 minuti, e subito se si supera una soglia o cambia un punto sulla mappa</span></label>
     <div id="bulletin-message" class="label" role="alert"></div>
     <div id="bulletin-boards"></div>
-    <details id="bulletin-content" hidden><summary>Che cosa manda il ponte</summary>
+    <details id="bulletin-content" hidden><summary>Che cosa manda questo computer</summary>
       <div class="label muted">Tutto è in chiaro: chiunque può leggerlo. Delle radio DMR partono ID, nome e posizione, mai la frequenza. Con un canale lento conviene mandare meno.</div>
       <div id="bulletin-choices"></div>
       <div id="bulletin-total" class="label" role="status"></div>
@@ -28,7 +28,7 @@
       <div id="bulletin-state" class="verdict" role="status"></div>
       <form id="bulletin-form" autocomplete="off">
         <div class="cat">
-          <label class="label">Questo computer è<select id="b-role"><option value="off">Spento: niente bollettini</option><option value="bridge">Il ponte: ha Internet e trasmette</option><option value="central">La centrale: riceve</option></select></label>
+          <label class="label">Questo computer è<select id="b-role"><option value="off">Spento: niente bollettini</option><option value="bridge">Centrale operativa</option><option value="central">Comando avanzato</option></select></label>
           <label class="label b-on">Nominativo, con un SSID libero<input id="b-callsign" maxlength="9" placeholder="N0CALL-6" autocapitalize="characters" spellcheck="false"></label>
           <label class="label b-on">Chiave, uguale sui due computer<input id="b-key" maxlength="100" spellcheck="false"></label>
         </div>
@@ -41,7 +41,7 @@
           <label class="label b-local" id="b-serial-label">Porta seriale del PTT<select id="b-serial"></select></label>
           <label class="label b-network">Indirizzo del modem<input id="b-host" maxlength="100" placeholder="192.168.1.60" spellcheck="false"></label>
           <label class="label b-network">Porta del modem<input id="b-port" type="number" min="1" max="65535"></label>
-          <label class="label b-bridge">Tempo Reale: secondi per trasmissione<input id="b-burst" type="number" min="2" max="300"></label>
+          <label class="label b-on">Tempo Reale: secondi per trasmissione<input id="b-burst" type="number" min="2" max="300"></label>
         </div>
         <label class="alarm-option b-on"><input type="checkbox" id="b-tx"> <span id="b-tx-text"></span></label>
         <div id="b-message" class="label" role="alert"></div>

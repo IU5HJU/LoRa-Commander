@@ -102,7 +102,7 @@
     g.font = "700 12px system-ui, sans-serif"; g.lineWidth = 4; g.lineJoin = "round"; g.strokeStyle = "#fff";
     g.strokeText(m.name, x, y + 27); g.fillStyle = kind.color; g.fillText(m.name, x, y + 27);
   }
-  const markLines = m => [m.name, POINTS[m.kind].name, m.note, (m.bridge ? "Messo a mano sul ponte " + m.bridge + ": si cambia là, " : "Messo a mano ") + age(now - m.created) + (m.changed ? ", modificato " + age(now - m.changed) : "")].filter(Boolean);
+  const markLines = m => [m.name, POINTS[m.kind].name, m.note, (m.bridge ? "Messo a mano " + LoRaText.from() + " " + m.bridge + ": si cambia là, " : "Messo a mano ") + age(now - m.created) + (m.changed ? ", modificato " + age(now - m.changed) : "") + (m.by && !m.bridge ? " " + LoRaText.from() + " " + m.by : "")].filter(Boolean);
   function pick(text, done) {
     picking = done || null; pickBox.hidden = !picking; canvas.style.cursor = picking ? "crosshair" : "";
     if (!picking) return;
@@ -126,7 +126,7 @@
     return [(r.river ? r.river + " · " : "") + r.name + (has(r.level) ? ": " + metres(r.level) + (r.trend > 0 ? " ↑" : r.trend < 0 ? " ↓" : "") : ""),
       (r.state === "first" || r.state === "second" ? "⚠ " : "") + (has(r.level) ? RIVER[r.state][0] : "livello non disponibile") + (has(r.first) ? " · soglia 1: " + metres(r.first) : "") + (has(r.second) ? " · soglia 2: " + metres(r.second) : ""),
       ...(changes.length ? [changes.join(", ")] : []), ...(has(r.flow) ? ["portata " + num(r.flow, 1) + " m³/s"] : []),
-      "Da: Centro Funzionale Regione Toscana (" + (r.via ? "via radio, dal ponte " + r.via : "Internet") + ") · misura di " + age(now - r.ts) + (riverOld(r) ? ", DATO VECCHIO" : "") + ", non validata" + (r.lat === null ? " · posizione sconosciuta" : "")];
+      "Da: Centro Funzionale Regione Toscana (" + (r.via ? "via radio, " + LoRaText.from() + " " + r.via : "Internet") + ") · misura di " + age(now - r.ts) + (riverOld(r) ? ", DATO VECCHIO" : "") + ", non validata" + (r.lat === null ? " · posizione sconosciuta" : "")];
   }
   const riverShort = r => [r.name + (has(r.level) ? ": " + metres(r.level) + (r.trend > 0 ? " ↑" : r.trend < 0 ? " ↓" : "") : ": nessuna misura"),
     (r.state === "first" || r.state === "second" ? "⚠ " + RIVER[r.state][0] + " · " : "") + (has(r.first) || has(r.second) ? [has(r.first) && "soglia 1: " + metres(r.first), has(r.second) && "soglia 2: " + metres(r.second)].filter(Boolean).join(" · ") : "senza soglie: non può avvisare") + (riverOld(r) ? " · DATO VECCHIO" : "")];
@@ -369,7 +369,7 @@
   const pointColor = p => LoRaText.dmrNode(p) && !p.operator ? (now - p.last_seen > 3600 ? "#6b7280" : "#00838f") : !p.operator || p.own ? colors[p.board_id] || COLORS[0] : p.level === "alarm" ? "#b3261e" : p.level === "warn" ? "#f2c200" : p.level === "unknown" ? "#7b3fa0" : now - Math.max(p.last_seen, p.confirmed || 0) > silentAfter ? "#6b7280" : "#1b7f3b";
   const dmrShown = n => !LoRaText.dmrNode(n) || dmrOn || n.operator;  // un operatore non sparisce mai
   function pointName(p) {
-    const name = (p.name || p.node_id) + (p.network === "ponte" ? " (dal ponte, via radio)" : p.internet ? " (" + (p.network ? p.network + ", " : "") + "Internet)" : "");
+    const name = (p.name || p.node_id) + (p.network === "ponte" ? " (" + LoRaText.from() + ")" : p.internet ? " (" + (p.network ? p.network + ", " : "") + "Internet)" : "");
     if (LoRaText.dmrNode(p) && !p.operator) return name + (now - p.last_seen > 600 ? " · " + age(now - p.last_seen) : "");
     if (!p.operator || p.own) return name;
     return (p.level === "alarm" || p.level === "warn" ? "⚠ " : p.level === "unknown" ? "? " : "") + name + " · " + (p.confirmed > p.last_seen ? "conferma " + age(now - p.confirmed) : age(now - p.last_seen)) + (p.located && Math.max(p.last_seen, p.confirmed || 0) - p.located > 600 ? " · posizione di " + age(now - p.located) : "");

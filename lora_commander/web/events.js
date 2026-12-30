@@ -23,10 +23,10 @@ window.EventPanel = function ($, el, changed) {
     const { place, shown } = LoRaMap.operator(s, call);
     const show = button("", () => { if (shown) LoRaMap.show(shown); }, "member " + level);
     show.append(el("strong", "", (level === "warn" || level === "alarm" ? "⚠ " : level === "unknown" ? "? " : "") + LoRaText.member(s, call)),
-      el("span", "label", (level === "unknown" ? "non verificabile, si sentiva solo da Internet · " : "") + (level === "wait" ? "in attesa del primo contatto" + (heard ? " · prima, via radio " + LoRaMap.age(s.now - heard) : "") : heard ? "sentito via radio " + LoRaMap.age(s.now - heard) : "mai sentito via radio") +
-        (online ? (s.bulletins.boards.some(b => b.role === "central") ? " · da Internet o dal ponte " : " · da Internet ") + LoRaMap.age(s.now - online) : "") +
+      el("span", "label", (level === "unknown" ? "non verificabile, si sentiva solo da Internet" + (s.bridge ? " o " + s.bridge.from : "") + " · " : "") + (level === "wait" ? "in attesa del primo contatto" + (heard ? " · prima, via radio " + LoRaMap.age(s.now - heard) : "") : heard ? "sentito via radio " + LoRaMap.age(s.now - heard) : "mai sentito via radio") +
+        (online ? (s.bridge ? " · da Internet o " + s.bridge.from + " " : " · da Internet ") + LoRaMap.age(s.now - online) : "") +
         (s.event.confirmed[call] ? " · conferma di consegna " + LoRaMap.age(s.now - s.event.confirmed[call]) : "") +
-        (!place ? " · posizione sconosciuta" : place.located ? " · posizione di " + LoRaMap.age(s.now - place.located) + " (" + (LoRaText.dmrNode(place) ? "radio DMR " : "") + place.node_id.replace(/^DMR/, "") + (place.network === "ponte" ? ", dal ponte via radio" : place.internet ? ", Internet" : "") + ")" : "")));
+        (!place ? " · posizione sconosciuta" : place.located ? " · posizione di " + LoRaMap.age(s.now - place.located) + " (" + (LoRaText.dmrNode(place) ? "radio DMR " : "") + place.node_id.replace(/^DMR/, "") + (place.network === "ponte" ? ", " + LoRaText.from() : place.internet ? ", Internet" : "") + ")" : "")));
     if (place) show.title = shown ? "Mostra in mappa" : "Posizione da Internet: si vede solo sulla mappa Internet";
     const drop = button("✕", () => { if (confirm("Togliere " + LoRaText.member(s, call) + " dall'evento?")) send("remove", { calls: call }); });
     drop.setAttribute("aria-label", "Togli " + call);
@@ -69,23 +69,33 @@ window.EventPanel = function ($, el, changed) {
     return b;
   });
 
-  // L'evento aperto sul ponte: si apre o si completa con un tocco, mai da solo.
+  // L'evento dell'altra postazione: si apre, si unisce o si completa con un tocco, mai da solo.
   function bridge(s) {
     const b = s.bridge, e = b && b.event, some = (n, one, many) => n === 1 ? "1 " + one : n + " " + many;
-    const news = e && !e.closed ? [e.new_members.length ? (s.event ? e.new_members.map(c => LoRaText.member(s, c)).join(", ") : some(e.new_members.length, "operatore", "operatori")) : "",
-      e.new_rivers.length ? some(e.new_rivers.length, "idrometro", "idrometri") : ""].filter(Boolean) : [];
-    const text = !news.length ? "" : s.event ? "Nell'evento del ponte ci sono anche: " + news.join(" e ") + "." : "Il ponte " + b.name + " segue l'evento «" + e.name + "»: " + news.join(" e ") + ".";
+    const list = (calls, codes) => [calls.map(c => LoRaText.member(s, c)).join(", "), codes.length ? some(codes.length, "idrometro", "idrometri") : ""].filter(Boolean).join(" e ");
+    const news = e && !e.closed ? list(e.new_members, e.new_rivers) : "", gone = e && !e.closed ? list(e.gone_members, e.gone_rivers) : "";
+    const lines = [LoRaText.lateText(s)], first = !e || e.closed || e.ignored ? "" : !s.event ? "open" : !e.same ? "join" : "";
+    if (first === "open") lines.push(b.who + " " + b.name + " segue l'evento «" + e.name + "», con " + some(e.members.length, "operatore", "operatori") + (e.rivers ? " e " + some(e.rivers, "idrometro", "idrometri") : "") + ".");
+    if (first === "join") lines.push(b.who + " " + b.name + " segue l'evento «" + e.name + "»: è lo stesso di qui? Se sì, i punti sulla mappa diventano comuni" + (news ? " e si aggiungono " + news : "") + ".");
+    if (e && e.same && news) lines.push("Nell'evento " + (b.from.startsWith("dalla") ? "della " : "del ") + LoRaText.who() + " ci sono anche: " + news + ".");
+    if (e && e.same && gone) lines.push(b.who + " " + b.name + " ha tolto dall'evento: " + gone + ".");
+    const text = lines.filter(Boolean).join("\n");
     $("event-bridge").hidden = !text;
     if ($("event-bridge-text").textContent !== text) $("event-bridge-text").textContent = text;
-    $("event-bridge-add").textContent = s.event ? "Aggiungili" : "Apri lo stesso evento";
+    $("event-bridge-add").textContent = first === "open" ? "Apri lo stesso evento" : first === "join" ? "Sì, è lo stesso evento" : "Aggiungi anche qui";
+    $("event-bridge-add").hidden = !(first || e && e.same && news);
+    $("event-bridge-drop").hidden = !(e && e.same && gone);
+    $("event-bridge-keep").hidden = !(first === "join" || e && e.same && (news || gone));
+    $("event-bridge-keep").textContent = first === "join" ? "No, è un altro" : "Lascia così";
   }
-  $("event-bridge-add").onclick = async () => {
-    $("event-bridge-add").disabled = true;
+  for (const [id, action] of [["add", "follow"], ["drop", "drop"], ["keep", "keep"]]) $("event-bridge-" + id).onclick = async () => {
+    const buttons = ["add", "drop", "keep"].map(x => $("event-bridge-" + x));
+    for (const b of buttons) b.disabled = true;
     try {
-      const r = await fetch("api/bulletins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "follow" }) }), data = await r.json();
+      const r = await fetch("api/bulletins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) }), data = await r.json();
       $("event-error").textContent = r.ok ? "" : data.error;
     } catch (e) { $("event-error").textContent = "Il programma non risponde."; }
-    $("event-bridge-add").disabled = false;
+    for (const b of buttons) b.disabled = false;
     await changed();
   };
 

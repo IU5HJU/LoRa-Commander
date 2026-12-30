@@ -4,7 +4,7 @@ window.LoRaText = (function () {
   const num = (v, d = 0) => v.toLocaleString("it-IT", { maximumFractionDigits: d });
   const age = s => s < 60 ? "adesso" : s < 3600 ? Math.floor(s / 60) + " min fa" : s < 172800 ? Math.floor(s / 3600) + " h fa" : Math.floor(s / 86400) + " giorni fa";
   const isDmr = call => /^DMR\d+(G\d+)?$/.test(call), dmrBoard = id => id === "dmr" || id.startsWith("dmr-");
-  const dmrNode = n => dmrBoard(n.board_id) || Boolean(n.bridge) && /^(?:[A-Z0-9]+-)?DMR\d/.test(n.node_id);  // sentita da qui, o detta dal ponte
+  const dmrNode = n => dmrBoard(n.board_id) || Boolean(n.bridge) && /^(?:[A-Z0-9]+-)?DMR\d/.test(n.node_id);  // sentita da qui, o detta dall'altra postazione
   // Chi fa parte dell'evento: un nominativo, oppure una radio DMR con il suo ID, il nome se c'è e, dalla seconda rete in poi, il gruppo.
   const member = (s, call) => {
     if (!isDmr(call)) return call;
@@ -56,9 +56,14 @@ window.LoRaText = (function () {
   }
   // Copia su chiavetta: è un problema un errore, o copie ferme da più di due giorni; con un evento aperto bastano 3 ore, o che non ce ne sia nessuna.
   const backupLate = s => { const c = s.backup; return Boolean(c && (c.result === "error" || (c.result === "ok" && c.message) || (c.time ? s.now - c.time > (s.event ? 3 * 3600 : 2 * 86400) : s.event))); };
-  // I bollettini del ponte arrivano ogni 15 minuti: dopo 40 non ci si conta più.
+  // I bollettini arrivano ogni 15 minuti: dopo 40 non ci si conta più.
   const bridged = s => { const r = s.river_feed && s.river_feed.radio; return r && s.now - r.heard < 2400 ? r : null; };
+  // L'altra postazione: "dal comando avanzato" oppure "dalla centrale operativa", secondo com'è configurato questo computer.
+  let peer = null;
+  const meet = s => { peer = s.bridge; };
+  const from = () => peer ? peer.from : "dall'altra postazione", who = () => peer ? peer.who.toLowerCase() : "altra postazione";
+  const lateText = s => !s.bridge || s.bridge.late === null ? "" : "⚠ L'orologio di " + s.bridge.name + " (" + who() + ") e quello di qui sono diversi di " + Math.round(Math.abs(s.bridge.late) / 60) + " minuti: finché non si corregge, i punti dell'altra postazione non si aggiornano qui.";
   const gigabytes = n => (n / 1e9).toLocaleString("it-IT", { maximumFractionDigits: 1 }) + " GB";
   const diskLow = s => Boolean(s.disk && s.disk.free < s.disk.total / 10);
-  return { isDmr, dmrBoard, dmrNode, member, ROAD, roadCode, roadLines, VOLCANO, volcanoName, quakeName, quakeLines, volcanoLines, backupLate, bridged, diskLow, gigabytes, num, age, has, WIND, windLevel, longText, alertText, origin };
+  return { meet, from, who, lateText, isDmr, dmrBoard, dmrNode, member, ROAD, roadCode, roadLines, VOLCANO, volcanoName, quakeName, quakeLines, volcanoLines, backupLate, bridged, diskLow, gigabytes, num, age, has, WIND, windLevel, longText, alertText, origin };
 })();

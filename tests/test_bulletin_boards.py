@@ -1,4 +1,4 @@
-"""Ponte e centrale, due programmi veri collegati da un finto modem KISS: nessuna radio."""
+"""Centrale operativa e comando avanzato, due programmi veri collegati da un finto modem KISS: nessuna radio."""
 import random
 import socket
 import threading
@@ -6,10 +6,13 @@ import time
 import unittest
 from unittest import mock
 
+from lora_commander import aprs
+from lora_commander.bulletin import Bridge, Sheet
 from lora_commander.drivers import bulletin as driver
 from lora_commander.hub import Board, Hub
 from lora_commander.drivers.simulator import SimulatorDriver
 from lora_commander.model import Message, Node, Weather
+from lora_commander.points import Point
 from lora_commander.quakes import Feed, Quake
 from lora_commander.rivers import River
 from lora_commander.storage import Store
@@ -50,7 +53,10 @@ class Air:
                 if not self.lose(self.n):
                     for other in self.socks:
                         if other is not sock:
-                            other.sendall(b"\xc0" + frame + b"\xc0")
+                            try:
+                                other.sendall(b"\xc0" + frame + b"\xc0")
+                            except OSError:  # quel computer si è spento
+                                pass
 
     def close(self):
         for s in (self.server, *self.socks):
@@ -133,11 +139,11 @@ class BoardsTest(unittest.TestCase):
         self.assertTrue(Hub([], self.bridge.store).bulletins_live)  # vale anche dopo un riavvio
         self.assertFalse(any(b"{{1R" in f for f in air.said))
 
-    def test_trial_never_connects(self):
+    def test_trial_never_transmits(self):
         air = Air()
         self.start(air, bridge={"tx": False})
         self.wait(lambda: self.bridge.boards["bridge"].driver.count)
-        self.assertEqual((air.said, len(air.socks)), ([], 1))  # collegata c'è solo la centrale
+        self.assertEqual(air.said, [])  # ascolta e prepara, ma non trasmette
         self.assertFalse(self.bridge.snapshot()["bulletins"]["boards"][0]["tx"])
 
     def test_operators_followed_by_the_bridge(self):
@@ -206,7 +212,7 @@ class BoardsTest(unittest.TestCase):
         self.assertEqual([(q["mag"], q["depth"], q["bridge"]) for q in s["quakes"]], [(4.5, 8, True)])
         self.assertEqual([(v["volcano"], v["color"], v["kind"], v["bridge"]) for v in s["volcanoes"]], [("Stromboli", "orange", "aviation", True)])
         w = s["weather"][0]
-        self.assertEqual((w["station"], w["temp"], w["wind"], w["wind_dir"], w["alert"]["level"], round(w["lat"], 3), w["network"]), ("N7QRM-9", -3.5, 75, 270, 2, 43.72, "dal ponte N0PNT-1"))
+        self.assertEqual((w["station"], w["temp"], w["wind"], w["wind_dir"], w["alert"]["level"], round(w["lat"], 3), w["network"]), ("N7QRM-9", -3.5, 75, 270, 2, 43.72, "dalla centrale operativa N0PNT-1"))
         self.assertEqual([(r["name"], r["river"], r["level"], r["second"]) for r in s["rivers"]], [("Carrara", "Carrione", 1.0, 2.5)])
         self.assertEqual([(p["name"], p["note"], p["kind"]) for p in s["bridge"]["points"]], [("Ponte alla Navetta", "c'e acqua", "closed")])
         # l'evento del ponte si apre anche qui con un tocco: operatori, apparati scelti e idrometri
@@ -223,7 +229,7 @@ class BoardsTest(unittest.TestCase):
         again = Hub([board("central", air.port)], central_store).snapshot()
         for name in ("nodes", "weather", "roads", "quakes", "volcanoes", "rivers", "messages"):
             self.assertEqual(len(again[name]), len(s[name]), name)
-        self.assertEqual(len(again["bridge"]["points"]), 1)
+        self.assertEqual([(p["name"], p["by"]) for p in again["event"]["points"]], [("Ponte alla Navetta", "N0PNT-1")])  # lo stesso evento: i punti sono anche nostri
 
     def test_group_radios_reach_the_command_post(self):
         air = Air()
@@ -253,6 +259,197 @@ class BoardsTest(unittest.TestCase):
         self.assertFalse(any(b"161" in f and b"2345" in f for f in air.said))  # la frequenza non parte mai
         bridge.change_bulletin_content(["dmr"])
         self.assertNotIn("dmr", bridge.bulletin_data())
+
+    def pair(self, lose=lambda n: False, live=False, **event):
+        """Centrale operativa e comando avanzato, che trasmettono tutti e due."""
+        air = Air(lose)
+        self.addCleanup(air.close)
+        for p in (mock.patch.object(Feed, "get", lambda feed: feed.items), mock.patch.object(driver, "CHECK", 0.1)):
+            p.start()
+            self.addCleanup(p.stop)
+        extra = [{"id": "x", "driver": "simulator", "name": "MeshCom"}]
+        a, b = Hub([board("bridge", air.port, tx=True), *extra], Store(), first_delay=.1), Hub([board("central", air.port, tx=True), *extra], Store(), first_delay=.1)
+        for hub in (a, b):
+            self.addCleanup(hub.stop)
+            hub.bulletins_live = live
+        return air, a, b
+
+    def said(self, air, call):
+        """Che cosa ha trasmesso uno dei due."""
+        address = aprs.build_frame(call, "APZTST", [], b"")[7:13]
+        return b"\n".join(f[17:] for f in air.said if f[8:14] == address)
+
+    def test_both_tell_what_they_know(self):
+        air, a, b = self.pair()
+        now, code = time.time(), "TOS01004005"
+        a.change_event("open", name="Piena", calls="N1OP N2OP N3OP")
+        a.change_point("add", a.event.id, None, {"kind": "closed", "name": "Ponte", "note": "", "lat": 43.7, "lon": 10.9})
+        a.rivers.items = [River(code, "Carrione", "Carrara", now - 600, 1.0, 1.8, 2.5, None, 0.1, None, None)]
+        a.boards["x"].node(Node("x", "N1OP-9", last_seen=now - 60, lat=43.72, lon=10.89))
+        # alla centrale operativa la radio locale è guasta: N2OP lo sente solo il comando avanzato
+        b.boards["x"].node(Node("x", "N2OP-9", last_seen=now - 60, lat=43.75, lon=10.80))
+        b.boards["x"].node(Node("x", "N1OP-9", last_seen=now - 60, lat=43.72, lon=10.89))
+        text = "Argine a posto, perché l'acqua scende"  # sentito da tutti e due
+        for hub in (a, b):
+            hub.boards["x"].message(Message("x", "rx", "N1OP-9", text, None, now - 50))
+        b.boards["x"].message(Message("x", "rx", "N2OP-9", "Qui tutto bene", None, now - 40))
+        b.boards["x"].weather(Weather("x", "N1OP-9", "sensor", now - 20, temp=8.0))
+        for hub in (b, a):
+            hub._start_bulletins()
+        self.wait(lambda: b.central.event and b.central.rivers)
+        b.follow_bridge()
+        self.wait(lambda: a.central.event and a._shared(a.event), 12)
+        b.boards["central"].driver.next = 0  # senza aspettare i 15 minuti
+        self.wait(lambda: a.snapshot()["event"]["levels"]["N2OP"] == "ok" and len(a.snapshot()["messages"]) == 2 and a.central.weather, 12)
+        for hub, other in ((a, "N0CEN-1"), (b, "N0PNT-1")):
+            s = hub.snapshot()
+            self.assertEqual(s["event"]["levels"], {"N1OP": "ok", "N2OP": "ok", "N3OP": "wait"})
+            self.assertEqual([m["text"] for m in s["messages"]], [text, "Qui tutto bene"])  # lo stesso messaggio, uno solo
+            self.assertEqual((s["bridge"]["name"], s["bridge"]["event"]["same"], s["bridge"]["points"], s["bridge"]["late"]), (other, True, [], None))
+            self.assertEqual([(p["name"], p["by"]) for p in s["event"]["points"]], [("Ponte", "" if hub is a else "N0PNT-1")])
+            self.assertEqual(sum(n["node_id"] == "N1OP-9" and not n.get("double") for n in s["nodes"]), 1)
+        self.assertEqual({p["board_id"] for p in b.snapshot()["messages"][0]["paths"]}, {"x", "central"})  # con le due strade
+        self.assertNotIn(b"{{1F", self.said(air, "N0CEN-1"))  # ciò che ha detto l'altro non torna indietro
+        # un punto: lo cambia il comando avanzato, poi la centrale operativa, poi lo toglie il comando avanzato
+        name = lambda hub: [(p["name"], p["by"]) for p in hub.snapshot()["event"]["points"]]
+        point = lambda hub: hub.store.event_points(hub.event.id)[0]
+        change = lambda hub, action, **new: hub.change_point(action, hub.event.id, point(hub).id, {"kind": "closed", "name": "", "note": "", "lat": 43.7, "lon": 10.9, **new})
+        change(b, "edit", name="Ponte chiuso")
+        self.wait(lambda: name(a) == [("Ponte chiuso", "N0CEN-1")])
+        change(a, "edit", name="Ponte riaperto")
+        self.wait(lambda: name(b) == [("Ponte riaperto", "N0PNT-1")])
+        change(b, "remove")
+        self.wait(lambda: name(a) == [])
+        b.change_point("add", b.event.id, None, {"kind": "flood", "name": "Via Roma", "note": "", "lat": 43.8, "lon": 10.9})  # il primo numero libero non è lo stesso punto
+        self.wait(lambda: name(a) == [("Via Roma", "N0CEN-1")])
+        steps = [(s["action"], s["calls"].partition(" · ")[2]) for s in a.store.event_steps(a.event.id) if s["action"].startswith("point_")]
+        self.assertEqual(steps, [("point_add", ""), ("point_edit", "dal comando avanzato N0CEN-1"), ("point_edit", ""), ("point_remove", "dal comando avanzato N0CEN-1"), ("point_add", "dal comando avanzato N0CEN-1")])
+        # dopo un riavvio è ancora lo stesso evento e niente raddoppia
+        b.stop()
+        again = Hub([board("central", air.port)], b.store)
+        again.merge_points()
+        self.assertEqual((name(again), again._shared(again.event)), ([("Via Roma", "")], True))
+
+    def test_command_post_that_lost_its_archive(self):
+        """Scheda SD rotta: ciò che il comando avanzato aveva scritto torna indietro dalla centrale operativa."""
+        air, a, b = self.pair()
+        a.change_event("open", name="Piena", calls="N1OP")
+        for hub in (b, a):
+            hub._start_bulletins()
+        self.wait(lambda: b.central.event)
+        b.follow_bridge()
+        long = "Argine rotto " + "davanti alla casa " * 12
+        b.boards["x"].message(Message("x", "rx", "N1OP-9", "Sono sul posto", None, time.time() - 9))
+        b.boards["x"].message(Message("x", "rx", "N1OP-9", long, None, time.time()))
+        a.boards["x"].message(Message("x", "rx", "N1OP-9", long, None, time.time()))
+        b.change_point("add", b.event.id, None, {"kind": "flood", "name": "Via Roma", "note": "", "lat": 43.8, "lon": 10.9})
+        self.wait(lambda: a.snapshot()["event"]["points"])
+        b.boards["central"].driver.next = 0
+        self.wait(lambda: len(a.snapshot()["messages"]) == 2, 12)
+        time.sleep(1)
+        self.assertEqual(sorted(m["text"] for m in a.snapshot()["messages"]), sorted([long, "Sono sul posto"]))  # quello accorciato non si aggiunge all'intero
+        b.stop()
+        new = Hub([board("central", air.port, tx=True)], Store(), first_delay=.1)
+        self.addCleanup(new.stop)
+        new._start_bulletins()
+        self.wait(lambda: new.boards["central"].status == "online")
+        bridge = a.boards["bridge"].driver
+        bridge.bridge._full, bridge.next = 0, 0  # è passata un'ora
+        self.wait(lambda: new.central.event and new.central.points, 12)
+        new.follow_bridge()
+        self.wait(lambda: len(new.snapshot()["messages"]) == 2)
+        self.assertEqual([p["name"] for p in new.snapshot()["event"]["points"]], ["Via Roma"])
+        self.assertIn("Sono sul posto", [m["text"] for m in new.snapshot()["messages"]])
+
+    def test_removed_there_is_only_proposed_here(self):
+        air, a, b = self.pair()
+        a.change_event("open", name="Piena", calls="N1OP N2OP N3OP")
+        for hub in (b, a):
+            hub._start_bulletins()
+        self.wait(lambda: b.central.event)
+        b.follow_bridge()
+        b.change_event("remove", b.event.id, calls="N3OP")  # tolto qui: di là c'è ancora, e si dice
+        self.assertEqual(b.snapshot()["bridge"]["event"]["new_members"], ["N3OP"])
+        b.settle_bridge("keep")
+        self.assertEqual(b.snapshot()["bridge"]["event"]["new_members"], [])
+        a.change_event("remove", a.event.id, calls="N2OP")
+        a.boards["bridge"].driver.next = 0
+        self.wait(lambda: b.snapshot()["bridge"]["event"]["gone_members"] == ["N2OP"], 12)
+        self.assertEqual(b.event.members, ["N1OP", "N2OP"])
+        b.settle_bridge("drop")
+        self.assertEqual((b.event.members, b.snapshot()["bridge"]["event"]["gone_members"]), (["N1OP"], []))
+        for bad in ("altro", ""):
+            with self.assertRaises(ValueError):
+                b.settle_bridge(bad)
+
+    def test_joined_from_both_sides_together(self):
+        air, a, b = self.pair()
+        for hub, name in ((a, "Ponte"), (b, "Argine")):
+            hub.change_event("open", name="Piena", calls="N1OP")
+            hub.change_point("add", hub.event.id, None, {"kind": "closed", "name": name, "note": "", "lat": 43.7, "lon": 10.9})
+        a.event.opened -= 50  # due eventi diversi
+        a.store.save_event(a.event)
+        a.change_event("add", a.event.id, calls="N2OP")
+        for hub in (b, a):
+            hub._start_bulletins()
+        self.wait(lambda: a.central.event and b.central.event, 12)
+        self.assertEqual(([p["name"] for p in a.snapshot()["bridge"]["points"]], a.snapshot()["bridge"]["event"]["same"]), (["Argine"], False))  # finché non lo dice una persona, sono due eventi
+        for hub in (a, b):
+            hub.follow_bridge()
+        self.assertTrue(a._shared(a.event) and b._shared(b.event))
+        names = lambda hub: sorted(p["name"] for p in hub.snapshot()["event"]["points"])
+        self.wait(lambda: names(a) == names(b) == ["Argine", "Ponte"])
+        for hub in (a, b, a, b):
+            next(d for d in hub._bulletins()).next = 0
+            time.sleep(1.5)
+        self.assertTrue(a._shared(a.event) and b._shared(b.event))
+        self.assertEqual((names(a), names(b)), (["Argine", "Ponte"], ["Argine", "Ponte"]))
+
+    def test_real_time_in_turns(self):
+        chance = random.Random(5)
+        air, a, b = self.pair(lose=lambda n: chance.random() < 0.2, live=True)
+        now = time.time()
+        a.change_event("open", name="Piena", calls="N1OP N2OP")
+        b.change_event("open", name="Piena", calls="N1OP N2OP")
+        a.boards["x"].node(Node("x", "N1OP-9", last_seen=now, lat=43.72, lon=10.89))
+        b.boards["x"].node(Node("x", "N2OP-9", last_seen=now, lat=43.72, lon=10.89))
+        for hub in (b, a):
+            hub._start_bulletins()
+        self.wait(lambda: "N1OP-9" in b.central.operators and "N2OP-9" in a.central.operators, 15)
+        self.assertEqual([h.snapshot()["event"]["levels"] for h in (a, b)], [{"N1OP": "ok", "N2OP": "ok"}] * 2)
+        self.assertGreater(min(d.got for h in (a, b) for d in h._bulletins()), 0)
+
+    def test_different_clocks(self):
+        hub = Hub([board("bridge")], Store())
+        hub.change_event("open", name="Piena", calls="N1OP")
+        d, now = hub.boards["bridge"].driver, time.time()
+        sender = Bridge("N0CEN-1", KEY)
+        def arrive(ahead):  # l'orologio dell'altro è avanti di tanto
+            t = now + ahead
+            sheet = Sheet(7, now - 100, "Piena", {"N1OP": []}, [])
+            point = Point(7, "flood", "Via Roma", 43.7, 10.9, created=t, id=5)
+            for info in sender.compose(t, operators=[("N1OP-9", 43.7, 10.9, t - 3000)], event=[sheet], points=[point], messages=[Message("x", "rx", "N1OP-9", "ciao", None, t - 3000)]):
+                self.assertTrue(d.central.receive(info, "N0CEN-1", now))
+            hub.boards["bridge"].bulletin(d.central)
+        arrive(3600)
+        hub.store.share_event(hub.event.id, (7, int(now - 100)))
+        hub.merge_points()
+        s = hub.snapshot()
+        self.assertEqual((round(s["bridge"]["late"]), s["event"]["points"], s["bridge"]["heard"]), (-3600, [], int(now)))
+        self.assertAlmostEqual(s["nodes"][0]["last_seen"], now - 3000, delta=2)  # l'età è giusta: chi tace da 50 minuti non sembra presente
+        self.assertTrue(all(m["ts"] <= time.time() for m in s["messages"]))
+        sender = Bridge("N0CEN-1", KEY)
+        d.central.stamp = 0  # l'orologio è stato rimesso a posto
+        arrive(0)
+        s = hub.snapshot()
+        self.assertEqual((s["bridge"]["late"], [p["name"] for p in s["event"]["points"]]), (None, ["Via Roma"]))
+
+    def test_silent_group_radio_stays_followed(self):
+        """Una radio DMR dell'evento che tace si nomina a ogni bollettino: se no, dopo 40 minuti sembrerebbe tacere l'altra postazione."""
+        sender, now = Bridge("N0PNT-1", KEY), time.time()
+        radio = [("DMR9001", 43.7, 10.9, now - 60, now - 60, "Alfa", "GRUPPO 1")]
+        sender.compose(now, dmr=radio)
+        self.assertEqual(len(sender.compose(now + 900, dmr=radio)), 1)
 
     def test_a_tick_for_every_source(self):
         hub = Hub([board("central"), {"id": "x", "driver": "simulator", "name": "MeshCom"}], Store())

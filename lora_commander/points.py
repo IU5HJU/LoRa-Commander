@@ -38,6 +38,11 @@ def checked(data: dict) -> dict:
     return {"kind": kind, "name": name, "note": note, "lat": round(float(lat), 6), "lon": round(float(lon), 6)}
 
 
+def point_time(p) -> float:
+    """L'ultima modifica: fra due postazioni vale la più recente."""
+    return p.removed or p.changed or p.created
+
+
 def describe(point: Point) -> str:
     """Per il registro delle operazioni: dice da solo che cosa c'era e dove."""
     return f"{KINDS[point.kind]}: {point.name} ({point.lat:.5f}, {point.lon:.5f})" + (f" - {point.note}" if point.note else "")

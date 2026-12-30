@@ -132,6 +132,8 @@ class Handler(BaseHTTPRequestHandler):
                     hub.change_bulletin_content(data["off"])
                 elif action == "follow":
                     hub.follow_bridge()
+                elif action in ("drop", "keep"):
+                    hub.settle_bridge(action)
                 elif action == "radio":
                     hub.change_bulletin_radio(data["radio"])
                 elif action == "volume":

@@ -1,4 +1,4 @@
-"""Bollettini via radio per una centrale senza Internet: li prepara una stazione ponte che Internet ce l'ha. Formato in docs/bollettini.md.
+"""Bollettini via radio fra centrale operativa e comando avanzato: ognuno manda ciò che sa (Bridge) e unisce ciò che riceve (Central). Formato in docs/bollettini.md.
 
 Qui c'è solo il formato: nessuna trasmissione. Ogni pacchetto è testo leggibile, sta in un pacchetto AX.25 e vale da solo: chi ne perde uno perde
 solo le voci scritte lì, e quelle che ha restano, con la loro ora. La firma dice chi l'ha scritto, non nasconde nulla."""
@@ -13,8 +13,9 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Optional, Tuple
 
+from .clock import TOLERANCE
 from .events import DMR, RADIO
-from .points import KINDS as POINT_KINDS
+from .points import KINDS as POINT_KINDS, point_time
 
 START = "{{1"  # APRS: "{{" è il formato libero sperimentale, che gli altri programmi ignorano; 1 = versione di questo formato
 SIZE = 200  # byte per pacchetto: più lunghi si perdono di più
@@ -224,7 +225,7 @@ def radio_records(radios: Iterable[tuple], now: float) -> List[str]:
 
 @dataclass
 class Sheet:
-    """L'evento aperto sul ponte: chi ne fa parte, con gli apparati seguiti, e gli idrometri scelti."""
+    """L'evento aperto da chi manda: chi ne fa parte, con gli apparati seguiti, e gli idrometri scelti. id e opened sono quelli con cui lo conosce anche l'altro."""
     id: int
     opened: float
     name: str
@@ -241,16 +242,12 @@ def event_records(sheets: Iterable[Sheet]) -> Tuple[str, List[str]]:
 
 
 def point_records(points: Iterable) -> List[str]:
-    """Anche quelli tolti, senza il testo: la centrale deve saperlo."""
+    """Anche quelli tolti, senza il testo: l'altro deve saperlo. id: il numero uguale dappertutto (storage.shared_points)."""
     out = []
     for p in points:
         start = f"{base36(p.event_id)}.{base36(p.id)}/{_place(p.lat, p.lon)}{MARKS[p.kind]}{base36(int(point_time(p)), 6)}"
         out.append(start + "-" if p.removed else _say(start + "_", p.name or "-", p.note))
     return out
-
-
-def point_time(p) -> float:
-    return p.removed or p.changed or p.created
 
 
 def message_records(messages: Iterable) -> List[str]:
@@ -335,7 +332,7 @@ def _lists(data: dict) -> Dict[str, list]:
 
 
 class Bridge:
-    """Stazione ponte: decide che cosa mandare e in che ordine."""
+    """Chi manda: decide che cosa e in che ordine."""
 
     def __init__(self, sender: str, key: str, size: int = SIZE, full_every: float = 3600.0):
         self.sender, self.key, self.size, self.full_every = sender.upper(), check_key(key), size, full_every
@@ -343,9 +340,19 @@ class Bridge:
         self._full, self._stamp = 0.0, 0
         self._recent: Dict[Tuple[str, int, int], bytes] = {}
 
-    def raised(self, rivers: Iterable) -> bool:
-        """Un fiume ha superato una soglia e non lo si è ancora detto."""
+    def raised(self, rivers: Iterable, points: Iterable = ()) -> bool:
+        """Un fiume ha superato una soglia, o un punto è stato messo, cambiato o tolto a mano, e non lo si è ancora detto."""
+        if any(self._sent.get((POINTS, p.id), (0, None))[1] != _value(POINTS, p) for p in points):
+            return True
         return any(GRAVE.get(r.state, 0) > GRAVE.get(self._sent.get((RIVERS, r.code), (0, (0, 0, "")))[1][2], 0) for r in rivers if r.level is not None)
+
+    def known(self, now: float, **data) -> None:
+        """Voci che l'altro ci ha detto, uguali: non sono novità, ma tornano nell'invio completo. Se ha perso l'archivio le ritrova."""
+        for kind, items in _lists(data).items():
+            for item in items:
+                key, value = (kind, _name(kind, item)), _value(kind, item)
+                if self._sent.get(key, (0, None))[1] != value:
+                    self._sent[key] = (now, value)
 
     def compose(self, now: float, rivers=(), operators=(), quakes=(), most: int = 10_000, **more) -> List[bytes]:
         """Un bollettino: prima le soglie superate, che si ripetono in fondo, poi nell'ordine di KINDS ciò che è cambiato. Ogni ora tutto.
@@ -356,7 +363,7 @@ class Bridge:
             self._full = now
         def due(kind, item):
             when, value = self._sent.get((kind, _name(kind, item)), (0.0, None))
-            if kind == OPERATORS or kind == RIVERS and item.state in GRAVE or full or value is None or when < self._full:
+            if kind in (OPERATORS, RADIOS) or kind == RIVERS and item.state in GRAVE or full or value is None or when < self._full:
                 return True
             new = _value(kind, item)
             return value[1:] != new[1:] if kind == RIVERS else value != new  # una misura uguale a prima non è una novità
@@ -425,7 +432,7 @@ class Bridge:
         return [*done[RIVERS][:1], *(p for kind, packets in done.items() for p in (packets[1:] if kind == RIVERS else packets))]
 
     def again(self, info: bytes, sender: str) -> List[bytes]:
-        """I pacchetti chiesti da una centrale, se sono dell'ultima ora."""
+        """I pacchetti chiesti dall'altro, se sono nostri e dell'ultima ora."""
         packet = read(info, sender, self.key)
         if packet.kind != ASK:
             return []
@@ -452,7 +459,7 @@ def _name(kind: str, item):
 
 
 class Central:
-    """Centrale: unisce ciò che arriva. Vale sempre il dato più recente, quindi un vecchio pacchetto ritrasmesso da altri non cambia nulla."""
+    """Chi riceve: unisce ciò che arriva. Vale sempre il dato più recente, quindi un vecchio pacchetto ritrasmesso da altri non cambia nulla."""
 
     def __init__(self, sender: str, key: str):
         self.sender, self.key = sender.upper(), check_key(key)
@@ -460,46 +467,64 @@ class Central:
         self.limits: Dict[str, dict] = {}
         self.operators: Dict[str, dict] = {}  # "listed": l'ultimo bollettino che ne parla
         self.quakes: Dict[tuple, dict] = {}
-        self.event: Optional[dict] = None  # l'evento aperto sul ponte
-        self.points: Dict[tuple, dict] = {}  # (evento, numero), anche quelli tolti
+        self.event: Optional[dict] = None  # l'evento aperto da chi manda; "gone" e "gone_rivers": chi ne ha tolto, e quando
+        self.points: Dict[tuple, dict] = {}  # (evento, numero), anche quelli tolti; "by": chi l'ha detto
         self.messages: Dict[tuple, dict] = {}
         self.weather: Dict[tuple, dict] = {}
         self.roads: Dict[tuple, dict] = {}
         self.volcanoes: Dict[tuple, dict] = {}
         self.radios: Dict[str, dict] = {}  # radio DMR del gruppo: come gli operatori, più "name" e "group"
-        self.stations: Dict[str, dict] = {}  # le altre stazioni sentite dal ponte
+        self.stations: Dict[str, dict] = {}  # le altre stazioni
         self.fresh: list = []  # (tipo, nome) appena arrivati: li prende il nucleo (hub.Board.bulletin)
-        self.heard: Optional[int] = None  # ora dell'ultimo bollettino, secondo il ponte
+        self.heard: Optional[int] = None  # ora dell'ultimo bollettino
+        self.stamp = 0  # la stessa, com'è scritta nel bollettino: l'orologio di chi l'ha mandato può essere sbagliato
+        self.late: Optional[float] = None  # secondi fra quell'ora e la nostra
+        self.slack = 0.0  # quanto può durare un bollettino: i pacchetti in fondo arrivano dopo. Lo mette la scheda
+        self.origin = "dal ponte"  # da mostrare: lo mette la scheda, secondo la configurazione
         self.bridge = ""  # chi l'ha mandato
         self.refused: Counter = Counter()
         self._parts: Dict[Tuple[str, int], Tuple[int, set]] = {}
 
-    def receive(self, info: bytes, sender: str) -> bool:
+    @property
+    def skewed(self) -> bool:
+        """I due orologi sono troppo diversi: «vale il più recente» non funziona più, quindi niente cambia da solo nell'evento."""
+        return self.late is not None and self._skewed(self.late)
+
+    def _skewed(self, late: float) -> bool:
+        return not -TOLERANCE <= late <= TOLERANCE + self.slack
+
+    def receive(self, info: bytes, sender: str, now: Optional[float] = None) -> bool:
+        """now: la nostra ora. Se gli orologi sono diversi le età («sentito 5 minuti fa») si contano da qui, così un operatore che tace non sembra presente."""
         if not info.startswith(START.encode()):
             return False
         try:
             packet = read(info, sender, self.key)
-            changes = self._read(packet)  # tutto o niente
+            if now is not None and packet.kind != ASK and packet.stamp >= self.stamp:
+                self.late = now - packet.stamp if packet.stamp > self.stamp or self.late is None else min(self.late, now - packet.stamp)
+            here = int(now) if now is not None and self._skewed(now - packet.stamp) else packet.stamp
+            changes = self._read(packet, here)  # tutto o niente
         except (Invalid, ValueError) as error:
             self.refused[str(error) if isinstance(error, Invalid) else "contenuto sbagliato"] += 1
             return False
-        if packet.kind == ASK:  # un'altra centrale: non è per noi
+        if packet.kind == ASK:  # riguarda chi manda (Bridge.again)
             return False
         self._parts.setdefault((packet.kind, packet.stamp), (packet.total, set()))[1].add(packet.part)
         if packet.kind == EVENT:
             self._sheet(packet, changes)
             changes = []
         for known, name, data in changes:
+            if packet.kind == POINTS:
+                data["by"] = sender.upper()
             if name not in known or known[name]["ts"] < data["ts"] or not known[name]["ts"]:
                 known[name] = {**known.get(name, {}), **data}
                 self.fresh.append((packet.kind, name))
             if known is self.operators or known is self.radios:
-                known[name]["listed"] = max(known[name].get("listed", 0), packet.stamp)
-        if packet.stamp > (self.heard or 0):
-            self._forget(packet.stamp)
-        if packet.stamp >= (self.heard or 0):
-            self.heard, self.bridge = packet.stamp, sender.upper()
-        self._parts = {k: v for k, v in self._parts.items() if k[1] > self.heard - 3600}
+                known[name]["listed"] = max(known[name].get("listed", 0), here)
+        if packet.stamp > self.stamp:
+            self._forget(here)
+        if packet.stamp >= self.stamp:
+            self.stamp, self.heard, self.bridge = packet.stamp, here, sender.upper()
+        self._parts = {k: v for k, v in self._parts.items() if k[1] > self.stamp - 3600}
         return True
 
     def _sheet(self, packet: Packet, changes: list) -> None:
@@ -510,11 +535,14 @@ class Central:
             return
         if not old or old["key"] != head["key"]:
             old = {"seen": {}, "rivers": {}}
+        gone, gone_rivers = old.get("gone", {}), old.get("gone_rivers", {})
         seen = {**old["seen"], **{call: [now, devices] for call, devices in members.items()}}
         codes = {**old["rivers"], **{code: now for code in rivers}}
         if len(self._parts[EVENT, now][1]) == packet.total:
+            gone = {**gone, **{c: now for c, d in seen.items() if d[0] != now}}
+            gone_rivers = {**gone_rivers, **{c: now for c, ts in codes.items() if ts != now}}
             seen, codes = {c: d for c, d in seen.items() if d[0] == now}, {c: ts for c, ts in codes.items() if ts == now}
-        self.event = {**head, "ts": now, "seen": seen, "rivers": codes}
+        self.event = {**head, "ts": now, "seen": seen, "rivers": codes, "gone": {c: ts for c, ts in gone.items() if c not in seen}, "gone_rivers": {c: ts for c, ts in gone_rivers.items() if c not in codes}}
 
     def _forget(self, now: float) -> None:
         for known, age in ((self.messages, 86400), (self.weather, 86400), (self.roads, 86400), (self.stations, 3 * 3600), (self.radios, 2 * 86400), (self.quakes, 4 * 86400), (self.volcanoes, 30 * 86400)):
@@ -523,13 +551,14 @@ class Central:
         for name in [n for n in self.points if self.event and n[0] != self.event["key"][0]]:
             del self.points[name]
 
-    def _read(self, packet: Packet) -> list:
+    def _read(self, packet: Packet, stamp: int) -> list:
+        """stamp: da che ora si contano le età."""
         def match(pattern, text):
             found = pattern.fullmatch(text)
             if not found:
                 raise Invalid("voce che non si capisce")
             return found
-        stamp, records, out = packet.stamp, packet.records, []
+        records, out = packet.records, []
         if packet.kind == RIVERS:
             common = int(match(re.compile(r"\*(\d+)"), records[0])[1])
             for m in (match(RIVER, r) for r in records[1:]):
@@ -589,7 +618,7 @@ class Central:
         return {k: v for k, v in lost.items() if v}
 
     def ask(self, now: float) -> List[bytes]:
-        """La richiesta dei pacchetti persi, da trasmettere al ponte."""
+        """La richiesta dei pacchetti persi, da trasmettere."""
         records = [f"{kind}{base36(stamp, 6)}" + "".join(map(base36, parts)) for (kind, stamp), parts in self.missing().items()]
         return pack(ASK, now, records, self.sender, self.key)
 
@@ -597,7 +626,7 @@ class Central:
 
     def saved(self) -> dict:
         """Tutto: dopo un riavvio, in una centrale isolata, non c'è altro."""
-        return {**{name: [[k, v] for k, v in list(getattr(self, name).items())] for name in self.KEPT}, "event": self.event, "heard": self.heard, "bridge": self.bridge}
+        return {**{name: [[k, v] for k, v in list(getattr(self, name).items())] for name in self.KEPT}, "event": self.event, "heard": self.heard, "stamp": self.stamp, "late": self.late, "bridge": self.bridge}
 
     def load(self, saved: Optional[dict]) -> None:
         if not saved:
@@ -607,10 +636,11 @@ class Central:
         for name, data in found.items():
             setattr(self, name, data)
         self.event, self.heard, self.bridge = saved.get("event"), heard, bridge
+        self.stamp, self.late = saved.get("stamp", heard or 0), saved.get("late")
 
     def same_as(self, old: "Central") -> None:
         """Cambia la radio, ciò che si è già ricevuto resta."""
-        for name in (*self.KEPT, "event", "heard", "bridge"):
+        for name in (*self.KEPT, "event", "heard", "stamp", "late", "bridge"):
             setattr(self, name, getattr(old, name))
 
 

@@ -23,6 +23,7 @@ ACTIONS = {"open": "Evento aperto", "reopen": "Evento riaperto", "close": "Event
            "send": "Messaggio agli operatori", "send_retry": "Messaggio agli operatori, ritentato",
            "send_stop": "Messaggio agli operatori fermato, non inviato a",
            "point_add": "Punto aggiunto", "point_edit": "Punto modificato", "point_remove": "Punto tolto",
+           "share": "Evento unito a quello dell'altra postazione",
            "river_add": "Idrometri seguiti, aggiunti", "river_remove": "Idrometri seguiti, tolti",
            "radio": "Radio DMR abbinata", "radio_off": "Radio DMR non più abbinata",
            "clock": "ATTENZIONE: orologio non sincronizzato, orari da verificare"}

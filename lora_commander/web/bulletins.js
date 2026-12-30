@@ -1,11 +1,11 @@
-// Bollettini via radio nella pagina Motore: che cosa manda il ponte, che cosa ha ricevuto la centrale, Tempo Reale.
+// Bollettini via radio nella pagina Motore: che cosa si manda, che cosa si è ricevuto, Tempo Reale. Centrale operativa e comando avanzato fanno le stesse cose.
 "use strict";
 const LoRaBulletins = (() => {
   const box = $("bulletin-live");
   let until = 0;  // appena cambiato: si aspetta che lo stato lo confermi
   let boardsNow = [];
   box.onchange = async () => {
-    if (box.checked && boardsNow.some(b => b.role === "bridge" && b.tx) && !confirm("Il ponte trasmetterà di continuo e terrà occupata la frequenza quasi sempre. Continuare?")) { box.checked = false; return; }
+    if (box.checked && boardsNow.some(b => b.tx) && !confirm("Questo computer trasmetterà di continuo e terrà occupata la frequenza quasi sempre. Continuare?")) { box.checked = false; return; }
     until = Date.now() + 4000; $("bulletin-message").textContent = "";
     try {
       const r = await fetch("api/bulletins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ live: box.checked }) });
@@ -14,26 +14,26 @@ const LoRaBulletins = (() => {
   };
   const kilo = n => n < 1000 ? n + " byte" : (n / 1000).toLocaleString("it-IT", { maximumFractionDigits: 1 }) + " KB";
   function lines(b, s) {
-    if (b.role === "bridge") return [b.tx ? "" : "PROVA: prepara i pacchetti ma non trasmette nulla.",
+    const refused = Object.entries(b.refused).map(([why, n]) => n + " " + why).join(", ");
+    const sent = [b.tx ? "" : "PROVA: prepara i pacchetti ma non trasmette nulla." + (b.modem ? "" : " Il modem non è collegato, quindi non riceve."),
       (b.tx ? "Mandati " : "Preparati ") + b.count + " pacchetti, " + kilo(b.size) + (b.tx ? " · canale occupato al " : " · occuperebbero il canale al ") + Math.round(b.busy * 100) + "% negli ultimi 10 minuti, calcolato a " + b.speed + " bit/s",
       b.next ? "Prossimo bollettino " + (b.next > s.now ? "fra " + Math.ceil((b.next - s.now) / 60) + " min" : "adesso") : "Tempo Reale acceso"];
-    const refused = Object.entries(b.refused).map(([why, n]) => n + " " + why).join(", ");
-    return [b.heard ? "Dal ponte " + b.bridge + ", bollettino di " + T.age(s.now - b.heard) : "Ancora nessun bollettino",
+    return [...sent, b.heard ? "Ricevuto da " + b.bridge + " (" + b.other.toLowerCase() + "): bollettino di " + T.age(s.now - b.heard) : "Ricevuto: ancora nessun bollettino",
       [["idrometri", b.rivers], ["operatori", b.operators], ["radio DMR", b.radios], ["messaggi", b.messages], ["punti", b.points], ["strade", b.roads], ["meteo", b.weather], ["terremoti", b.quakes], ["vulcani", b.volcanoes], ["altre stazioni", b.stations]].filter(([, n]) => n).map(([t, n]) => t + ": " + n).join(", ") + (b.missing ? " · pacchetti mancanti: " + b.missing + (b.tx ? " (richiesti)" : "") : ""),
-      refused ? "⚠ Scartati: " + refused : ""];
+      T.lateText(s), refused ? "⚠ Scartati: " + refused : ""];
   }
   function show(s) {
     const boards = s.bulletins.boards;
     boardsNow = boards;
-    $("bulletin-content").hidden = !boards.some(b => b.role === "bridge");
-    $("bulletin-live-row").hidden = !boards.some(b => b.role === "bridge");
+    $("bulletin-content").hidden = !boards.length;
+    $("bulletin-live-row").hidden = !boards.length;
     if (Date.now() > until) box.checked = s.bulletins.live;
     put("bulletin-boards", boards.map(b => el("div", "panel bulletin",
-      el("div", "title", (b.role === "bridge" ? "Ponte " : "Centrale ") + b.callsign), ...lines(b, s).filter(Boolean).map(t => el("div", "label", t)),
-      el("pre", "", b.last.slice(-8).reverse().map(([ts, text]) => new Date(ts * 1000).toLocaleTimeString("it-IT") + "  " + text).join("\n") || "Nessun pacchetto."))));
+      el("div", "title", b.title + " " + b.callsign), ...lines(b, s).filter(Boolean).map(t => el("div", "label", t)),
+      el("pre", "", b.last.slice(-8).reverse().map(([ts, text, got]) => new Date(ts * 1000).toLocaleTimeString("it-IT") + (got ? "  ← " : "  → ") + text).join("\n") || "Nessun pacchetto."))));
   }
 
-  // ---- che cosa manda il ponte
+  // ---- che cosa si manda
   const time = n => n < 60 ? Math.ceil(n) + " s" : (n / 60).toLocaleString("it-IT", { maximumFractionDigits: 1 }) + " min";
   let choices = [], changing = 0;
   function total() {
@@ -76,12 +76,12 @@ const LoRaBulletins = (() => {
 
   function visible() {
     const role = field("role").value, on = role !== "off", local = field("modem").value === "local", form = $("bulletins");
-    for (const [name, yes] of [["on", on], ["local", on && local], ["network", on && !local], ["bridge", role === "bridge"]])
+    for (const [name, yes] of [["on", on], ["local", on && local], ["network", on && !local]])
       for (const e of form.querySelectorAll(".b-" + name)) e.hidden = !yes;
     $("b-serial-label").hidden = !(on && local && /RTS|DTR/.test(field("ptt").value));
     $("b-ptt-test").hidden = !(on && local && /RTS|DTR/.test(field("ptt").value));
-    $("b-tx-text").textContent = role === "bridge" ? "Permetti la trasmissione: appena salvi parte il primo bollettino. Senza, il ponte è in prova e prepara i pacchetti senza trasmettere" :
-      "Permetti la trasmissione: solo per chiedere al ponte i pacchetti persi. Senza, la centrale riceve e basta";
+    $("b-tx-text").textContent = "Permetti la trasmissione: " + (role === "bridge" ? "appena salvi parte il primo bollettino" : "prima ascolta, poi risponde con ciò che sa") +
+      ". Senza, questo computer riceve e basta: l'altro non saprà che cosa si sente da qui";
   }
   function fill() {
     const r = setup.radio, free = setup.inputs.filter(c => !c.used);
@@ -99,10 +99,10 @@ const LoRaBulletins = (() => {
     filled = true; visible();
   }
   function state() {
-    const r = setup.radio, a = setup.audio, fresh = a && setup.now - a.ts <= 6, b = boardsNow.find(x => x.role === r.role);
+    const r = setup.radio, a = setup.audio, fresh = a && setup.now - a.ts <= 6, TITLE = { bridge: "Centrale operativa ", central: "Comando avanzato " };
     const where = r.modem === "network" ? "modem " + r.host + ":" + r.port : r.audio ? "scheda audio " + r.audio + ", " + PTT[r.ptt] : "scheda audio non scelta";
     say("bulletin-state", r.role === "off" ? "" : r.tx ? "warn" : "", r.role === "off" ? "Spento: questo computer non manda e non riceve bollettini." :
-      (r.role === "bridge" ? "Ponte " : "Centrale ") + r.callsign + ", " + r.speed + " bit/s, " + where + ". " + (r.tx ? "Riceve e TRASMETTE." : r.role === "bridge" ? "In prova, non trasmette." : "Riceve e basta."));
+      TITLE[r.role] + r.callsign + ", " + r.speed + " bit/s, " + where + ". " + (r.tx ? "Riceve e TRASMETTE." : "Riceve, non trasmette."));
     $("b-levels").hidden = !(r.role !== "off" && r.modem === "local" && r.audio);
     const packets = fresh ? a.packets.filter(p => setup.now - p.ts < 1800).map(p => p.level).sort((x, y) => x - y) : [], level = packets[Math.floor(packets.length / 2)];
     if (!fresh) say("b-level", "bad", "Dire Wolf non dà dati: dopo un salvataggio aspetta qualche secondo. Se resta così, controlla il servizio lora-commander-modem.");
@@ -140,8 +140,7 @@ const LoRaBulletins = (() => {
     event.preventDefault();
     if (busy || !filled) return;
     const role = field("role").value, local = field("modem").value === "local", serial = /RTS|DTR/.test(field("ptt").value), tx = role !== "off" && field("tx").checked;
-    if (tx && !confirm(role === "bridge" ? "Appena salvi la radio TRASMETTE un bollettino" + (box.checked ? ", e con Tempo Reale acceso continua senza fermarsi" : ", poi uno ogni 15 minuti") + ". Antenna collegata e frequenza giusta? Continuare?" :
-      "La centrale trasmetterà da sola quando le mancano dei pacchetti. Antenna collegata e frequenza giusta? Continuare?")) return;
+    if (tx && !confirm("Dopo il salvataggio la radio TRASMETTE un bollettino da sola" + (box.checked ? ", e con Tempo Reale acceso continua senza fermarsi" : ", poi uno ogni 15 minuti") + ". Antenna collegata e frequenza giusta? Continuare?")) return;
     const radio = role === "off" ? { role } : { role, callsign: field("callsign").value, key: field("key").value, modem: field("modem").value, speed: Number(field("speed").value), burst: Number(field("burst").value), tx,
       ...(local ? { audio: field("audio").value || null, ptt: field("ptt").value, serial: serial ? field("serial").value || null : null } : { host: field("host").value, port: Number(field("port").value) }) };
     if (await post({ action: "radio", radio }, "Salvo…")) { $("b-message").textContent = "Salvata."; filled = false; load(); }

@@ -182,8 +182,8 @@ quali operatori non si possono più verificare.
 - **La mappa Internet** passa da sola allo sfondo di zona, e torna a OpenStreetMap quando può.
 - Se è fermo solo APRS-IS, l'avviso lo dice e gli operatori seguono le stesse regole.
 
-**Bollettini via radio**: una stazione ponte che ha ancora Internet può mandare evento, operatori, messaggi, punti, fiumi, meteo, strade, terremoti e vulcani a una
-centrale o a un comando avanzato che ha solo la radio dei bollettini, ogni 15 minuti o in Tempo Reale. L'allarme dei fiumi torna a suonare. Provato fra due programmi, **non ancora in radio**: vedi [docs/bollettini.md](docs/bollettini.md); per installare la centrale, [docs/centrale.md](docs/centrale.md) ([PDF](docs/centrale.pdf)).
+**Bollettini via radio**: centrale operativa e comando avanzato, due computer con lo stesso programma, si scambiano evento, operatori, messaggi, punti, fiumi, meteo, strade,
+terremoti e vulcani, ogni 15 minuti o in Tempo Reale, senza doppioni. A uno dei due può bastare la radio dei bollettini. L'allarme dei fiumi torna a suonare. Provato fra due programmi, **non ancora in radio**: vedi [docs/bollettini.md](docs/bollettini.md); per installare il comando avanzato, [docs/centrale.md](docs/centrale.md) ([PDF](docs/centrale.pdf)).
 
 ## L'orologio
 

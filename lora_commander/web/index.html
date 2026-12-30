@@ -108,7 +108,7 @@
     <section>
       <h2>Evento</h2>
       <div id="event-error" role="alert"></div>
-      <div class="panel" id="event-bridge" hidden><div id="event-bridge-text"></div><button type="button" class="label" id="event-bridge-add"></button></div>
+      <div class="panel" id="event-bridge" hidden><div id="event-bridge-text"></div><div class="tools"><button type="button" class="label" id="event-bridge-add"></button><button type="button" class="label" id="event-bridge-drop">Togli anche qui</button><button type="button" class="label" id="event-bridge-keep">Lascia così</button></div></div>
       <div class="panel" id="event-open">
         <form id="event-form">
           <input id="event-name" placeholder="Nome, per esempio Alluvione Empoli" aria-label="Nome dell'evento" maxlength="60" required autocomplete="off">
@@ -246,7 +246,7 @@ function showNet(s) {
   const when = ts => (new Date(ts * 1000).toDateString() === new Date(s.now * 1000).toDateString() ? "" : new Date(ts * 1000).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" }) + " ") + clock(ts);
   const f = s.river_feed, who = lost.length ? " Non verificabili, si sentivano solo da Internet: " + lost.join(", ") + ". " + (lost.length === 1 ? "Chiamalo" : "Chiamali") + " via radio." : "";
   const text = n.ok === false ? "⚠ " + (n.kind === "aprs" ? "APRS da Internet fermo" : "Senza Internet") + " dalle " + when(n.lost) + "." +
-      (n.kind === "aprs" ? "" : LoRaText.bridged(s) ? " Fiumi via radio dal ponte " + f.radio.bridge + ", bollettino delle " + when(f.radio.heard) + ": l'avviso funziona." : f && f.time ? " Fiumi fermi alle " + when(f.time) + ": nuovi superamenti non fanno suonare l'avviso." : " Nessun dato sui fiumi.") + who
+      (n.kind === "aprs" ? "" : LoRaText.bridged(s) ? " Fiumi via radio " + LoRaText.from() + " " + f.radio.bridge + ", bollettino delle " + when(f.radio.heard) + ": l'avviso funziona." : f && f.time ? " Fiumi fermi alle " + when(f.time) + ": nuovi superamenti non fanno suonare l'avviso." : " Nessun dato sui fiumi.") + who
     : lost.length ? "Internet è tornata alle " + when(n.back) + ": si aspetta di risentire " + lost.join(", ") + "." : "";
   $("net").hidden = !text;
   if ($("net").textContent !== text) $("net").textContent = text;
@@ -337,7 +337,7 @@ function show(s) {
   const lost = [...s.quakes.filter(q => (q.radio || q.bridge) && q.lat === null && s.now - q.ts < 86400).map(LoRaMap.quakeLines), ...s.volcanoes.filter(v => (v.radio || v.bridge) && v.lat === null).map(LoRaMap.volcanoLines)];
   $("lost-section").hidden = !lost.length;
   $("lost-list").replaceChildren(...lost.map(([title, ...rest]) => el("div", "", el("div", "body", el("div", "title", title), ...rest.map(t => el("div", "label muted", t))))));
-  const feedNote = (feed, who) => !feed ? "" : feed.failed && feed.radio && LoRaText.bridged(s) ? ", via radio dal ponte " + feed.radio.bridge + ", bollettino di " + LoRaMap.age(s.now - feed.radio.heard) : feed.failed ? ": " + who + " non raggiungibile" + (feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : "")
+  const feedNote = (feed, who) => !feed ? "" : feed.failed && feed.radio && LoRaText.bridged(s) ? ", via radio " + LoRaText.from() + " " + feed.radio.bridge + ", bollettino di " + LoRaMap.age(s.now - feed.radio.heard) : feed.failed ? ": " + who + " non raggiungibile" + (feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : "")
     : feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : ": scarico…";
   // Fiumi: tutte le stazioni, con la spunta per seguirle (rivers.js).
   const levels = LoRaMap.riversHere(), over = levels.filter(r => r.state === "first" || r.state === "second").length;
@@ -348,7 +348,7 @@ function show(s) {
 
 const rivers = RiverPanel($, el, first => { if (first) alarm.test(); refresh(); });
 const alarm = RadioAlarm($("alarm"), el, [
-  { storage: "quakeAlarm", title: "⚠ Terremoto forte vicino, ricevuto via radio o dal ponte", check: $("quake-alarm-on"), note: $("quake-alarm-note"),
+  { storage: "quakeAlarm", title: "⚠ Terremoto forte vicino, ricevuto via radio o con i bollettini", check: $("quake-alarm-on"), note: $("quake-alarm-note"),
     items: s => s.quake_alarms.map(q => {
       const [name, when, ...rest] = LoRaMap.quakeLines(q);
       return { keys: ["q" + (q.id ?? q.ts)], name, text: "a circa " + q.km + " km " + (q.from_operators ? "dall'operatore più vicino" : "dalla tua stazione"), age: [when, ...rest.filter(t => !t.startsWith("«"))].join(" · "),
@@ -361,7 +361,7 @@ const alarm = RadioAlarm($("alarm"), el, [
       return { keys: [s.event.id + ":" + c], name: LoRaText.member(s, c), text: last ? "ultimo contatto " + LoRaMap.age(s.now - last) : "mai sentito",
         age: place ? "ultima posizione: " + place.node_id + (place.internet ? " (Internet)" : "") : "posizione sconosciuta", fresh: true, show: () => { if (shown) LoRaMap.show(shown); } };
     }) },
-  { storage: "riverAlarm", title: "⚠ Fiumi oltre soglia (dati da Internet o dal ponte, non validati)", active: () => rivers.active(), note: $("river-alarm-note"),
+  { storage: "riverAlarm", title: "⚠ Fiumi oltre soglia (dati da Internet o dai bollettini, non validati)", active: () => rivers.active(), note: $("river-alarm-note"),
     items: s => s.river_alarms && s.river_alarms.filter(rivers.has).map(r => {
       const [, , ...rest] = LoRaMap.riverLines(r), metres = LoRaMap.metres;
       return { keys: r.number === 2 ? [r.code + ":1", r.code + ":2"] : [r.code + ":1"], name: (r.river ? r.river + " · " : "") + r.name + (r.level === null ? "" : ": " + metres(r.level) + (r.trend > 0 ? " ↑" : r.trend < 0 ? " ↓" : "")),
@@ -387,7 +387,7 @@ async function refresh() {
     if (!r.ok) throw new Error();
     const state = await r.json();
     if (turn !== asked) return;  // nel frattempo i filtri sono cambiati: vale la richiesta più recente
-    show(state);
+    LoRaText.meet(state); show(state);
     if (lost) { lost = false; $("alert").textContent = ""; }
   } catch (e) { lost = true; $("alert").textContent = "Il programma non risponde."; }
 }

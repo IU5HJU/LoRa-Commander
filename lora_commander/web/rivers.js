@@ -100,7 +100,7 @@ window.RiverPanel = function ($, el, changed) {
     if (rest) return "⚠ Fiumi: " + stations(rest) + " di questo browser non sono nell'evento e non avvisano. Decidi nell'elenco Fiumi.";
     if (!count()) return localStorage.getItem("riverAlarm") === "si" ? "⚠ L'avviso per l'Arno è cambiato e ora è spento: scegli le stazioni nell'elenco Fiumi." : "";
     if (!feed || (!feed.time && !feed.failed && !feed.radio)) return "";
-    if (feed.failed && LoRaText.bridged(s)) return "";  // le misure arrivano dal ponte, via radio
+    if (feed.failed && LoRaText.bridged(s)) return "";  // le misure arrivano con i bollettini
     if (feed.failed) return "⚠ Avviso dei fiumi fermo: Centro Funzionale non raggiungibile" + (feed.time ? ", ultimi dati di " + LoRaMap.age(s.now - feed.time) : "") + ".";
     const still = Object.keys(followed).filter(code => !(s.now - s.river_times[code] <= 7200)).map(code => followed[code]).sort();
     return still.length ? "⚠ Nessuna misura da oltre 2 ore, qui l'avviso non può suonare: " + still.slice(0, 4).join(", ") + (still.length > 4 ? " e altre " + (still.length - 4) : "") + "." : "";

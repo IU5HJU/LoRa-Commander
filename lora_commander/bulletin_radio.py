@@ -69,7 +69,7 @@ def checked(old: dict, data: dict, cards: List[dict], ports: List[dict], calls: 
     if new["role"] == "off":
         return {**new, "tx": False}
     if new["role"] not in ("bridge", "central"):
-        raise ValueError("scegli se questo computer è il ponte o la centrale")
+        raise ValueError("scegli se questo computer è la centrale operativa o il comando avanzato")
     if not CALL.fullmatch(new["callsign"]) or new["callsign"].startswith("N0CALL"):
         raise ValueError("scrivi il tuo nominativo, con un SSID da 1 a 15")
     if new["callsign"] in calls:

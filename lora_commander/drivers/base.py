@@ -31,7 +31,7 @@ class Sink(Protocol):
         """
 
     def bulletin(self, central) -> None:
-        """È arrivato un pezzo di bollettino dal ponte (bulletin.Central)."""
+        """È arrivato un pezzo di bollettino (bulletin.Central)."""
 
     def transmitted(self, radio_id: str, times: int) -> None:
         """Quante volte è stato trasmesso finora il messaggio con quel codice, se lo ripete il driver."""

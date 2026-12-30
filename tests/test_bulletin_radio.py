@@ -70,7 +70,7 @@ class RadioTest(unittest.TestCase):
                          ({"audio": "CODEC"}, "APRS"), ({"audio": "Altra"}, "collegata"), ({"serial": "/dev/ttyUSB0"}, "PTT della radio APRS"), ({"serial": "/dev/ttyUSB9"}, "porta"),
                          ({"tx": True, "ptt": "none"}, "PTT"), ({"tx": True, "audio": "Mic"}, "uscita"), ({"tx": True, "audio": None}, "scheda audio"), ({"speed": 2400}, "velocità"),
                          ({"modem": "network", "host": "127.0.0.1", "port": 8011}, "sua frequenza"), ({"modem": "network", "host": "", "port": 8021}, "indirizzo"), ({"modem": "network", "host": "a b"}, "indirizzo"),
-                         ({"burst": 1}, "secondi"), ({"tx": 1}, "valida"), ({"altro": 1}, "sconosciuta"), ({"role": "x"}, "ponte")):
+                         ({"burst": 1}, "secondi"), ({"tx": 1}, "valida"), ({"altro": 1}, "sconosciuta"), ({"role": "x"}, "centrale operativa")):
             with self.subTest(bad), self.assertRaisesRegex(ValueError, why):
                 hub.change_bulletin_radio({**BRIDGE, **bad})
         self.assertFalse((self.folder / "bollettini.json").exists())
