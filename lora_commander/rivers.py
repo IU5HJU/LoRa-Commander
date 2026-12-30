@@ -5,12 +5,14 @@ cambiano si rinuncia (ValueError), piuttosto che mostrare un numero al posto di 
 """
 from __future__ import annotations
 
+import csv
 import html
 import re
 import time
 import urllib.request
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -59,9 +61,16 @@ class River:
         return 1 if change >= MOVING else -1 if change <= -MOVING else 0
 
 
-def places() -> Dict[str, Tuple[float, float]]:
+@lru_cache(maxsize=1)
+def register() -> Dict[str, River]:
+    """Gli idrometri conosciuti, senza misure: posizione e nomi non dipendono da Internet."""
     lines = (Path(__file__).parent / "data" / "idrometri.csv").read_text(encoding="utf-8").splitlines()
-    return {code: (float(lat), float(lon)) for code, lat, lon in (line.split(",") for line in lines if not line.startswith("#"))}
+    return {code: River(code, river, name or code, 0, None, None, None, None, None, None, None, float(lat) if lat else None, float(lon) if lon else None, province, area, zone)
+            for code, lat, lon, river, name, province, area, zone in csv.reader(line for line in lines if not line.startswith("#"))}
+
+
+def places() -> Dict[str, Tuple[float, float]]:
+    return {code: (r.lat, r.lon) for code, r in register().items() if r.lat is not None}
 
 
 def _number(text: str) -> Optional[float]:
@@ -105,16 +114,17 @@ def download() -> List[River]:
         return read_page(reply.read(2_000_000).decode("utf-8", "replace"), time.time(), places())
 
 
-def with_radio(known: List[River], central) -> List[River]:
-    """Le misure arrivate dal ponte, dove sono più recenti. central: bulletin.Central."""
+def with_radio(known: List[River], central, only: bool = False) -> List[River]:
+    """Le misure arrivate dal ponte, dove sono più recenti. central: bulletin.Central. only: soltanto quelle, senza le misure da Internet."""
     if not central or not central.rivers:
-        return known
-    out, by_code, where = [], {r.code: r for r in known}, places()
+        return [] if only else known
+    if only:
+        known = [replace(r, ts=0) for r in known if r.code in central.rivers]
+    out, by_code = [], {r.code: r for r in known}
     for code in [*by_code, *(c for c in central.rivers if c not in by_code)]:
         r, new, limit = by_code.get(code), central.rivers.get(code), central.limits.get(code, {})
         if new and (r is None or new["ts"] > r.ts):
-            lat, lon = where.get(code, (None, None))
-            r = r or River(code, "", code, 0, None, None, None, None, None, None, None, lat, lon)  # mai avuta Internet: il nome non si sa
+            r = r or register().get(code) or River(code, "", code, 0, None, None, None, None, None, None, None)  # stazione nuova: il nome non si sa
             first, second = limit.get("first", r.first), limit.get("second", r.second)
             r = replace(r, ts=new["ts"], level=new["level"], change1=new["change1"], change3=None, change6=None, flow=None, first=first, second=second,
                         via=central.bridge, mark=new["state"] if first is None and second is None else "")

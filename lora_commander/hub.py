@@ -27,10 +27,12 @@ from .events import DMR, Event, base, read_devices
 from .archive import Archive, days
 from .report import event_report
 from .filters import Filter
+from .bulletin import KINDS, LIMITS, RIVERS, WEATHER
 from .multisend import MultiSend, recipients
 from .internet import AGAIN, EVERY, Link
-from . import afsk, aprs, backup, direwolf, dmr, points, quakes, radio, rivers, roads, settings, tracks, volcanoes
+from . import afsk, aprs, backup, bridge_data, direwolf, dmr, points, quakes, radio, rivers, roads, settings, sources, tracks, volcanoes
 from .places import locator
+from .sources import BRIDGE
 from .radioid import RadioId
 from .weather import alert, from_text
 
@@ -41,10 +43,14 @@ POSITION_KEEP = 90 * 86400  # una posizione vale per il meteo anche se la stazio
 NEWER = 300  # secondi: sotto, la posizione via radio e quella da Internet sono lo stesso annuncio
 INTERNET_AGE = 3 * 3600  # le stazioni sentite da Internet sono molte: si tengono poco e solo in memoria
 COVERED = 2400  # un operatore di cui il ponte parla da meno di così è seguito: i bollettini sono ogni 15 minuti
-BRIDGE = "ponte"  # rete delle stazioni arrivate con i bollettini
 SAVE_SECONDS = 600  # la posizione di una stazione ferma si riscrive al massimo ogni 10 minuti
 
 log = logging.getLogger("lora_commander")
+
+
+def bridged(item) -> bool:
+    """Terremoto, avviso o strada arrivati anche con i bollettini."""
+    return any(o.get("bridge") for o in item.origins)
 
 
 class Board:
@@ -79,7 +85,7 @@ class Board:
             operator = event and self.hub.counts(event, node.board_id, node.node_id)
             # Da Internet contano solo gli operatori dell'evento: le altre stazioni non vanno in archivio.
             if node.lat is not None and node.located == node.last_seen:  # la posizione è arrivata adesso, non è quella di prima
-                self.hub.tracks.add(self.hub.device(node.board_id, node.node_id), node.internet, node.located, node.lat, node.lon, keep=bool(not node.internet or operator))
+                self.hub.tracks.add(self.hub.device(node.board_id, node.node_id), node.internet and node.network != BRIDGE, node.located, node.lat, node.lon, keep=bool(not node.internet or operator))
             if node.lat is None or (node.internet and not operator):
                 return
             if not node.internet:
@@ -121,8 +127,9 @@ class Board:
         self._natural(roads, self.hub.roads, road, self.hub.store.save_road, internet)
 
     def _natural(self, kind, items: list, item, save, internet: bool) -> None:
-        if internet or self.driver.internet:
-            for origin in item.origins:
+        for origin in item.origins:
+            origin["board"] = self.id
+            if internet or self.driver.internet:
                 origin["internet"] = True
         with self.hub.lock:
             for i, known in enumerate(items):
@@ -133,13 +140,9 @@ class Board:
                 items.append(item)
             save(item)
 
-    def bulletin(self, central) -> None:
-        """Gli operatori sentiti dal ponte diventano stazioni; fiumi e terremoti si uniscono in snapshot."""
-        for call, data in list(central.operators.items()):
-            known = self.hub.nodes.get((self.id, call, True))
-            if not known or known.last_seen < data["ts"]:
-                self.node(Node(self.id, call, name=call, last_seen=data["ts"], lat=data["lat"], lon=data["lon"], internet=True, network=BRIDGE))
-        self.hub.keep_bulletins(central)
+    def bulletin(self, central, complete: bool = False) -> None:
+        bridge_data.deliver(self, central)
+        self.hub.keep_bulletins(central, complete)
 
     def network_time(self, ts: float) -> None:
         self.hub.clock.network_time(ts)
@@ -233,6 +236,7 @@ class Hub:
                     feed.items, feed.time = [kind(**item) for item in saved["items"]], saved["time"]
             except (ValueError, TypeError, KeyError) as error:  # salvati da un'altra versione
                 log.warning("%s salvati non leggibili: %s", name, error)
+        self.sources_off, self.bulletin_off = list(store.settings().get("sources_off") or []), list(store.settings().get("bulletin_off", bridge_data.OFF))
         self.bulletins_live, self.bulletins_kept = store.settings().get("bulletins_live") is True, 0.0
         self.probe, self.link = probe, Link(store.last_known("internet"))  # probe() dice se c'è Internet; senza, non si controlla
         self.river_held: Dict[str, int] = {}
@@ -296,6 +300,9 @@ class Hub:
         for w in store.weather_since(now - WEATHER_AGE):
             if w.board_id in self.boards:
                 self.weather[w.board_id, w.station, w.source, w.place, False] = w
+        for board in self.boards.values():  # ciò che era già arrivato si rivede subito, senza aspettare il prossimo bollettino
+            if getattr(board.driver, "central", None):
+                bridge_data.deliver(board, board.driver.central)
 
     def apply_radio(self) -> None:
         """La radio scelta vale per la scheda con l'audio; Dire Wolf la legge da radio.json e si riavvia da solo."""
@@ -760,7 +767,7 @@ class Hub:
                 raise ValueError("questo evento non è più aperto")
             present, unknown = self.store.event_rivers(event_id), []
             if action == "add":
-                known = {r.code: (r.river + " · " if r.river else "") + r.name for r in self.rivers.get() if r.first is not None or r.second is not None}
+                known = {r.code: (r.river + " · " if r.river else "") + r.name for r in rivers.with_radio(self.rivers.get(), self.central) if r.first is not None or r.second is not None}
                 if not known:
                     raise ValueError("i livelli dei fiumi non sono ancora arrivati: riprova fra poco")
                 names = {c: known[c] for c in codes if c in known and c not in present}
@@ -825,7 +832,8 @@ class Hub:
         if self.central:
             try:
                 self.central.load(self.store.last_known("bollettini"))
-            except (KeyError, TypeError) as error:
+                self.central.fresh = [(WEATHER, name) for name in self.central.weather]  # il meteo sta solo in memoria, il resto è già in archivio
+            except (KeyError, TypeError, ValueError, AttributeError) as error:
                 log.warning("bollettini salvati non leggibili: %s", error)
 
     def _start_bulletins(self) -> None:
@@ -873,8 +881,7 @@ class Hub:
                     self.nodes = {k: n for k, n in self.nodes.items() if k[0] != self.bulletin_id}
             self._link_bulletins()
             if old and self.central:  # ciò che si è già ricevuto resta
-                for name in ("rivers", "limits", "operators", "quakes", "heard", "bridge"):
-                    setattr(self.central, name, getattr(old, name))
+                self.central.same_as(old)
             if running or self.started:
                 self._start_bulletins()
 
@@ -917,29 +924,69 @@ class Hub:
                 "inputs": [{"id": c["id"], "used": c["id"] == card} for c in self.cards()], "ports": [{**p, "used": busy.get(p["path"], "")} for p in self.cat.ports()],
                 "audio": direwolf.levels(direwolf.MODEM_LEVELS) if r["modem"] == "local" and r["role"] != "off" else None}
 
-    def keep_bulletins(self, central) -> None:
-        if time.monotonic() - self.bulletins_kept > 300:  # in Tempo Reale arrivano di continuo: la SD non si consuma
+    def keep_bulletins(self, central, complete: bool = False) -> None:
+        if complete or time.monotonic() - self.bulletins_kept > 300:  # in Tempo Reale arrivano di continuo: la SD non si consuma
             self.bulletins_kept = time.monotonic()
             self.store.keep_known("bollettini", central.saved())
+
+    def bulletin_data(self) -> dict:
+        return bridge_data.collect(self)
+
+    def change_sources(self, off: list) -> None:
+        """Le fonti spente, strato per strato: valgono per tutte le postazioni."""
+        off = sources.checked(off)
+        self.store.save_settings({"sources_off": off})
+        self.sources_off = off
+
+    def change_bulletin_content(self, off: list) -> None:
+        """Che cosa il ponte non manda."""
+        off = bridge_data.checked(off)
+        self.store.save_settings({"bulletin_off": off})
+        self.bulletin_off = off
+
+    def bulletin_content(self) -> Optional[dict]:
+        """Le voci fra cui scegliere, con quanto occupano; le soglie contano con i fiumi."""
+        driver = next(iter(self._bulletins("bridge")), None)
+        if not driver:
+            return None
+        sizes = driver.bridge.sizes(time.time(), **bridge_data.collect(self, True))
+        for key in ("packets", "size"):
+            sizes[RIVERS][key] += sizes[LIMITS][key]
+        air = lambda packets, size: (size + packets * 22) * 8 * 1.03 / driver.speed  # come bulletin.seconds
+        return {"choices": [{"id": k, "name": name, "on": k not in self.bulletin_off, **sizes[KINDS[k]], "seconds": air(sizes[KINDS[k]]["packets"], sizes[KINDS[k]]["size"])} for k, name in bridge_data.CHOICES.items()],
+                "speed": driver.speed}
+
+    def follow_bridge(self) -> None:
+        """Apre qui lo stesso evento del ponte, o aggiunge al nostro gli operatori e gli idrometri che mancano. Non toglie niente."""
+        central = self.central
+        sheet = central and central.event
+        if not sheet:
+            raise ValueError("dal ponte non è ancora arrivato nessun evento")
+        if sheet["closed"]:
+            raise ValueError("sul ponte questo evento è chiuso")
+        words = lambda calls: " ".join(d for c in calls for d in (sheet["seen"][c][1] or [c]))
+        with self.lock:
+            event = self.event
+        if not event:
+            self.change_event("open", name=sheet["name"], calls=words(sheet["seen"]))
+        else:
+            new = [c for c in sheet["seen"] if c not in event.members and c not in event.blocked]
+            if new:
+                self.change_event("add", event.id, calls=words(new))
+        with self.lock:
+            event = self.event
+            here, known = self.store.event_rivers(event.id), {**rivers.register(), **{r.code: r for r in self.rivers.items}}
+            title = lambda c: (known[c].river + " · " if known[c].river else "") + known[c].name if c in known else c
+            names = {c: title(c) for c in sheet["rivers"] if c not in here}
+            if names:
+                self.store.add_rivers(event.id, names)
+                self.store.event_step(event.id, "river_add", [", ".join(sorted(names.values()))])
 
     def change_bulletins(self, data: dict) -> None:
         if type(data["live"]) is not bool:
             raise TypeError
         self.store.save_settings({"bulletins_live": data["live"]})
         self.bulletins_live = data["live"]
-
-    def bulletin_data(self) -> dict:
-        """Che cosa manda il ponte: i fiumi, gli operatori dell'evento aperto qui, i terremoti dell'ultimo giorno."""
-        now, people = time.time(), {}
-        with self.lock:
-            event, nodes = self.event, list(self.nodes.values())
-        for n in nodes:
-            if event and n.lat is not None and not n.own and n.network != BRIDGE and not dmr.is_board(n.board_id) and now - n.last_seen < INTERNET_AGE and self.counts(event, n.board_id, n.node_id):
-                call = n.node_id.upper()
-                if call not in people or people[call][3] < n.last_seen:
-                    people[call] = (call, n.lat, n.lon, n.last_seen)
-        strong = [q for q in self.feed.get() if now - q.ts < 86400 and q.mag >= 2.5 and q.lat is not None]
-        return {"rivers": self.rivers.get(), "operators": list(people.values()), "quakes": sorted(strong, key=lambda q: -q.ts)[:15]}
 
     def _lost(self, event: Event):
         """Da quando non si può verificare ogni operatore: chi è nei bollettini del ponte si segue da lì, finché il ponte si sente."""
@@ -951,7 +998,7 @@ class Hub:
             if event.follows(call):
                 listed[base(call)] = max(data["listed"], listed.get(base(call), 0))
         now = time.time()
-        return {c: lost if listed.get(c, 0) <= lost else None if now - listed[c] < COVERED else listed[c] for c in event.members}
+        return {c: None if now - listed.get(c, 0) < COVERED else max(lost, listed.get(c, 0)) for c in event.members}
 
     def _keeper(self, name: str):
         return lambda items, now: self.store.keep_known(name, {"time": now, "items": [asdict(i) for i in items]})
@@ -980,11 +1027,6 @@ class Hub:
                 log.warning("controllo di Internet: %s", exc)
             wait = EVERY if self.link.ok else AGAIN
 
-    @staticmethod
-    def _bridged(central, now: float) -> list:
-        return [quakes.Quake(q["ts"], q["mag"], q["depth"], q["place"], q["lat"], q["lon"], origins=[{"network": "INGV, dal ponte " + central.bridge, "station": "", "ts": q["ts"], "internet": True}])
-                for q in list(central.quakes.values()) if q["ts"] > now - quakes.SHOWN] if central else []
-
     def _rotate(self) -> None:
         """Ogni ora: le giornate vecchie degli eventi passano nell'archivio a giorni."""
         wait = 120.0
@@ -1009,7 +1051,9 @@ class Hub:
         """internet: la pagina mostra la mappa Internet, quindi si aggiungono i terremoti presi dalla rete.
         watch_rivers: segue almeno un idrometro: l'avviso vale con qualunque mappa."""
         now = time.time()
-        central = self.central
+        central, off, boards_now = self.central, set(self.sources_off), list(self.boards.values())
+        bridge_board = next((b.id for b in boards_now if central and getattr(b.driver, "central", None) is central), "")
+        shown = lambda layer, source: f"{layer} {source}" not in off
         with self.lock:
             event = replace(self.event) if self.event else None  # una copia: un'altra postazione può cambiarlo
             past = [{"id": e.id, "name": e.name, "opened": e.opened, "days": [str(d) for d in self.event_days(e)]} for e in self.events if e.closed is not None][:5]
@@ -1022,26 +1066,39 @@ class Hub:
                 n["role"], n["role_why"] = self.tracks.role(n["station"], internet)  # sulle mappe solo radio, solo da quello che si è sentito via radio
             nodes = [n for n in everyone if not n["internet"]]
             # gli operatori servono sempre, per i contatti: sulle mappe solo radio la pagina non li disegna
-            far = [n for n in everyone if n["internet"] and (internet or event and event.follows(n["node_id"]))]
-            weather = sorted((asdict(w) for w in self.weather.values() if now - w.ts < WEATHER_AGE and (internet or not w.internet)),
+            far = [n for n in everyone if n["internet"] and (internet or n["network"] == BRIDGE or event and event.follows(n["node_id"]))]
+            weather = sorted((asdict(w) for w in self.weather.values() if now - w.ts < WEATHER_AGE and (internet or not w.internet or w.network == BRIDGE)),
                              key=lambda w: -w["ts"])
             self.quakes = [q for q in self.quakes if q.ts > now - quakes.SHOWN]
             shaken, shaken_online = [q for q in self.quakes if q.radio], [q for q in self.quakes if not q.radio]
             self.volcanoes = [n for n in self.volcanoes if n.ts > now - volcanoes.KEEP]
             self.roads = [r for r in self.roads if r.ts > now - roads.KEEP]
-            streets = sorted(({**asdict(r), "radio": r.radio, "current": now - r.ts < roads.ON_MAP and r.level > 0} for r in self.roads if internet or r.radio), key=lambda r: -r["ts"])
-            notices = [n for n in self.volcanoes if internet or n.radio]
+            streets, notices = list(self.roads), list(self.volcanoes)
+        streets = sources.kept("roads", streets, off, boards_now)
+        from_bridge = [r for r in streets if not r.radio and bridged(r)]
+        streets = roads.merged([r for r in streets if r.radio or internet and not bridged(r)], from_bridge)
+        streets = sorted(({**asdict(r), "radio": r.radio, "bridge": bridged(r), "current": now - r.ts < roads.ON_MAP and r.level > 0} for r in streets), key=lambda r: -r["ts"])
+        notices = sources.kept("volcanoes", notices, off, boards_now)
+        told = bridge_data.notices(bridge_board, central) if central else []
+        for n in nodes + far:
+            n["bridge"], n["off"] = n["network"] == BRIDGE, not shown("stations", n["board_id"])
         for n in nodes:
             if n["lat"] is None and n["node_id"].upper() in self.positions:
                 n["lat"], n["lon"] = self.positions[n["node_id"].upper()]
         spots = {n["node_id"].upper(): (n["lat"], n["lon"]) for n in far if n["lat"] is not None}
+        heard_here = {w["station"].upper(): w["ts"] for w in reversed(weather) if not w["internet"]}  # l'ultima, sono in ordine
+        weather = [w for w in weather if w["network"] != BRIDGE or heard_here.get(w["station"].upper(), 0) < w["ts"] - NEWER]  # la stessa misura, sentita anche da qui
         for w in weather:  # il meteo vale solo con una posizione: quella trasmessa o, se manca, quella del config
             call = w["station"].upper()
             w["alert"] = alert(w)
             place = spots.get(call) if w["internet"] else self.located.get(call) or self.positions.get(call)
+            w["bridge"], w["off"] = w["network"] == BRIDGE, not shown("weather", w["board_id"])
+            if w["bridge"]:
+                sent = central and central.weather.get((w["station"], w["place"])) or {}
+                place = (sent["lat"], sent["lon"]) if sent.get("lat") is not None else None
             w["approx"] = not place and bool(locator(w["place"]))  # in mancanza d'altro, il locatore scritto nel testo
             w["lat"], w["lon"] = place or (locator(w["place"]) or (None, None))[:2]
-            w["network"] = self.boards[w["board_id"]].network(w["internet"], w["network"])
+            w["network"] = "dal ponte " + central.bridge if w["bridge"] and central else self.boards[w["board_id"]].network(w["internet"], w["network"])
         boards = [{"id": b.id, "name": b.name, "firmware": b.driver.firmware, "status": b.status,
                    "error": b.error, "last_contact": b.last_contact, "internet": b.driver.internet, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
@@ -1086,28 +1143,48 @@ class Hub:
         # l'avviso guarda solo i dati via radio, qualunque mappa sia aperta
         own = [(n["lat"], n["lon"]) for n in nodes if n["lat"] is not None and (n["own"] or n["node_id"].upper() in {c.upper() for c in calls})]
         own += [self.positions[c.upper()] for c in calls if c.upper() in self.positions]
-        strong = quakes.alarms(shaken, own, now)
+        told_quakes = bridge_data.shaken(bridge_board, central, now) if central else []
+        near_bridge = [] if own else [(n["lat"], n["lon"]) for n in far if n["bridge"] and n.get("operator") and n["lat"] is not None]  # una centrale isolata può non avere una posizione sua
+        strong = quakes.alarms([*shaken, *(q for q in told_quakes if not any(quakes.same(k, q) for k in shaken))], own or near_bridge, now)
+        for q in strong:
+            q["from_operators"] = not own
         # Lo stesso apparato sentito via radio e da Internet: un solo punto. Vince la radio, salvo un operatore con dati molto più nuovi.
         # Sulle mappe solo radio quello da Internet non si disegna: niente da nascondere.
-        heard_radio = {n["node_id"].upper(): n for n in nodes if n["lat"] is not None}
-        for n in far if internet else ():
+        heard_radio = {n["node_id"].upper(): n for n in nodes if n["lat"] is not None and not n["off"]}
+        from_net = {n["node_id"].upper(): n for n in far if internet and not n["bridge"] and not n["off"] and n["lat"] is not None}
+        for n in far:
+            if n["off"] or not (internet or n["bridge"]):
+                continue
             twin = heard_radio.get(n["node_id"].upper())
+            other = from_net.get(n["node_id"].upper()) if n["bridge"] and not twin else None
+            if other and n["lat"] is not None:  # da APRS-IS e dal ponte: vale la posizione più recente
+                (n if (other["located"] or 0) >= n["located"] else other)["double"] = True
             if twin and n["lat"] is not None:
                 newer = n.get("operator") and not twin["own"] and n["located"] - (twin["located"] or 0) > NEWER
                 (twin if newer else n)["double"] = True
-        shaken = quakes.merged(shaken, [*shaken_online, *(q for q in self.feed.get() if q.ts > now - quakes.SHOWN), *self._bridged(central, now)] if internet else [])
+        online = [*shaken_online, *(q for q in self.feed.get() if q.ts > now - quakes.SHOWN)] if internet else []
+        shaken, online, told_quakes = (sources.kept("quakes", x, off, boards_now) for x in (shaken, online, told_quakes))
+        shaken = quakes.merged(quakes.merged(shaken, online), told_quakes)
         watch_rivers = watch_rivers or bool(info and info["rivers"])  # quelli dell'evento valgono per tutte le postazioni
-        levels_now = rivers.with_radio(self.rivers.get(), central) if internet or watch_rivers else []
+        told_rivers = bool(central and central.rivers)
+        levels_now = rivers.with_radio(self.rivers.get(), central) if internet or watch_rivers or told_rivers else []
+        river_net = internet and shown("rivers", sources.CFR)
+        river_told = central if shown("rivers", bridge_board) else None
+        drawn_rivers = rivers.with_radio(self.rivers.items, river_told, only=not river_net) if river_net or river_told else []
         with self.lock:  # None = non si sa ancora: gli avvisi già dati restano
             river_alarms = rivers.alarms(levels_now, self.river_held) if levels_now else None
-        return {"quakes": [{**asdict(q), "radio": q.radio} for q in shaken],
-                "roads": streets, "quake_alarms": strong, "own_position": bool(own),
+        return {"quakes": [{**asdict(q), "radio": q.radio, "bridge": bridged(q)} for q in shaken],
+                "roads": streets, "quake_alarms": strong, "own_position": bool(own or near_bridge),
                 "quake_feed": self.feed.state() if internet else None,
-                "volcanoes": [{**asdict(n), "radio": n.radio} for n in volcanoes.current(notices, self.vona.get() if internet else [])],
+                "volcanoes": [{**asdict(n), "radio": n.radio, "bridge": bridged(n)} for n in
+                              volcanoes.current([n for n in notices if n.radio or internet], [*sources.kept("volcanoes", self.vona.get() if internet else [], off, boards_now), *sources.kept("volcanoes", told, off, boards_now)])],
                 "volcano_feed": self.vona.state() if internet else None,
-                "rivers": [{**asdict(r), "state": r.state, "trend": r.trend} for r in levels_now] if internet else [],
+                "rivers": [{**asdict(r), "state": r.state, "trend": r.trend} for r in drawn_rivers],
                 "river_alarms": river_alarms, "river_times": {r.code: r.ts for r in levels_now if r.level is not None},
-                "river_feed": {**self.rivers.state(), "radio": {"time": max(r["ts"] for r in list(central.rivers.values())), "heard": central.heard, "bridge": central.bridge} if central and central.rivers else None} if internet or watch_rivers else None,
+                "river_feed": {**self.rivers.state(), "radio": {"time": max(r["ts"] for r in list(central.rivers.values())), "heard": central.heard, "bridge": central.bridge} if told_rivers else None} if internet or watch_rivers or told_rivers else None,
+                "sources": {"layers": sources.LAYERS, "off": self.sources_off, "list": [*sources.available(boards_now), *sources.web(self.link.state(), {"rivers": self.rivers.time, "quakes": self.feed.time})]},
+                "bridge": {"name": central.bridge, "heard": central.heard, "event": bridge_data.event_state(central, event, info["rivers"] if info else {}),
+                           "points": bridge_data.points(central) if shown("points", bridge_board) else []} if central and central.heard else None,
                 "bulletins": {"live": self.bulletins_live, "boards": [d.state() for role in ("bridge", "central") for d in self._bulletins(role)]},
                 "now": now, "clock": self.clock.state(), "net": self.link.state(), "backup": backup.state(), "disk": self.disk(), "boards": boards, "nodes": nodes + far, "weather": weather,
                 "dmr": self.dmr_state(), "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,

@@ -182,8 +182,8 @@ quali operatori non si possono più verificare.
 - **La mappa Internet** passa da sola allo sfondo di zona, e torna a OpenStreetMap quando può.
 - Se è fermo solo APRS-IS, l'avviso lo dice e gli operatori seguono le stesse regole.
 
-**Bollettini via radio**: una stazione ponte che ha ancora Internet può mandare fiumi, operatori e terremoti a una centrale isolata, ogni 15 minuti o in
-Tempo Reale. L'allarme dei fiumi torna a suonare. Provato fra due programmi, **non ancora in radio**: vedi [docs/bollettini.md](docs/bollettini.md); per installare la centrale, [docs/centrale.md](docs/centrale.md) ([PDF](docs/centrale.pdf)).
+**Bollettini via radio**: una stazione ponte che ha ancora Internet può mandare evento, operatori, messaggi, punti, fiumi, meteo, strade, terremoti e vulcani a una
+centrale o a un comando avanzato che ha solo la radio dei bollettini, ogni 15 minuti o in Tempo Reale. L'allarme dei fiumi torna a suonare. Provato fra due programmi, **non ancora in radio**: vedi [docs/bollettini.md](docs/bollettini.md); per installare la centrale, [docs/centrale.md](docs/centrale.md) ([PDF](docs/centrale.pdf)).
 
 ## L'orologio
 
@@ -232,7 +232,9 @@ Il pulsante **Strati** sceglie che cosa si vede: punti dell'evento, meteo, vento
 
 La mappa resta sempre visibile: di fianco su schermo largo, in alto sul telefono. Lo sfondo **Zona** usa il
 file della mappa che sta sul Pi e non richiede Internet; senza file, o fuori zona, disegna i quadrati dei locatori.
-**Zona e Quadrati mostrano solo ciò che arriva via radio**, ed è scritto sui pulsanti: lo sfondo di OpenStreetMap e i dati della
+**Fonti dei dati**: dal pulsante Strati si sceglie con una spunta quale fonte riempie ogni strato. Cambia solo ciò che si vede: contatti e avvisi usano sempre tutto.
+
+**Zona e Quadrati mostrano solo ciò che arriva via radio** (anche con i bollettini), ed è scritto sui pulsanti: lo sfondo di OpenStreetMap e i dati della
 rete, anche quelli degli operatori dell'evento, stanno solo sulla mappa **Internet**. Se la posizione più recente di un operatore è
 quella da Internet, un avviso sulla mappa lo dice. Con il gateway del nodo MeshCom acceso, anche ciò che il nodo riceve dal server
 MeshCom è segnato «(Internet)» (con il nodo collegato via Bluetooth non si può distinguere). Come preparare il file: [docs/mappa.md](docs/mappa.md).

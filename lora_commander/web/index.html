@@ -26,6 +26,14 @@
     <div class="actions"><button type="button" class="label" id="settings-cancel">Annulla</button><button type="submit" class="label">Salva</button></div>
   </form>
 </dialog>
+<dialog id="sources" aria-labelledby="sources-title">
+  <h2 id="sources-title">Fonti dei dati</h2>
+  <div class="label muted">Da dove si riempie ogni strato della mappa. Vale per tutte le postazioni, subito. Le mappe Zona e Quadrati mostrano solo ciò che arriva via radio, bollettini compresi.</div>
+  <div class="label">Le spunte cambiano solo ciò che si vede: contatti degli operatori, messaggi e avvisi usano sempre tutte le fonti.</div>
+  <div id="sources-list"></div>
+  <div id="sources-error" role="alert"></div>
+  <div class="actions"><button type="button" class="label" id="sources-all">Accendi tutto</button><button type="button" class="label" id="sources-close">Chiudi</button></div>
+</dialog>
 <dialog id="point" aria-labelledby="point-title">
   <form id="point-form">
     <h2 id="point-title"></h2>
@@ -71,6 +79,7 @@
       <button type="button" class="label" id="volcanoes">Vulcani</button>
       <button type="button" class="label" id="roads">Strade</button>
       <button type="button" class="label" id="dmr" hidden>Radio DMR</button>
+      <button type="button" class="label plain" id="sources-open">Fonti dei dati…</button>
       <select id="layer" class="label" aria-label="Strato meteo da Internet" hidden></select>
     </div>
     <div class="map-bottom">
@@ -78,6 +87,7 @@
       <div id="map-follow" class="label" role="status" hidden></div>
       <div id="map-silent" role="alert" hidden></div>
       <div id="map-online" class="label" hidden></div>
+      <button type="button" id="sources-note" class="label late" hidden></button>
       <div id="river-alarm-note" class="label late" hidden>Suono dell'avviso dei fiumi bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div id="river-alarm-state" class="label late" role="alert" hidden></div>
       <div id="silence-alarm-note" class="label" hidden>Suono degli operatori bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
@@ -98,6 +108,7 @@
     <section>
       <h2>Evento</h2>
       <div id="event-error" role="alert"></div>
+      <div class="panel" id="event-bridge" hidden><div id="event-bridge-text"></div><button type="button" class="label" id="event-bridge-add"></button></div>
       <div class="panel" id="event-open">
         <form id="event-form">
           <input id="event-name" placeholder="Nome, per esempio Alluvione Empoli" aria-label="Nome dell'evento" maxlength="60" required autocomplete="off">
@@ -180,6 +191,7 @@
 <script src="settings.js"></script>
 <script src="multisend.js"></script>
 <script src="points.js"></script>
+<script src="sources.js"></script>
 <script src="rivers.js"></script>
 <script>
 "use strict";
@@ -216,12 +228,12 @@ function showClock(s) {
   const side = v => span(v) + (v > 0 ? " indietro" : " avanti");  // v > 0: gli altri sono avanti, il Raspberry è indietro
   const radio = s.clock.difference, here = Date.now() / 1000 - s.now, limit = s.clock.tolerance;
   const wrong = [];
-  if (radio !== null && Math.abs(radio) > limit) wrong.push(side(radio) + " rispetto alla rete MeshCom");
+  if (radio !== null && Math.abs(radio) > limit) wrong.push(side(radio) + " rispetto all'ora ricevuta via radio");
   if (Math.abs(here) > limit) wrong.push(side(here) + " rispetto a questo dispositivo");
   const time = new Date(s.now * 1000).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const text = s.clock.ok ? "" : "⚠ Orologio del Raspberry non sincronizzato: segna " + time + ". " +
     (wrong.length ? "È " + wrong.join(" e ") + ": gli orari di messaggi ed eventi sono sbagliati." :
-      "Coincide con " + (radio !== null ? "la rete MeshCom e con " : "") + "questo dispositivo, ma va tenuto d'occhio.");
+      "Coincide con " + (radio !== null ? "l'ora ricevuta via radio e con " : "") + "questo dispositivo, ma va tenuto d'occhio.");
   $("clock").hidden = !text;
   $("clock").className = wrong.length ? "wrong" : "";
   if ($("clock").textContent !== text) $("clock").textContent = text;
@@ -288,6 +300,7 @@ function show(s) {
   }
 
   settings.update(s);
+  sources.update(s);
   multi.update(s);
   points.update(s);
   events.update(s);
@@ -298,9 +311,10 @@ function show(s) {
   const inEvent = filters.view === "event" && Boolean(s.event);
   LoRaMap.update(s, inEvent);
   // Sulle mappe solo radio nessun operatore sparisce in silenzio: si dice chi ha una posizione più recente da Internet.
-  const away = !s.event || LoRaMap.internet ? [] : s.event.members.filter(c => { const o = LoRaMap.operator(s, c); return o.place && o.place !== o.shown; });
+  const away = !s.event ? [] : s.event.members.filter(c => { const o = LoRaMap.operator(s, c); return o.place && o.place !== o.shown; });
   $("map-online").hidden = !away.length;
-  $("map-online").textContent = "Posizione più recente solo sulla mappa Internet: " + away.join(", ");
+  const hidden = away.filter(c => LoRaMap.operator(s, c).place.off), net = away.filter(c => !hidden.includes(c));
+  $("map-online").textContent = [net.length ? "Posizione più recente solo sulla mappa Internet: " + net.join(", ") : "", hidden.length ? "Posizione più recente da una fonte spenta: " + hidden.map(c => LoRaText.member(s, c)).join(", ") : ""].filter(Boolean).join(". ");
   showNet(s);
   showClock(s);
   filters.update(s);
@@ -320,24 +334,24 @@ function show(s) {
     return row;
   }));
   // Sulla mappa non ci possono stare: un avviso via radio senza posizione si dice qui.
-  const lost = [...s.quakes.filter(q => q.radio && q.lat === null && s.now - q.ts < 86400).map(LoRaMap.quakeLines), ...s.volcanoes.filter(v => v.radio && v.lat === null).map(LoRaMap.volcanoLines)];
+  const lost = [...s.quakes.filter(q => (q.radio || q.bridge) && q.lat === null && s.now - q.ts < 86400).map(LoRaMap.quakeLines), ...s.volcanoes.filter(v => (v.radio || v.bridge) && v.lat === null).map(LoRaMap.volcanoLines)];
   $("lost-section").hidden = !lost.length;
   $("lost-list").replaceChildren(...lost.map(([title, ...rest]) => el("div", "", el("div", "body", el("div", "title", title), ...rest.map(t => el("div", "label muted", t))))));
   const feedNote = (feed, who) => !feed ? "" : feed.failed && feed.radio && LoRaText.bridged(s) ? ", via radio dal ponte " + feed.radio.bridge + ", bollettino di " + LoRaMap.age(s.now - feed.radio.heard) : feed.failed ? ": " + who + " non raggiungibile" + (feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : "")
     : feed.time ? ", dati di " + LoRaMap.age(s.now - feed.time) : ": scarico…";
   // Fiumi: tutte le stazioni, con la spunta per seguirle (rivers.js).
   const levels = LoRaMap.riversHere(), over = levels.filter(r => r.state === "first" || r.state === "second").length;
-  $("river-note").textContent = !LoRaMap.internet ? "Livelli da Internet: scegli la mappa Internet per vederli e per scegliere le stazioni." :
+  $("river-note").textContent = !LoRaMap.internet && !levels.length ? "Livelli da Internet: scegli la mappa Internet per vederli e per scegliere le stazioni." :
     "Toscana, idrometri della Regione" + feedNote(s.river_feed, "Centro Funzionale") + "." + (levels.length ? " Oltre soglia: " + over + ". La spunta accanto a una stazione, a un fiume o a una zona avvisa con suono e riquadro quando supera una soglia." : "");
   rivers.update(s);
 }
 
 const rivers = RiverPanel($, el, first => { if (first) alarm.test(); refresh(); });
 const alarm = RadioAlarm($("alarm"), el, [
-  { storage: "quakeAlarm", title: "⚠ Terremoto forte vicino, ricevuto via radio", check: $("quake-alarm-on"), note: $("quake-alarm-note"),
+  { storage: "quakeAlarm", title: "⚠ Terremoto forte vicino, ricevuto via radio o dal ponte", check: $("quake-alarm-on"), note: $("quake-alarm-note"),
     items: s => s.quake_alarms.map(q => {
       const [name, when, ...rest] = LoRaMap.quakeLines(q);
-      return { keys: ["q" + q.id], name, text: "a circa " + q.km + " km dalla tua stazione", age: [when, ...rest.filter(t => !t.startsWith("«"))].join(" · "),
+      return { keys: ["q" + (q.id ?? q.ts)], name, text: "a circa " + q.km + " km " + (q.from_operators ? "dall'operatore più vicino" : "dalla tua stazione"), age: [when, ...rest.filter(t => !t.startsWith("«"))].join(" · "),
         fresh: s.now - q.received <= 3600, show: () => LoRaMap.showQuake(q) };
     }) },
   { storage: "silenceAlarm", title: "⚠ Allarme: operatori che non si sentono", check: $("silence-alarm-on"), note: $("silence-alarm-note"),
@@ -352,10 +366,10 @@ const alarm = RadioAlarm($("alarm"), el, [
       const [, , ...rest] = LoRaMap.riverLines(r), metres = LoRaMap.metres;
       return { keys: r.number === 2 ? [r.code + ":1", r.code + ":2"] : [r.code + ":1"], name: (r.river ? r.river + " · " : "") + r.name + (r.level === null ? "" : ": " + metres(r.level) + (r.trend > 0 ? " ↑" : r.trend < 0 ? " ↓" : "")),
         text: "soglia " + r.number + (r.limit === null ? "" : " (" + metres(r.limit) + ")") + (r.level !== null && r.limit !== null && r.level < r.limit ? ": tornato appena sotto" : " superata"), age: rest.join(" · "),
-        fresh: s.now - r.ts <= 7200, show: () => { if (!LoRaMap.internet) document.querySelector("[data-mode=osm]").click(); LoRaMap.showRiver(r); refresh(); } };
+        fresh: s.now - r.ts <= 7200, show: () => { if (!LoRaMap.internet && !r.via) document.querySelector("[data-mode=osm]").click(); LoRaMap.showRiver(r); refresh(); } };
     }) },
   { storage: "weatherAlarm", title: "⚠ Meteo: situazione grave", check: $("alarm-on"), note: $("alarm-note"),
-    items: s => s.weather.filter(w => !w.internet && w.lat !== null && w.alert.red.length).map(w => ({
+    items: s => s.weather.filter(w => (!w.internet || w.bridge) && w.lat !== null && w.alert.red.length).map(w => ({
       keys: w.alert.red.map(field => w.station + ":" + field), name: w.station + (w.place ? " · " + w.place : ""), text: w.alert.reasons.join(", "),
       age: LoRaMap.origin(w) + (s.now - w.ts > 3600 ? ", dato vecchio" : ""), fresh: s.now - w.ts <= 3600, show: () => LoRaMap.show(w) })) },
 ]);
@@ -364,6 +378,7 @@ const events = EventPanel($, el, () => refresh());
 const multi = MultiSend($, el, () => refresh());
 const points = EventPoints($, el, () => refresh());
 const settings = SettingsMenu($, () => refresh());
+const sources = SourcesDialog($, el, () => refresh());
 let lost = false, asked = 0;
 async function refresh() {
   const turn = ++asked;

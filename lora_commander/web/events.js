@@ -69,6 +69,26 @@ window.EventPanel = function ($, el, changed) {
     return b;
   });
 
+  // L'evento aperto sul ponte: si apre o si completa con un tocco, mai da solo.
+  function bridge(s) {
+    const b = s.bridge, e = b && b.event, some = (n, one, many) => n === 1 ? "1 " + one : n + " " + many;
+    const news = e && !e.closed ? [e.new_members.length ? (s.event ? e.new_members.map(c => LoRaText.member(s, c)).join(", ") : some(e.new_members.length, "operatore", "operatori")) : "",
+      e.new_rivers.length ? some(e.new_rivers.length, "idrometro", "idrometri") : ""].filter(Boolean) : [];
+    const text = !news.length ? "" : s.event ? "Nell'evento del ponte ci sono anche: " + news.join(" e ") + "." : "Il ponte " + b.name + " segue l'evento «" + e.name + "»: " + news.join(" e ") + ".";
+    $("event-bridge").hidden = !text;
+    if ($("event-bridge-text").textContent !== text) $("event-bridge-text").textContent = text;
+    $("event-bridge-add").textContent = s.event ? "Aggiungili" : "Apri lo stesso evento";
+  }
+  $("event-bridge-add").onclick = async () => {
+    $("event-bridge-add").disabled = true;
+    try {
+      const r = await fetch("api/bulletins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "follow" }) }), data = await r.json();
+      $("event-error").textContent = r.ok ? "" : data.error;
+    } catch (e) { $("event-error").textContent = "Il programma non risponde."; }
+    $("event-bridge-add").disabled = false;
+    await changed();
+  };
+
   $("event-form").addEventListener("submit", async ev => {
     ev.preventDefault();
     if (await send("open", { name: $("event-name").value, calls: $("event-calls").value })) $("event-form").reset();
@@ -82,6 +102,7 @@ window.EventPanel = function ($, el, changed) {
   return {
     update(s) {
       event = s.event;
+      bridge(s);
       // Si ridisegna solo se cambia qualcosa di visibile: i tempi sono in minuti.
       const rows = event ? event.members.map(call => member(call, s)) : [];
       const quiet = level => (event ? event.members : []).filter(c => event.levels[c] === level).map(c => { const last = Math.max(event.contacts[c] || 0, event.online[c] || 0); return LoRaText.member(s, c) + " (" + (last ? LoRaMap.age(s.now - last) : "mai sentito") + ")"; });

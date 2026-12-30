@@ -1,4 +1,5 @@
 """Ponte e centrale, due programmi veri collegati da un finto modem KISS: nessuna radio."""
+import random
 import socket
 import threading
 import time
@@ -7,10 +8,11 @@ from unittest import mock
 
 from lora_commander.drivers import bulletin as driver
 from lora_commander.hub import Hub
-from lora_commander.model import Node
+from lora_commander.model import Message, Node, Weather
 from lora_commander.quakes import Feed, Quake
 from lora_commander.rivers import River
 from lora_commander.storage import Store
+from lora_commander.volcanoes import Notice
 
 KEY = "chiave-di-prova-0123"
 
@@ -121,7 +123,8 @@ class BoardsTest(unittest.TestCase):
         self.assertTrue(any(b"{{1R" in f for f in air.said))
 
     def test_real_time(self):
-        air = Air(lambda n: n % 3 == 0)  # un pacchetto su tre si perde, e la centrale non può chiedere
+        chance = random.Random(3)
+        air = Air(lambda n: chance.random() < 1 / 3)  # un pacchetto su tre si perde, e la centrale non può chiedere
         self.start(air)
         self.bridge.change_bulletins({"live": True})
         c = self.central.central
@@ -160,8 +163,120 @@ class BoardsTest(unittest.TestCase):
         hub.central.rivers["TOS01004005"] = {"ts": 1000.0, "level": 5.1, "state": "second", "change1": None}
         with mock.patch.object(Feed, "get", lambda feed: feed.items):
             s = hub.snapshot(internet=True, watch_rivers=True)
-        self.assertEqual([(r["name"], r["state"], r["lat"] is None) for r in s["rivers"]], [("TOS01004005", "second", False)])
+        self.assertEqual([(r["name"], r["state"], r["lat"] is None) for r in s["rivers"]], [("Carrara", "second", False)])
         self.assertEqual([(a["number"], a["limit"]) for a in s["river_alarms"]], [(2, None)])
+
+    def test_a_command_post_with_bulletins_only(self):
+        """Tutto quello che il ponte sa arriva a un computer appena installato, che non ha altro."""
+        air = Air()
+        self.addCleanup(air.close)
+        for p in (mock.patch.object(Feed, "get", lambda feed: feed.items), mock.patch.object(driver, "CHECK", 0.1)):
+            p.start()
+            self.addCleanup(p.stop)
+        now = time.time()
+        bridge = Hub([board("bridge", air.port, tx=True), {"id": "x", "driver": "simulator"}, {"id": "a", "driver": "simulator"}], Store(), first_delay=.1)
+        central_store = Store()
+        central = Hub([board("central", air.port)], central_store, first_delay=.1)
+        for hub in (bridge, central):
+            self.addCleanup(hub.stop)
+        bridge.change_event("open", name="Piena dell'Arno", calls="N1OP N2OP-7 N3OP DMR9001")
+        code = "TOS01004005"
+        bridge.rivers.items = [River(code, "Carrione", "Carrara", now - 600, 1.0, 1.8, 2.5, None, 0.1, None, None)]
+        bridge.change_rivers("add", bridge.event.id, [code])
+        bridge.change_point("add", bridge.event.id, None, {"kind": "closed", "name": "Ponte alla Navetta", "note": "c'è acqua", "lat": 43.7, "lon": 10.9})
+        bridge.change_point("add", bridge.event.id, None, {"kind": "flood", "name": "Via Roma", "note": "", "lat": 43.71, "lon": 10.9})
+        bridge.change_point("remove", bridge.event.id, bridge.store.event_points(bridge.event.id)[1].id, {})
+        bridge.boards["x"].node(Node("x", "N1OP-9", last_seen=now - 60, lat=43.72, lon=10.89))
+        bridge.boards["x"].node(Node("x", "N3OP-1", last_seen=now - 60))  # sentito, ma non si sa dov'è
+        bridge.boards["x"].node(Node("x", "N7QRM-9", last_seen=now - 60, lat=43.72, lon=10.8))
+        bridge.boards["x"].message(Message("x", "rx", "N2OP-7", "Argine a posto, perché l'acqua scende", "N0PNT-1", now - 50))
+        bridge.boards["x"].message(Message("x", "rx", "N7QRM-9", "A1 Firenze-Roma: code causa incidente a Firenze Sud", None, now - 40))
+        bridge.boards["x"].message(Message("x", "rx", "N7QRM-9", "Terremoto M 4.5 lat 43.70 lon 10.80 prof 8 km", None, now - 30))
+        bridge.volcanoes.append(Notice(now - 3000, "Stromboli", "orange", "aviation", 38.79, 15.21, origins=[{"network": "MeshCom", "station": "N7QRM-9", "ts": now}]))
+        bridge.boards["x"].weather(Weather("x", "N7QRM-9", "sensor", now - 20, temp=-3.5, wind=75.0, wind_dir=270.0))
+        central.start()
+        self.wait(lambda: central.boards["central"].status == "online")
+        bridge.start()
+        self.wait(lambda: len(central.central.points) == 2 and central.central.quakes and central.central.volcanoes and central.central.limits)
+        s = central.snapshot()  # la mappa di zona: senza Internet è quella che si usa
+        self.assertEqual({n["node_id"]: (n["bridge"], n["lat"] is None) for n in s["nodes"]}, {"N1OP-9": (True, False), "N3OP-1": (True, True)})
+        self.assertEqual([(m["sender"], m["recipient"], m["text"], m["network"]) for m in s["messages"]], [("N2OP-7", "N0PNT-1", "Argine a posto, perche l'acqua scende", "ponte")])
+        self.assertEqual([(r["road"], r["level"], r["lat"] is None, r["bridge"], r["radio"]) for r in s["roads"]], [("A1 Firenze-Roma", 2, False, True, False)])
+        self.assertEqual([(q["mag"], q["depth"], q["bridge"]) for q in s["quakes"]], [(4.5, 8, True)])
+        self.assertEqual([(v["volcano"], v["color"], v["kind"], v["bridge"]) for v in s["volcanoes"]], [("Stromboli", "orange", "aviation", True)])
+        w = s["weather"][0]
+        self.assertEqual((w["station"], w["temp"], w["wind"], w["wind_dir"], w["alert"]["level"], round(w["lat"], 3), w["network"]), ("N7QRM-9", -3.5, 75, 270, 2, 43.72, "dal ponte N0PNT-1"))
+        self.assertEqual([(r["name"], r["river"], r["level"], r["second"]) for r in s["rivers"]], [("Carrara", "Carrione", 1.0, 2.5)])
+        self.assertEqual([(p["name"], p["note"], p["kind"]) for p in s["bridge"]["points"]], [("Ponte alla Navetta", "c'e acqua", "closed")])
+        # l'evento del ponte si apre anche qui con un tocco: operatori, apparati scelti e idrometri
+        e = s["bridge"]["event"]
+        self.assertEqual((e["name"], e["new_members"], e["new_rivers"], s["event"]), ("Piena dell'Arno", ["N1OP", "N2OP", "N3OP"], [code], None))
+        central.follow_bridge()
+        s = central.snapshot()
+        self.assertEqual((s["event"]["name"], s["event"]["members"], s["event"]["devices"], s["event"]["rivers"]), ("Piena dell'Arno", ["N1OP", "N2OP", "N3OP"], {"N2OP": ["N2OP-7"]}, {code: "Carrione · Carrara"}))
+        self.assertEqual((s["event"]["levels"], s["bridge"]["event"]["new_members"]), ({"N1OP": "ok", "N2OP": "ok", "N3OP": "ok"}, []))
+        self.assertEqual([(q["km"], q["from_operators"]) for q in s["quake_alarms"]], [(8, True)])  # la distanza si conta dagli operatori
+        # niente che riguardi le radio DMR
+        self.assertFalse(any(b"DMR" in f for f in air.said))
+        # dopo un riavvio c'è ancora tutto, e i messaggi non raddoppiano
+        self.wait(lambda: central_store.last_known("bollettini") and len(central_store.last_known("bollettini")["points"]) == 2 and central_store.last_known("bollettini")["volcanoes"])
+        central.stop()
+        again = Hub([board("central", air.port)], central_store).snapshot()
+        for name in ("nodes", "weather", "roads", "quakes", "volcanoes", "rivers", "messages"):
+            self.assertEqual(len(again[name]), len(s[name]), name)
+        self.assertEqual(len(again["bridge"]["points"]), 1)
+
+    def test_a_tick_for_every_source(self):
+        hub = Hub([board("central"), {"id": "x", "driver": "simulator", "name": "MeshCom"}], Store())
+        c, now = hub.central, time.time()
+        c.bridge, c.heard = "N0PNT-1", now
+        c.rivers["TOS01004005"] = {"ts": now - 60, "level": 2.6, "state": "second", "change1": None}
+        c.points[1, 1] = {"ts": now, "lat": 43.7, "lon": 10.9, "kind": "flood", "removed": False, "name": "Via Roma", "note": ""}
+        c.quakes[1] = {"ts": now - 60, "lat": 43.7, "lon": 10.9, "mag": 3.0, "depth": 8, "place": "Empoli"}
+        hub.boards["x"].node(Node("x", "N1OP-9", last_seen=now, lat=43.7, lon=10.9))
+        hub.boards["x"].message(Message("x", "rx", "N1OP-9", "Terremoto M 3.0 lat 43.70 lon 10.90 prof 8 km", None, now - 30))
+        hub.change_event("open", name="P", calls="N1OP")
+        hub.rivers.items = [River("TOS01004005", "Carrione", "Carrara", now - 9000, 1.0, 1.8, 2.5, None, 0.1, None, None)]
+        with mock.patch.object(Feed, "get", lambda feed: feed.items):
+            def look(*off, internet=True):
+                hub.change_sources(list(off))
+                s = hub.snapshot(internet=internet)
+                return s, [r["level"] for r in s["rivers"]], [[o["network"] for o in q["origins"]] for q in s["quakes"]], len(s["bridge"]["points"]), [n["off"] for n in s["nodes"]]
+            self.assertEqual((look()[1], look()[3:]), ([2.6], (1, [False])))
+            self.assertEqual([len(q) for q in look()[2]], [2])  # lo stesso terremoto da due fonti
+            self.assertEqual(look("rivers net:cfr")[1], [2.6])
+            self.assertEqual(look("rivers central")[1], [1.0])
+            self.assertEqual(look("rivers central", internet=False)[1], [])  # la misura da Internet non va sulle mappe solo radio
+            self.assertEqual(look("rivers central", "rivers net:cfr")[1], [])
+            self.assertEqual([len(q) for q in look("quakes x")[2]], [1])
+            self.assertEqual(look("quakes x", "quakes central")[2], [])
+            self.assertEqual(look("points central")[3], 0)
+            s = look("stations x", "rivers central", "rivers net:cfr")[0]
+            self.assertEqual([n["off"] for n in s["nodes"]], [True])
+            self.assertEqual((s["event"]["levels"], [a["level"] for a in s["river_alarms"]]), ({"N1OP": "ok"}, [2.6]))  # contatti e avvisi non dipendono dalle spunte
+        self.assertEqual(Hub([board("central")], hub.store).sources_off, sorted(["stations x", "rivers central", "rivers net:cfr"]))
+        for bad in ("x", ["altro x"], ["rivers"], [3], ["rivers " + "x" * 200]):
+            with self.assertRaises(ValueError):
+                hub.change_sources(bad)
+        ids = {x["id"]: x["layers"] for x in s["sources"]["list"]}
+        self.assertEqual((ids["net:cfr"], len(ids["central"]), "points" in ids["x"]), (["rivers"], 7, False))
+
+    def test_what_the_bridge_sends(self):
+        hub = Hub([board("bridge"), {"id": "x", "driver": "simulator"}], Store())
+        hub.change_event("open", name="P", calls="N1OP")
+        now = time.time()
+        hub.boards["x"].node(Node("x", "N1OP-9", last_seen=now, lat=43.7, lon=10.9))
+        hub.boards["x"].node(Node("x", "N7QRM-9", last_seen=now, lat=43.7, lon=10.9))
+        with mock.patch.object(Feed, "get", lambda feed: feed.items):
+            self.assertNotIn("stations", hub.bulletin_data())
+            hub.change_bulletin_content(["operators"])
+            data = hub.bulletin_data()
+            self.assertEqual(("operators" in data, [s[0] for s in data["stations"]]), (False, ["N7QRM-9"]))
+            found = {c["id"]: (c["on"], c["items"]) for c in hub.bulletin_content()["choices"]}
+        self.assertEqual((found["operators"], found["stations"], found["event"]), ((False, 1), (True, 1), (True, 1)))
+        self.assertEqual(Hub([board("bridge")], hub.store).bulletin_off, ["operators"])
+        with self.assertRaises(ValueError):
+            hub.change_bulletin_content(["dmr"])
 
     def test_wrong_options(self):
         for bad in ({"role": "altro"}, {"key": "corta"}, {"callsign": ""}, {"speed": 1}):

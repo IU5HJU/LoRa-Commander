@@ -19,18 +19,52 @@ const LoRaBulletins = (() => {
       b.next ? "Prossimo bollettino " + (b.next > s.now ? "fra " + Math.ceil((b.next - s.now) / 60) + " min" : "adesso") : "Tempo Reale acceso"];
     const refused = Object.entries(b.refused).map(([why, n]) => n + " " + why).join(", ");
     return [b.heard ? "Dal ponte " + b.bridge + ", bollettino di " + T.age(s.now - b.heard) : "Ancora nessun bollettino",
-      "idrometri: " + b.rivers + ", operatori: " + b.operators + ", terremoti: " + b.quakes + (b.missing ? " · pacchetti mancanti: " + b.missing + (b.tx ? " (richiesti)" : "") : ""),
+      [["idrometri", b.rivers], ["operatori", b.operators], ["messaggi", b.messages], ["punti", b.points], ["strade", b.roads], ["meteo", b.weather], ["terremoti", b.quakes], ["vulcani", b.volcanoes], ["altre stazioni", b.stations]].filter(([, n]) => n).map(([t, n]) => t + ": " + n).join(", ") + (b.missing ? " · pacchetti mancanti: " + b.missing + (b.tx ? " (richiesti)" : "") : ""),
       refused ? "⚠ Scartati: " + refused : ""];
   }
   function show(s) {
     const boards = s.bulletins.boards;
     boardsNow = boards;
+    $("bulletin-content").hidden = !boards.some(b => b.role === "bridge");
     $("bulletin-live-row").hidden = !boards.some(b => b.role === "bridge");
     if (Date.now() > until) box.checked = s.bulletins.live;
     put("bulletin-boards", boards.map(b => el("div", "panel bulletin",
       el("div", "title", (b.role === "bridge" ? "Ponte " : "Centrale ") + b.callsign), ...lines(b, s).filter(Boolean).map(t => el("div", "label", t)),
       el("pre", "", b.last.slice(-8).reverse().map(([ts, text]) => new Date(ts * 1000).toLocaleTimeString("it-IT") + "  " + text).join("\n") || "Nessun pacchetto."))));
   }
+
+  // ---- che cosa manda il ponte
+  const time = n => n < 60 ? Math.ceil(n) + " s" : (n / 60).toLocaleString("it-IT", { maximumFractionDigits: 1 }) + " min";
+  let choices = [], changing = 0;
+  function total() {
+    const on = choices.filter(c => c.on), all = on.reduce((t, c) => t + c.seconds, 0);
+    $("bulletin-total").textContent = "Tutto insieme, la prima volta e ogni ora: " + on.reduce((t, c) => t + c.packets, 0) + " pacchetti, circa " + time(all) + " di trasmissione (calcolati). Negli altri invii solo ciò che è cambiato." +
+      (all > 450 ? " È più di metà del tempo fra due invii: quello che non ci sta parte con il successivo." : "");
+  }
+  async function content() {
+    if (!$("bulletin-content").open) return;
+    try {
+      const r = await fetch("api/bulletins/content"), data = await r.json();
+      if (!r.ok || !data) throw new Error();
+      if (changing) return;
+      choices = data.choices;
+      put("bulletin-choices", choices.map(c => {
+        const input = el("input", ""); input.type = "checkbox"; input.checked = c.on;
+        input.onchange = async () => {
+          c.on = input.checked; total(); changing++;
+          try {
+            const r = await fetch("api/bulletins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "content", off: choices.filter(x => !x.on).map(x => x.id) }) });
+            if (!r.ok) throw new Error();
+            $("bulletin-message").textContent = "";
+          } catch (e) { c.on = input.checked = !input.checked; total(); $("bulletin-message").textContent = "Non cambiato: il programma non risponde."; }
+          changing--;
+        };
+        return el("label", "alarm-option", input, el("span", "", c.name, el("span", "label muted", " · " + (c.items ? (c.items === 1 ? "1 voce" : c.items + " voci") + ", " + kilo(c.size) + ", circa " + time(c.seconds) : "niente, per ora"))));
+      }));
+      total();
+    } catch (e) { $("bulletin-total").textContent = "Il programma non risponde."; }
+  }
+  $("bulletin-content").ontoggle = content;
 
   // ---- configurazione
   const field = name => $("b-" + name), NAMES = ["role", "callsign", "modem", "host", "ptt"];

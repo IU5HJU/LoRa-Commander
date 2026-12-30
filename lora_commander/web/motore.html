@@ -15,10 +15,15 @@
   <section><h2>Schede</h2><div id="boards" class="boards"></div></section>
   <section><h2>Radio APRS</h2><div class="panel rows" id="radio"></div></section>
   <section id="bulletins"><h2>Bollettini via radio</h2>
-    <div class="label muted">Per una centrale senza Internet. Il ponte manda fiumi, operatori dell'evento e terremoti; la centrale li riceve.</div>
+    <div class="label muted">Per una centrale senza Internet. Il ponte manda l'evento con operatori, messaggi e punti, e poi fiumi, meteo, strade, terremoti e vulcani; la centrale li riceve.</div>
     <label class="alarm-option" id="bulletin-live-row"><input type="checkbox" id="bulletin-live"> <span>Tempo Reale: il ponte trasmette di continuo, prima le novità e poi tutto a rotazione. Spento: ogni 15 minuti, e subito se si supera una soglia</span></label>
     <div id="bulletin-message" class="label" role="alert"></div>
     <div id="bulletin-boards"></div>
+    <details id="bulletin-content" hidden><summary>Che cosa manda il ponte</summary>
+      <div class="label muted">Tutto è in chiaro: chiunque può leggerlo. Le radio DMR del gruppo non partono mai. Con un canale lento conviene mandare meno.</div>
+      <div id="bulletin-choices"></div>
+      <div id="bulletin-total" class="label" role="status"></div>
+    </details>
     <details id="bulletin-setup"><summary>Configurazione della radio dei bollettini</summary>
       <div id="bulletin-state" class="verdict" role="status"></div>
       <form id="bulletin-form" autocomplete="off">

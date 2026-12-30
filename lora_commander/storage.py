@@ -385,6 +385,11 @@ class Store:
         with self._lock, self._db:
             self._db.executemany("DELETE FROM event_rivers WHERE event_id = ? AND code = ?", [(event_id, code) for code in codes])
 
+    def has_message(self, board_id: str, sender: str, recipient: Optional[str], ts: float) -> bool:
+        with self._lock:
+            return self._db.execute("SELECT 1 FROM messages WHERE ts = ? AND board_id = ? AND sender = ? AND coalesce(recipient, '') = ? LIMIT 1",
+                                    (ts, board_id, sender, recipient or "")).fetchone() is not None
+
     def event_messages(self, senders: List[str], own: List[str], since: float, until: float) -> List[dict]:
         """Per il registro: senza limite di numero e con i diretti a noi di chiunque, anche bloccato."""
         with self._lock:

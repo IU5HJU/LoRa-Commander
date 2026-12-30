@@ -20,11 +20,11 @@ function put(id, rows) {  // si ridisegna solo ciò che è cambiato: non si perd
 function onMap(x, layer = "") {
   if (x.lat === null) return [];
   const link = el("a", "go label", "In mappa");
-  link.href = "./#mappa=" + x.lat.toFixed(5) + "," + x.lon.toFixed(5) + (x.internet ? ",internet" : "") + (layer && "," + layer);
+  link.href = "./#mappa=" + x.lat.toFixed(5) + "," + x.lon.toFixed(5) + (x.internet && !x.bridge ? ",internet" : "") + (layer && "," + layer);
   return [link];
 }
 function pick(list, words, text) {
-  const found = list.filter(x => ($("origin").value === "all" || !x.internet) && words.every(w => text(x).toLowerCase().includes(w)));
+  const found = list.filter(x => ($("origin").value === "all" || !x.internet || x.bridge) && words.every(w => text(x).toLowerCase().includes(w)));
   return [found.slice(0, SHOWN), found.length];
 }
 const counted = (n, what) => n + " " + what + (n > SHOWN ? ": qui le prime " + SHOWN + ", per le altre usa la ricerca" : "") + ".";
@@ -62,7 +62,7 @@ function show() {
   }) : [el("div", "empty", "Nessun dato meteo.")]);
 
   // Terremoti e vulcani portano "radio", non "internet": quelli dell'INGV sono da Internet.
-  const net = list => list.map(x => ({ ...x, internet: !x.radio }));
+  const net = list => list.map(x => ({ ...x, internet: !x.radio && !x.bridge }));
   const natural = (id, list, lines, note, one, more, none, mark = () => []) => {
     const [found, n] = pick(net(list), words, x => lines(x, s.now).join(" "));
     $(id + "-note").textContent = note + " " + counted(n, n === 1 ? one : more);
@@ -81,7 +81,7 @@ function show() {
     const details = [...(n.own ? ["questa scheda"] : []), ...(n.rssi === null ? [] : ["RSSI " + n.rssi + " dBm", "SNR " + n.snr + " dB"]),
       ...(n.battery === null ? [] : ["batteria " + n.battery + "%"]), ...(n.lat === null ? [] : [n.lat.toFixed(4) + ", " + n.lon.toFixed(4)])];
     return el("div", "", el("div", "body", el("div", "title", n.name || n.node_id),
-      el("div", "muted", from + (n.internet && !from.includes("Internet") ? " (Internet)" : "") + " · " + ago(n.last_seen)),
+      el("div", "muted", from + (n.internet && !n.bridge && !from.includes("Internet") ? " (Internet)" : "") + " · " + ago(n.last_seen)),
       el("div", "label muted", details.join(" · ")), el("div", "muted", n.comment || "")), ...onMap(n));
   }) : [el("div", "empty", "Nessuna stazione.")]);
 }

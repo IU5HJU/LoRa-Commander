@@ -116,7 +116,7 @@ window.RiverPanel = function ($, el, changed) {
   };
   $("river-carry-skip").onclick = () => { localStorage.setItem("riverSkip", event.id); changed(false); };
   $("river-choose").onclick = () => {
-    if (!LoRaMap.internet) document.querySelector("[data-mode=osm]").click();
+    if (!LoRaMap.internet && !LoRaMap.riversHere().length) document.querySelector("[data-mode=osm]").click();
     $("layers-open").click();
     $("river-section").scrollIntoView({ block: "start" });
   };

@@ -58,10 +58,12 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(200, "text/html; charset=utf-8", (WEB / "motore.html").read_bytes())
         elif self.path == "/style.css":
             self._reply(200, "text/css; charset=utf-8", (WEB / "style.css").read_bytes())
-        elif self.path in ("/texts.js", "/motore.js", "/map.js", "/tracks.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js", "/points.js", "/rivers.js", "/multisend.js", "/radio.js", "/dmr.js", "/bulletins.js"):
+        elif self.path in ("/texts.js", "/motore.js", "/map.js", "/tracks.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js", "/points.js", "/rivers.js", "/multisend.js", "/radio.js", "/dmr.js", "/bulletins.js", "/sources.js"):
             self._reply(200, "text/javascript; charset=utf-8", (WEB / self.path[1:]).read_bytes())
         elif self.path == "/api/radio":
             self._json(200, self.server.hub.radio_state())
+        elif self.path == "/api/bulletins/content":
+            self._json(200, self.server.hub.bulletin_content())
         elif self.path == "/api/bulletins":
             self._json(200, self.server.hub.bulletin_state())
         elif self.path == "/api/radio/models":
@@ -99,7 +101,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._authorized():
             return
-        if self.path not in ("/api/send", "/api/sending", "/api/point", "/api/rivers", "/api/event", "/api/settings", "/api/radio", "/api/dmr", "/api/bulletins"):
+        if self.path not in ("/api/send", "/api/sending", "/api/point", "/api/rivers", "/api/event", "/api/settings", "/api/radio", "/api/dmr", "/api/bulletins", "/api/sources"):
             return self._json(404, {"error": "non trovato"})
         # Solo JSON: un modulo di un altro sito non può far trasmettere la scheda.
         if self.headers.get_content_type() != "application/json":
@@ -119,10 +121,17 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/settings":
                 self.server.hub.change_settings(data)
                 return self._json(200, {"ok": True})
+            if self.path == "/api/sources":
+                self.server.hub.change_sources(data["off"])
+                return self._json(200, {"ok": True})
             if self.path == "/api/bulletins":
                 hub, action = self.server.hub, data.get("action", "live")
                 if action == "live":
                     hub.change_bulletins(data)
+                elif action == "content":
+                    hub.change_bulletin_content(data["off"])
+                elif action == "follow":
+                    hub.follow_bridge()
                 elif action == "radio":
                     hub.change_bulletin_radio(data["radio"])
                 elif action == "volume":

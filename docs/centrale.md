@@ -1,7 +1,7 @@
 # Installare la centrale sul secondo computer
 
-La **centrale** riceve via radio i bollettini del **ponte**: fiumi, soglie, operatori dell'evento, terremoti. Così la pagina resta aggiornata e l'allarme
-dei fiumi funziona anche senza Internet.
+La **centrale**, o un **comando avanzato**, riceve via radio i bollettini del **ponte**: evento, operatori, messaggi, punti sulla mappa, fiumi, meteo, strade,
+terremoti e vulcani. Può non avere nient'altro: né Internet, né altre radio.
 
 **Che cosa è provato.** Il programma, con un finto modem al posto della radio. Il modem Dire Wolf, con l'audio passato da file. **In radio, ancora niente.**
 
@@ -74,9 +74,9 @@ Apri <http://127.0.0.1:8080> e entra con l'utente `lora` e la tua password.
 
 **Adesso, finché c'è Internet:**
 
-1. Scegli la mappa **Internet** e aspetta che compaia l'elenco dei fiumi. Così la centrale si salva **nomi e soglie**: senza questo passo vedrebbe solo i codici.
-2. Apri un evento con gli **stessi operatori** dell'evento aperto sul ponte.
-3. Nell'elenco Fiumi metti la spunta alle stazioni che ti interessano. **L'allarme vale solo per quelle.**
+1. Guarda che la mappa **Zona** si veda bene ingrandendo i posti che ti interessano: è quella che resta senza Internet.
+2. Non aprire nessun evento: quando arriva il primo bollettino la pagina propone **Apri lo stesso evento**, con operatori e idrometri del ponte.
+3. Dopo, nell'elenco Fiumi puoi aggiungere altre stazioni. **L'allarme vale solo per quelle con la spunta.**
 
 ## 5. Prima prova, senza radio
 
@@ -115,6 +115,7 @@ Entro circa un minuto, **sulla centrale**, controlla:
 
 - nel terminale del finto modem scorrono i pacchetti che cominciano con `{{1`;
 - in Motore c'è il nominativo del ponte e il numero degli idrometri sale;
+- nella pagina principale compare **Apri lo stesso evento**: toccalo;
 - «Scartati» non compare.
 
 ## 6. Seconda prova: senza Internet e con pacchetti persi
@@ -126,6 +127,16 @@ Entro circa un minuto, **sulla centrale**, controlla:
 5. Sulla centrale, entro un paio di minuti, l'avviso viola deve dire che i fiumi arrivano via radio dal ponte.
 
 **Alla fine:** su tutti e due spegni **Permetti la trasmissione** e salva, spegni Tempo Reale, ferma il finto modem con Ctrl+C e ricollega Internet.
+
+## Scegliere le fonti dei dati
+
+Nella pagina principale: **Strati**, poi **Fonti dei dati…**. Ogni fonte ha una spunta per ogni strato della mappa.
+
+- Di base è **tutto acceso**: se una fonte manca, gli strati si riempiono con le altre. Di solito non serve toccare niente.
+- Togli una spunta se una fonte dà dati sbagliati o confonde. Sulla mappa resta scritto quali fonti sono spente.
+- Le spunte cambiano **solo ciò che si vede**: contatti, messaggi e avvisi usano sempre tutto.
+
+Sul ponte, in **Motore, Che cosa manda il ponte**, si sceglie che cosa trasmettere: con un canale lento conviene mandare meno.
 
 ## 7. Prova in radio
 
@@ -167,7 +178,9 @@ Poi, nella stessa finestra di Motore, su tutti e due i computer:
 | Online, ma «Ancora nessun bollettino» | il ponte trasmette? Stessa velocità? Guarda **Righe di Dire Wolf** in Motore |
 | «Scartati: firma sbagliata» | la chiave è diversa: ricopiala e salva |
 | Mancano sempre dei pacchetti | se la centrale non può trasmettere è normale. Tempo Reale li rimanda da solo |
-| I fiumi hanno solo un codice | la centrale non ha mai visto Internet: ripeti il passo 4 |
+| Un fiume ha solo un codice | è una stazione nuova, che il programma non conosce ancora |
+| Uno strato è vuoto | guarda **Strati, Fonti dei dati…**: forse una spunta è tolta. Sul ponte guarda **Che cosa manda il ponte** |
+| «Orologio non sincronizzato», ora sbagliata | senza Internet l'ora si mette a mano: `sudo date -s "2027-01-15 14:30"` |
 | I fiumi arrivano ma l'allarme non suona | metti la spunta alle stazioni; tocca la pagina una volta, il browser blocca il suono finché non lo fai |
 | Operatore «non verificabile» | il ponte non ne parla da 40 minuti, oppure l'evento sul ponte non ha quel nominativo |
 | Il programma non parte | errore di scrittura in `config.json`: `python3 -m json.tool config.json` dice la riga |

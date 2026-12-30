@@ -142,3 +142,16 @@ def joined(a: Road, b: Road) -> Road:
     if out.lat is None:
         out.lat, out.lon, out.near = old.lat, old.lon, old.near
     return out
+
+
+def merged(roads: List[Road], told: List[Road]) -> List[Road]:
+    """Agli avvisi sentiti qui si uniscono quelli arrivati dal ponte: lo stesso avviso è uno solo."""
+    out = list(roads)
+    for road in told:
+        for i, known in enumerate(out):
+            if same(known, road):
+                out[i] = joined(known, road)
+                break
+        else:
+            out.append(road)
+    return out

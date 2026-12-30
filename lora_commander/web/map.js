@@ -70,8 +70,8 @@
   const quakeKey = q => q.radio && q.id !== null ? "r" + q.id : q.ts + "/" + q.mag + "/" + q.lat;
   // Da Internet, su ogni mappa, solo gli operatori dell'evento.
   // Conta il pulsante scelto, non lo sfondo: fuori dalla zona caricata anche "Zona" usa uno sfondo da Internet, ma i dati restano quelli via radio.
-  const here = item => !item.internet || mode === "osm";  // Zona e Quadrati: solo ciò che arriva via radio, senza eccezioni
-  const quakesHere = () => quakes.filter(q => q.radio || mode === "osm");
+  const here = item => !item.off && (!item.internet || item.bridge || mode === "osm");  // Zona e Quadrati: solo ciò che arriva via radio, bollettini compresi. off: fonte spenta (sources.js)
+  const quakesHere = () => quakes.filter(q => q.radio || q.bridge || mode === "osm");
   const quakeColor = q => q.drill ? "#6b7280" : now - q.ts < 3600 ? "#c4001a" : now - q.ts < 86400 ? "#d95f00" : "#8a6d00";
   function drawQuake(q, x, y) {
     const r = 6 + 4 * q.mag, color = quakeColor(q);
@@ -102,7 +102,7 @@
     g.font = "700 12px system-ui, sans-serif"; g.lineWidth = 4; g.lineJoin = "round"; g.strokeStyle = "#fff";
     g.strokeText(m.name, x, y + 27); g.fillStyle = kind.color; g.fillText(m.name, x, y + 27);
   }
-  const markLines = m => [m.name, POINTS[m.kind].name, m.note, "Messo a mano " + age(now - m.created) + (m.changed ? ", modificato " + age(now - m.changed) : "")].filter(Boolean);
+  const markLines = m => [m.name, POINTS[m.kind].name, m.note, (m.bridge ? "Messo a mano sul ponte " + m.bridge + ": si cambia là, " : "Messo a mano ") + age(now - m.created) + (m.changed ? ", modificato " + age(now - m.changed) : "")].filter(Boolean);
   function pick(text, done) {
     picking = done || null; pickBox.hidden = !picking; canvas.style.cursor = picking ? "crosshair" : "";
     if (!picking) return;
@@ -116,7 +116,7 @@
   const RIVER_STALE = 7200, RIVER_ORDER = ["", "below", "first", "second"];
   const riverButton = document.getElementById("rivers"), riverLegend = document.getElementById("river-legend");
   let rivers = [], riversOn = localStorage.getItem("mapRivers") !== "no", chosenRiver = null;
-  const riversHere = () => mode === "osm" ? rivers : [];
+  const riversHere = () => mode === "osm" ? rivers : rivers.filter(r => r.via);
   const riverOld = r => now - r.ts > RIVER_STALE;
   const riverRank = r => riverOld(r) ? -1 : RIVER_ORDER.indexOf(r.state);
   const metres = v => v.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " m";
@@ -151,7 +151,7 @@
   const volcanoButton = document.getElementById("volcanoes");
   let volcanoes = [], volcanoesOn = localStorage.getItem("mapVolcanoes") !== "no", chosenVolcano = null;
   const volcanoKey = v => [v.volcano, v.kind, v.drill].join("/");
-  const volcanoesHere = () => volcanoes.filter(v => v.radio || mode === "osm");
+  const volcanoesHere = () => volcanoes.filter(v => v.radio || v.bridge || mode === "osm");
   function drawVolcano(v, x, y, label) {
     const color = v.drill ? "#6b7280" : VOLCANO[v.color][1];
     v.at = [x, y, 18];
@@ -168,7 +168,7 @@
   const dmrButton = document.getElementById("dmr");
   let dmrOn = localStorage.getItem("mapDmr") !== "no", nodesNow = [];  // le radio DMR sono stazioni come le altre, ma si possono nascondere
   let roads = [], roadsOn = localStorage.getItem("mapRoads") !== "no", chosenRoad = null;
-  const roadLines = r => LoRaText.roadLines(r, now), roadsHere = () => roads.filter(r => r.current && r.lat !== null && (r.radio || mode === "osm"));
+  const roadLines = r => LoRaText.roadLines(r, now), roadsHere = () => roads.filter(r => r.current && r.lat !== null && (r.radio || r.bridge || mode === "osm"));
   function drawRoad(r, x, y) {
     r.at = [x, y, 16];
     g.beginPath(); g.moveTo(x, y - 13); g.lineTo(x + 13, y); g.lineTo(x, y + 13); g.lineTo(x - 13, y); g.closePath();
@@ -485,7 +485,7 @@
 
   function fit() {
     moved = false; trail.follow("");
-    const near = [...points.filter(p => restricted ? p.operator || p.own : !p.internet || p.operator), ...(marksOn ? marks : [])];  // l'inquadratura la decidono le stazioni sentite via radio e i punti dell'evento
+    const near = [...points.filter(p => restricted ? p.operator || p.own : !p.internet || p.bridge || p.operator), ...(marksOn ? marks : [])];  // l'inquadratura la decidono le stazioni sentite via radio e i punti dell'evento
     if (near.length) {
       const lats = near.map(p => p.lat), lons = near.map(p => p.lon);
       const w = canvas.clientWidth - 120, h = canvas.clientHeight - 80;
@@ -657,7 +657,7 @@
       const hadNone = !points.length, was = offline;
       offline = state.net.kind === "internet";
       if (was && !offline || !offline && blind() && Date.now() - tried > 60000) { tried = Date.now(); ok = failed = layerChecked = 0; cache.clear(); }  // si riprova lo sfondo
-      now = state.now; weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes; roads = state.roads; rivers = state.rivers; marks = state.event ? state.event.points : [];
+      now = state.now; weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes; roads = state.roads; rivers = state.rivers; marks = [...(state.event ? state.event.points : []), ...(state.bridge ? state.bridge.points : [])];
       silentAfter = state.settings.silence_warn * 60;
       dmrButton.hidden = !state.boards.some(b => LoRaText.dmrBoard(b.id));
       nodesNow = state.nodes.filter(here).filter(n => !n.double && n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own || LoRaText.dmrBoard(n.board_id)))  // le radio DMR si vedono sempre

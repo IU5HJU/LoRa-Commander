@@ -99,7 +99,7 @@ class BulletinDriver(Driver):
                     self.next = now + EVERY
                 elif not self.bridge.raised(data.get("rivers", ())):
                     continue
-                packets = self.bridge.compose(now, **data)
+                packets = self.bridge.compose(now, **data, most=max(10, int(EVERY / 2 / seconds([b" " * SIZE], self.speed, 0))))  # al massimo metà del tempo
             if not packets:
                 free = steady + 2
                 continue
@@ -128,19 +128,23 @@ class BulletinDriver(Driver):
     # ---- centrale
 
     def _listen(self, sink: Sink, stop: threading.Event, sock: socket.socket) -> None:
-        buffer, last, attempts, wait, stamp = b"", 0.0, 0, 0.0, None
+        buffer, last, attempts, wait, stamp, kept = b"", 0.0, 0, 0.0, self.central.heard, True
         while not stop.is_set():
             buffer, frames = self._receive(sock, buffer)
             for frame in frames:
                 if frame.source == self.callsign or not self.central.receive(frame.info, frame.source):
                     continue
-                last, wait = time.monotonic(), silence(self.speed) + random.random()
+                last, wait, kept = time.monotonic(), silence(self.speed) + random.random(), False
                 if self.central.heard != stamp:
                     stamp, attempts = self.central.heard, 0
+                    sink.network_time(stamp)  # senza Internet è l'unico modo di accorgersi di un orologio sbagliato
                 self.last.append([time.time(), frame.info.decode("ascii")])
                 self.count, self.size = self.count + 1, self.size + len(frame.info)
                 sink.online()
                 sink.bulletin(self.central)
+            if not kept and time.monotonic() - last > silence(self.speed):  # il bollettino è finito: si salva tutto
+                kept = True
+                sink.bulletin(self.central, True)
             if self.tx and last and attempts < ATTEMPTS and time.monotonic() - last > wait:
                 last, attempts = time.monotonic(), attempts + 1
                 wait = pause(self.speed) * 2 + random.random()
@@ -175,4 +179,5 @@ class BulletinDriver(Driver):
             return {**out, "next": self.next, "busy": min(1.0, sum(min(s, now - t) for t, s in air if t > now - WINDOW) / span)}
         c = self.central
         return {**out, "bridge": c.bridge, "heard": c.heard, "rivers": len(c.rivers), "operators": len(c.operators), "quakes": len(c.quakes),
+                **{name: len(getattr(c, name)) for name in ("points", "messages", "weather", "roads", "volcanoes", "stations")},
                 "missing": sum(map(len, c.missing().values())), "refused": dict(c.refused)}

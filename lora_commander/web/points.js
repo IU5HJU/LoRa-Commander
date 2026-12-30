@@ -52,14 +52,15 @@ window.EventPoints = function ($, el, changed) {
   return {
     update(s) {
       event = s.event;
-      const list = event ? event.points : [], now = JSON.stringify([event && event.id, list]);
+      const list = event ? [...event.points, ...(s.bridge ? s.bridge.points : [])] : [], now = JSON.stringify([event && event.id, list]);
       if (now === drawn) return;
       drawn = now;
       if (!event) LoRaMap.pick(null);
       $("point-list").replaceChildren(...list.map(p => {
         const show = button("", () => LoRaMap.showPoint(p), "member");
-        show.append(el("strong", "", p.name), el("span", "label", KINDS[p.kind].name + (p.note ? " · " + p.note : "")));
+        show.append(el("strong", "", p.name), el("span", "label", KINDS[p.kind].name + (p.note ? " · " + p.note : "") + (p.bridge ? " · dal ponte" : "")));
         show.style.borderLeftColor = KINDS[p.kind].color;
+        if (p.bridge) return el("div", "member-row", show);
         const edit = button("✎", () => open(p));
         edit.setAttribute("aria-label", "Modifica " + p.name);
         return el("div", "member-row", show, edit);
