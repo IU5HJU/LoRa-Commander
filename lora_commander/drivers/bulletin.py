@@ -10,7 +10,7 @@ from collections import deque
 from typing import Callable, List, Optional
 
 from .. import aprs
-from ..bulletin import ASK, SIZE, START, Bridge, Central, Invalid, read, seconds
+from ..bulletin import ASK, PATIENCE, SIZE, START, Bridge, Central, Invalid, read, seconds
 from .aprs import DESTINATION, FEND, kiss_decode, kiss_encode
 from .base import Driver, Sink
 
@@ -23,6 +23,7 @@ ATTEMPTS = 3
 RETRY = 30.0  # in prova il modem può non esserci: ogni quanto lo si cerca
 # Le due configurazioni: come si chiama l'altra postazione, e da dove diciamo che arrivano i suoi dati. Cambia solo chi comincia a parlare.
 ROLES = {"bridge": ("Centrale operativa", "Comando avanzato", "dal comando avanzato"), "central": ("Comando avanzato", "Centrale operativa", "dalla centrale operativa")}
+TELL = 300.0  # in Tempo Reale, ogni quanto si dice che cosa si è ricevuto
 WINDOW = 600.0  # per il calcolo dell'occupazione
 
 
@@ -78,7 +79,7 @@ class BulletinDriver(Driver):
         return sock
 
     def run(self, sink: Sink, stop: threading.Event) -> None:
-        self.bridge = Bridge(self.callsign, self.key)  # il modem è ripartito: forse non ha trasmesso, quindi si ricomincia da tutto
+        self.bridge.restart(time.time())  # il modem è ripartito: forse non ha trasmesso
         self.next, sock = None, self._connect()
         while not sock:  # si riprova senza ricominciare
             again = time.monotonic() + RETRY
@@ -94,7 +95,8 @@ class BulletinDriver(Driver):
         buffer, replies, was, turn = b"", [], self.live(), 0
         free = checked = 0.0  # fine della nostra trasmissione; ultimo sguardo alle soglie
         heard, gap, kept = 0.0, 0.0, True  # ultimo pacchetto dell'altro, e quanto silenzio aspettare
-        owed, sent = False, -EVERY  # l'altro ha parlato e tocca a noi; ultimo nostro bollettino
+        owed, sent = 0.0, -EVERY  # da quando tocca a noi, perché l'altro ha parlato; ultimo nostro bollettino
+        behind, told = False, -TELL  # all'altro manca qualcosa; ultimo riassunto in Tempo Reale
         ask, attempts = 0.0, 0  # quando chiedere i pacchetti persi
         if self.next is None or self.next < time.time():
             self.next = time.time() + (0 if self.role == "bridge" else pause(self.speed) * 1.5)  # comincia la centrale operativa: l'altro ascolta, e risponde
@@ -115,11 +117,14 @@ class BulletinDriver(Driver):
                 before = self.central.stamp
                 if not self.central.receive(frame.info, frame.source, time.time()):
                     continue
-                heard, gap, kept, owed = steady, silence(self.speed) + random.random(), False, True
+                heard, gap, kept, owed = steady, silence(self.speed) + random.random(), False, owed or steady
                 ask = steady + gap
                 if self.central.stamp != before:
                     attempts = 0
                     sink.network_time(self.central.stamp)  # senza Internet è l'unico modo di accorgersi di un orologio sbagliato
+                answer, self.central.answer = self.central.answer, None
+                if answer and self.tx and self.bridge.heard(answer, time.time()):
+                    behind = True
                 self.last.append([time.time(), frame.info.decode("ascii"), True])
                 self.got += 1
                 sink.bulletin(self.central)
@@ -133,23 +138,30 @@ class BulletinDriver(Driver):
             if steady < free or heard and steady - heard < gap:  # stiamo parlando noi, o l'altro
                 continue
             packets, asking = [], []
-            if self.tx and ask and steady >= ask and attempts < ATTEMPTS:
-                asking = self.central.ask(now)
+            if self.tx and ask and steady >= ask:
+                asking = self.central.ask(now) if attempts < ATTEMPTS else []
                 attempts, ask = attempts + 1, steady + pause(self.speed) * 2 + random.random() if asking else 0.0
+            # prima si chiede ciò che si è perso: così il riassunto in fondo al nostro bollettino è giusto. Ma non all'infinito
+            hold = self.tx and ask and owed and steady - owed < pause(self.speed) * 8
             if replies:  # chi ha chiesto non aspetta il prossimo giro
                 packets, replies = list(dict.fromkeys(replies))[:20], []
             elif live:
-                packets = self.bridge.stream(now, **self._data(now), most=max(1, int((self.burst - 0.5) / full)))
+                data, most = self._data(now), max(1, int((self.burst - 0.5) / full))
+                tell = steady - told >= TELL and most > 1
+                packets = self.bridge.stream(now, **data, most=most - tell)
+                if tell:
+                    told, packets = steady, packets + self._tell(now, data)
                 self.next = None
-            elif steady - checked >= CHECK or now >= self.next or owed:
+            elif steady - checked >= CHECK or not hold and (now >= self.next or owed or behind):
                 checked, data = steady, self._data(now)
                 # dopo che l'altro ha parlato tocca a noi, se non abbiamo parlato da poco: così non ci si risponde all'infinito
-                if now >= self.next or owed and steady - sent > EVERY / 2:
-                    self.next, sent = now + EVERY, steady
-                    packets = self.bridge.compose(now, **data, most=max(10, int(EVERY / 2 / full)))  # al massimo metà del tempo
-                elif sent >= 0 and self.bridge.raised(data.get("rivers", ()), data.get("points", ())):
-                    packets = self.bridge.compose(now, **data, most=max(10, int(EVERY / 2 / full)))
-            owed = False
+                regular = not hold and (now >= self.next or behind or owed and steady - sent > EVERY / 2)
+                if regular or sent >= 0 and self.bridge.raised(data.get("rivers", ()), data.get("points", ())):
+                    if regular:
+                        self.next, sent, behind = now + EVERY, steady, False
+                    packets = self.bridge.compose(now, **data, most=max(10, int(EVERY / 2 / full))) + self._tell(now, data)  # al massimo metà del tempo
+            if not hold:
+                owed = 0.0
             packets = asking + packets
             if not packets:
                 if live:
@@ -167,6 +179,9 @@ class BulletinDriver(Driver):
             # in Tempo Reale si lascia sempre il turno a chi si è sentito da poco; se l'altro tace, solo uno spiraglio ogni tanto
             other = heard and steady - heard < ASKED or now - self.asked < ASKED
             free = steady + air + (pause(self.speed) if not live or other or turn % SPARE == 0 else 0)
+
+    def _tell(self, now: float, data: dict) -> List[bytes]:
+        return self.bridge.tell(now, self.central.summary(), data.get("rivers", ()))
 
     def _data(self, now: float) -> dict:
         data = self.source()
@@ -204,7 +219,8 @@ class BulletinDriver(Driver):
     def state(self) -> dict:
         now, air, c = time.time(), list(self._air), self.central
         span = max(1.0, min(WINDOW, now - self._since))
-        return {"id": self.board_id, "role": self.role, "title": self.title, "other": self.other, "callsign": self.callsign, "tx": self.tx, "speed": self.speed, "modem": self.modem,
+        report = self.bridge.report
+        return {"told": {**report, "fresh": now - report["ts"] < PATIENCE} if report else None, "id": self.board_id, "role": self.role, "title": self.title, "other": self.other, "callsign": self.callsign, "tx": self.tx, "speed": self.speed, "modem": self.modem,
                 "count": self.count, "size": self.size, "got": self.got, "last": list(self.last), "next": self.next,
                 "busy": min(1.0, sum(min(s, now - t) for t, s in air if t > now - WINDOW) / span),
                 "bridge": c.bridge, "heard": c.heard, "late": c.late if c.skewed else None,

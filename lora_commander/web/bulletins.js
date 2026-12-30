@@ -18,7 +18,11 @@ const LoRaBulletins = (() => {
     const sent = [b.tx ? "" : "PROVA: prepara i pacchetti ma non trasmette nulla." + (b.modem ? "" : " Il modem non è collegato, quindi non riceve."),
       (b.tx ? "Mandati " : "Preparati ") + b.count + " pacchetti, " + kilo(b.size) + (b.tx ? " · canale occupato al " : " · occuperebbero il canale al ") + Math.round(b.busy * 100) + "% negli ultimi 10 minuti, calcolato a " + b.speed + " bit/s",
       b.next ? "Prossimo bollettino " + (b.next > s.now ? "fra " + Math.ceil((b.next - s.now) / 60) + " min" : "adesso") : "Tempo Reale acceso"];
-    return [...sent, b.heard ? "Ricevuto da " + b.bridge + " (" + b.other.toLowerCase() + "): bollettino di " + T.age(s.now - b.heard) : "Ricevuto: ancora nessun bollettino",
+    const told = b.told;
+    const has = !b.tx ? "" : !told || !told.fresh ? "Nessuna conferma " + (b.role === "bridge" ? "dal comando avanzato" : "dalla centrale operativa") + (told ? " da " + T.age(s.now - told.ts).replace(/ fa$/, "") : "") + ": finché non risponde, ogni ora si rimanda tutto" :
+      told.new ? "Archivio nuovo dall'altra parte: si rimanda tutto" : told.lost ? "All'altra postazione mancavano " + told.lost + (told.lost === 1 ? " dato" : " dati") + ": si rimanda solo quello che manca" :
+      told.last ? "✓ L'altra postazione ha tutto ciò che è partito fino alle " + new Date(told.last * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) : "L'altra postazione non ha ancora ricevuto niente";
+    return [...sent, has, b.heard ? "Ricevuto da " + b.bridge + " (" + b.other.toLowerCase() + "): bollettino di " + T.age(s.now - b.heard) : "Ricevuto: ancora nessun bollettino",
       [["idrometri", b.rivers], ["operatori", b.operators], ["radio DMR", b.radios], ["messaggi", b.messages], ["punti", b.points], ["strade", b.roads], ["meteo", b.weather], ["terremoti", b.quakes], ["vulcani", b.volcanoes], ["altre stazioni", b.stations]].filter(([, n]) => n).map(([t, n]) => t + ": " + n).join(", ") + (b.missing ? " · pacchetti mancanti: " + b.missing + (b.tx ? " (richiesti)" : "") : ""),
       T.lateText(s), refused ? "⚠ Scartati: " + refused : ""];
   }
@@ -38,7 +42,7 @@ const LoRaBulletins = (() => {
   let choices = [], changing = 0;
   function total() {
     const on = choices.filter(c => c.on), all = on.reduce((t, c) => t + c.seconds, 0);
-    $("bulletin-total").textContent = "Tutto insieme, la prima volta e ogni ora: " + on.reduce((t, c) => t + c.packets, 0) + " pacchetti, circa " + time(all) + " di trasmissione (calcolati). Negli altri invii solo ciò che è cambiato." +
+    $("bulletin-total").textContent = "Tutto insieme, la prima volta (e ogni ora se l'altro non conferma): " + on.reduce((t, c) => t + c.packets, 0) + " pacchetti, circa " + time(all) + " di trasmissione (calcolati). Negli altri invii solo ciò che è cambiato." +
       (all > 450 ? " È più di metà del tempo fra due invii: quello che non ci sta parte con il successivo." : "");
   }
   async function content() {

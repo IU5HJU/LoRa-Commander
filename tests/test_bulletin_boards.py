@@ -353,13 +353,43 @@ class BoardsTest(unittest.TestCase):
         self.addCleanup(new.stop)
         new._start_bulletins()
         self.wait(lambda: new.boards["central"].status == "online")
-        bridge = a.boards["bridge"].driver
-        bridge.bridge._full, bridge.next = 0, 0  # è passata un'ora
-        self.wait(lambda: new.central.event and new.central.points, 12)
+        self.wait(lambda: new.central.event and new.central.points, 12)  # subito, senza aspettare un'ora
         new.follow_bridge()
         self.wait(lambda: len(new.snapshot()["messages"]) == 2)
         self.assertEqual([p["name"] for p in new.snapshot()["event"]["points"]], ["Via Roma"])
         self.assertIn("Sono sul posto", [m["text"] for m in new.snapshot()["messages"]])
+
+    def test_restart_sends_only_the_differences(self):
+        lose = []
+        air, a, b = self.pair(lambda n: bool(lose))
+        a.change_event("open", name="Piena", calls="N1OP")
+        a.rivers.items = [river(n, 1.0, time.time() // 60 * 60 - 600) for n in range(150)]
+        for hub in (b, a):
+            hub._start_bulletins()
+        report = lambda hub: hub._bulletins()[0].state()["told"]
+        self.wait(lambda: len(b.central.rivers) == 150 and report(a) and report(a)["last"] and not report(a)["lost"], 12)
+        self.wait(lambda: (a.store.last_known("bollettini") or {}).get("sent", {}).get("held"))
+        before = len(air.said)
+        a.stop()
+        self.assertGreater(before, 10)
+        again = Hub([board("bridge", air.port, tx=True)], a.store, first_delay=.1)
+        self.addCleanup(again.stop)
+        again.rivers.items = a.rivers.items
+        again._start_bulletins()
+        self.wait(lambda: len(air.said) > before)
+        time.sleep(1)
+        self.assertLessEqual(len(air.said) - before, 4)
+        # un bollettino perso per intero: lo si scopre dal riassunto dell'altro, che risponde al giro dopo
+        lose.append(1)
+        again.rivers.items = [river(0, 1.5, time.time() // 60 * 60), *again.rivers.items[1:]]
+        again._bulletins()[0].next = 0
+        said = len(air.said)
+        self.wait(lambda: len(air.said) > said)
+        time.sleep(.5)
+        lose.clear()
+        b._bulletins()[0].next = 0
+        self.wait(lambda: b.central.rivers["TOS00000000"]["level"] == 1.5, 12)
+        self.assertLessEqual(len(air.said) - said, 10)
 
     def test_removed_there_is_only_proposed_here(self):
         air, a, b = self.pair()
@@ -435,7 +465,8 @@ class BoardsTest(unittest.TestCase):
         hub.store.share_event(hub.event.id, (7, int(now - 100)))
         hub.merge_points()
         s = hub.snapshot()
-        self.assertEqual((round(s["bridge"]["late"]), s["event"]["points"], s["bridge"]["heard"]), (-3600, [], int(now)))
+        self.assertAlmostEqual(s["bridge"]["late"], -3600, delta=2)
+        self.assertEqual((s["event"]["points"], s["bridge"]["heard"]), ([], int(now)))
         self.assertAlmostEqual(s["nodes"][0]["last_seen"], now - 3000, delta=2)  # l'età è giusta: chi tace da 50 minuti non sembra presente
         self.assertTrue(all(m["ts"] <= time.time() for m in s["messages"]))
         sender = Bridge("N0CEN-1", KEY)

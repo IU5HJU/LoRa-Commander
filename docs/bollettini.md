@@ -81,12 +81,33 @@ Il codice è in `lora_commander/bridge_data.py` (`_news`, `told`) e `hub.py` (`m
 
 - **Non si rimanda** ciò che è arrivato con i bollettini, né ciò che l'altro ha già detto uguale o più recente. Due eccezioni:
   - gli operatori e le radio dell'evento si dicono sempre, con l'ultimo contatto: così un silenzio per tutti e due si riconosce;
-  - punti e messaggi tornano nell'invio completo, ogni ora: chi ha perso l'archivio li ritrova.
+  - punti e messaggi tornano se l'altro ha perso l'archivio: vedi il riassunto.
 - **L'evento** ha un numero e un'ora di apertura. Quando una persona dice che i due eventi sono lo stesso, il programma se lo ricorda e i punti diventano comuni.
   Basta farlo da una parte; se si fa da tutte e due va bene lo stesso.
 - **Chi è stato tolto** si riconosce perché manca da un elenco arrivato intero. Si propone, non si toglie da solo; «Lascia così» si ricorda.
 - **Orologi diversi di più di 3 minuti**: i punti non si uniscono, perché «l'ultima modifica» non vuol dire più niente. Le età («sentito 5 minuti fa») si contano
   dall'ora di chi riceve, così un operatore che tace non sembra presente.
+
+## Il riassunto: si rimanda solo ciò che manca
+
+In fondo a ogni bollettino c'è **un pacchetto solo** (`H`) che dice due cose. Il codice è in `bulletin.py` (`Central.summary`, `Bridge.heard`, `Bridge.tell`).
+
+1. **«Ho ricevuto questi, fino a quest'ora».** L'altro lo confronta con ciò che ha mandato e rimanda subito solo il resto. Così si scoprono anche i bollettini persi per intero.
+2. **«Questi fiumi non sono cambiati, la misura è di 12 minuti fa».** Con l'impronta dei dati: chi riceve aggiorna l'ora solo se i suoi sono proprio quelli.
+
+| Che cosa succede | Che cosa parte |
+|---|---|
+| Tutto a posto | solo le novità, gli operatori, le radio dell'evento e il riassunto |
+| Un pacchetto o un bollettino perso | solo le voci che c'erano dentro |
+| Il comando avanzato ha una scheda SD nuova | tutto, appena si fa sentire: ogni archivio ha una sigla a caso, e la sua è cambiata |
+| Ha ripristinato una copia più vecchia | ciò che è arrivato dopo quella copia |
+| Riparte chi manda | solo le novità: ciò che è stato confermato è in archivio |
+| L'altro tace da 40 minuti, o non ha il permesso di trasmettere | tutto, ogni ora |
+
+- Prima di rispondere si chiedono i pacchetti persi: così il riassunto è giusto. Le soglie superate non aspettano.
+- Ogni cosa si ridice comunque ogni 12 ore. Le radio DMR ferme che non sono dell'evento, ogni mezz'ora.
+- In Tempo Reale il riassunto parte ogni 5 minuti.
+- Un programma più vecchio lo ignora, e non mandandolo riceve tutto ogni ora come prima.
 
 ## Che cosa si fa con ciò che arriva
 
@@ -120,7 +141,7 @@ tolta per sbaglio non spegne un allarme. Finché una fonte è spenta, sulla mapp
 - **Ogni pacchetto vale da solo.** Uno perso toglie solo le voci scritte lì; quelle vecchie restano, con la loro ora.
 - **Vale il dato più recente.** Un vecchio pacchetto registrato e ritrasmesso da qualcuno non cambia nulla.
 - **Prima le soglie superate**, che si ripetono in fondo; poi evento, operatori, messaggi, punti, strade, fiumi, meteo, vulcani, terremoti, soglie, altre stazioni.
-  Ogni volta solo ciò che è cambiato, ogni ora tutto.
+  Ogni volta solo ciò che è cambiato o che all'altro manca; ogni ora tutto se l'altro non risponde.
 - **Si possono chiedere** i pacchetti persi, con il permesso di trasmettere: l'altro rimanda solo quelli, se sono dell'ultima ora.
 - **Le radio DMR partono complete**, in chiaro come sono già sulla loro frequenza; la frequenza invece non parte. Chi non le vuole mandare toglie la spunta.
 - Con più reti DMR, il numero della rete (`G2`) è quello della centrale operativa: se anche il comando avanzato riceve il DMR, le reti vanno aggiunte nello stesso ordine.
@@ -136,7 +157,7 @@ Un pacchetto UI (controllo `03`, PID `F0`), al massimo 200 byte. Comincia con `{
 | Pezzo | Significato |
 |---|---|
 | `{{1` | bollettino, versione 1 |
-| `F` | tipo: `E` evento, `O` operatori, `D` radio DMR, `M` messaggi, `P` punti, `A` strade, `F` fiumi, `S` soglie, `W` meteo, `V` vulcani, `T` terremoti, `N` altre stazioni, `R` richiesta |
+| `F` | tipo: `E` evento, `O` operatori, `D` radio DMR, `M` messaggi, `P` punti, `A` strade, `F` fiumi, `S` soglie, `W` meteo, `V` vulcani, `T` terremoti, `N` altre stazioni, `R` richiesta, `H` riassunto |
 | `u9j91c` | secondi del bollettino dal 1970, in base 36 |
 | `1` `2` | pacchetto 1 di 2 (base 36, al massimo 35) |
 | voci | separate da uno spazio |
@@ -155,6 +176,7 @@ Un pacchetto UI (controllo `03`, PID `F0`), al massimo 200 byte. Comincia con `{
 | Meteo | stazione, posizione, secondi trascorsi, misure in decimi, luogo. `t` temperatura, `h` umidità, `r` `R` pioggia, `w` `g` `d` vento, raffica, direzione, `p` `q` pressione | `N0CALL-3/5L!!<*e7300t125h860` |
 | Vulcani | ora, posizione, colore (`g` `y` `o` `r`), tipo (`a` aviazione, `c` Protezione Civile, `n` non detto), nome | `u9j69c/5L!!<*e7oa_Stromboli` |
 | Terremoti | ora (secondi dal 1970, base 36), posizione, magnitudo, `p` profondità in km, `x` esercitazione, `?` ora non detta, luogo | `u9j69c/5L!!<*e73.4p10_2_km_N_Citta` |
+| Riassunto | sigla dell'archivio e ora dell'ultimo bollettino ricevuto, `?` se i fiumi non tornano; i bollettini ricevuti con i tipi interi, o i pacchetti arrivati; `=` impronta, età in minuti e, due bit per idrometro, quale età vale | `k3x9/u9j91c u9j91c:EODF124 =a8Kd2:12,22:BZk` |
 | Richiesta | tipo, ora del bollettino e numeri dei pacchetti persi | `Fu9j91c24` |
 
 Nei testi gli spazi diventano `_` e gli accenti si perdono; uno troppo lungo finisce con `...`.
@@ -167,8 +189,8 @@ nominativo di chi ha firmato. La chiave si porta a mano, mai via radio né su Gi
 
 ## Quanto dura
 
-Con i dati veri del 30/12/2026 (194 idrometri, 6 apparati, 26 misure meteo, 9 strade, 5 punti, 4 terremoti, 2 vulcani): 50 pacchetti, 8,6 KB la prima volta e ogni ora;
-negli altri invii solo ciò che è cambiato. Con le altre stazioni, 65 pacchetti. Durate **calcolate, non misurate in radio**:
+Con i dati veri del 30/12/2026 (194 idrometri, 6 apparati, 26 misure meteo, 9 strade, 5 punti, 4 terremoti, 2 vulcani): 50 pacchetti, 8,6 KB la prima volta;
+negli altri invii solo ciò che è cambiato. Con anche 34 radio DMR e 14 pacchetti di strade: 68 la prima volta, 5 quando l'altro ha già tutto (finto modem). Con le altre stazioni, 65 pacchetti. Durate **calcolate, non misurate in radio**:
 
 | Velocità | Tutto | Primo pacchetto, con le soglie superate |
 |---|---|---|
@@ -199,8 +221,8 @@ In Tempo Reale, con 195 idrometri e 10 operatori. **Tempo simulato, non radio**:
 - Il programma non sa quando il modem ha davvero finito di trasmettere: lo calcola. Se il modem aspetta che la frequenza sia libera, i pacchetti fanno coda e arrivano
   più vecchi. Da misurare in radio, e se serve si abbassa `speed`.
 
-- Un fiume che non cambia si rimanda solo ogni ora: nel frattempo il comando avanzato vede l'ora della misura precedente.
-- Se si perdono **tutti** i pacchetti di un bollettino, il comando avanzato non può saperlo: arriva il prossimo.
+- Un fiume che non cambia prende l'ora nuova dal riassunto solo se la sua età è fra le tre più comuni (il 30/12/2026, 183 idrometri su 194 ne avevano due). Gli altri ogni ora.
+- Se si perdono **tutti** i pacchetti di un bollettino, chi lo ha mandato lo scopre al prossimo riassunto dell'altro, di solito entro 15 minuti.
 - Il **radar della pioggia** non c'è: è un'immagine, troppo grande per questo canale. Al suo posto restano le misure di pioggia delle stazioni.
 - Un testo modificato dall'altra parte torna senza accenti e, se era lungo, accorciato.
 - Due punti messi a mano nello stesso posto dalle due parti restano due: se ne toglie uno.

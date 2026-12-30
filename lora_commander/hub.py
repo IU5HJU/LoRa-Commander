@@ -143,7 +143,7 @@ class Board:
     def bulletin(self, central, complete: bool = False) -> None:
         bridge_data.deliver(self, central)
         self.hub.merge_points()
-        self.hub.keep_bulletins(central, complete)
+        self.hub.keep_bulletins(self.driver, complete)
 
     def network_time(self, ts: float) -> None:
         self.hub.clock.network_time(ts)
@@ -838,6 +838,10 @@ class Hub:
 
     def _link_bulletins(self) -> None:
         for driver in self._bulletins():
+            try:  # ciò che l'altro ha già: dopo un riavvio non si rimanda tutto
+                driver.bridge.load((self.store.last_known("bollettini") or {}).get("sent"))
+            except (KeyError, TypeError, ValueError, AttributeError) as error:
+                log.warning("riassunto dei bollettini non leggibile: %s", error)
             driver.source, driver.told, driver.live = self.bulletin_data, (lambda data, c=driver.central: bridge_data.told(data, c)), lambda: self.bulletins_live
         if self.central:
             try:
@@ -934,10 +938,10 @@ class Hub:
                 "inputs": [{"id": c["id"], "used": c["id"] == card} for c in self.cards()], "ports": [{**p, "used": busy.get(p["path"], "")} for p in self.cat.ports()],
                 "audio": direwolf.levels(direwolf.MODEM_LEVELS) if r["modem"] == "local" and r["role"] != "off" else None}
 
-    def keep_bulletins(self, central, complete: bool = False) -> None:
+    def keep_bulletins(self, driver, complete: bool = False) -> None:
         if complete or time.monotonic() - self.bulletins_kept > 300:  # in Tempo Reale arrivano di continuo: la SD non si consuma
             self.bulletins_kept = time.monotonic()
-            self.store.keep_known("bollettini", central.saved())
+            self.store.keep_known("bollettini", {**driver.central.saved(), "sent": driver.bridge.saved()})
 
     def bulletin_data(self) -> dict:
         return bridge_data.collect(self)

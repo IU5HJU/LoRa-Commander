@@ -136,8 +136,9 @@ secondi deve comparire anche sulla centrale operativa, con scritto da chi arriva
 
 ## Che cosa succede ai dati
 
-- **Doppioni**: ciò che sanno tutti e due si vede una volta sola, e vale il dato più recente. Uno non rimanda all'altro ciò che ha avuto da lui; solo punti e
-  messaggi si ripetono circa ogni ora, così chi ha perso l'archivio li ritrova.
+- **Doppioni**: ciò che sanno tutti e due si vede una volta sola, e vale il dato più recente. Uno non rimanda all'altro ciò che ha avuto da lui; in fondo a ogni
+  bollettino ognuno dice che cosa ha ricevuto, e l'altro rimanda solo ciò che manca. Chi ha perso l'archivio riceve di nuovo tutto.
+- **«✓ L'altra postazione ha tutto…»** nella pagina Motore vuol dire che i dati sono arrivati. «Nessuna conferma» vuol dire che non si sa.
 - **Operatori**: uno è in silenzio solo se non lo sente **nessuno dei due**.
 - **Evento**: se ne avete aperti due, la pagina chiede se è lo stesso. Rispondi sì da una parte sola: basta.
 - **Operatori e idrometri aggiunti o tolti dall'altra parte**: la pagina lo dice e decidi tu. Non cambia niente da solo.
