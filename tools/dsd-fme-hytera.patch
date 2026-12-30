@@ -1,0 +1,151 @@
+diff --git a/include/dsd.h b/include/dsd.h
+index 47e1188..0b70cee 100644
+--- a/include/dsd.h
++++ b/include/dsd.h
+@@ -1496,6 +1496,7 @@ void p25_decode_sap(uint8_t SAP, char * sap_string);
+ 
+ //misc pdu
+ void decode_ip_pdu (dsd_opts * opts, dsd_state * state, uint16_t len, uint8_t * input);
++int hytera_lp (dsd_opts * opts, dsd_state * state, const uint8_t * pdu, int len);
+ void decode_cellocator(dsd_opts * opts, dsd_state * state, uint8_t * input, int len);
+ void decode_ars(dsd_opts * opts, dsd_state * state, uint8_t * input, int len);
+ 
+diff --git a/src/dmr_block.c b/src/dmr_block.c
+index 85588dc..f8a1f57 100644
+--- a/src/dmr_block.c
++++ b/src/dmr_block.c
+@@ -1361,7 +1361,11 @@ void dmr_block_assembler (dsd_opts * opts, dsd_state * state, uint8_t block_byte
+       else if (CRCCorrect || opts->aggressive_framesync == 0)
+       {
+         //may need to make adjustments for various compressed headers for starting point, etc?
+-        if (state->data_header_sap[slot] == 4) //IP based
++        if (hytera_lp (opts, state, state->dmr_pdu_sf[slot], ((blocks+1)*block_len)-4))
++        {
++          //Hytera position, whatever header carries it
++        }
++        else if (state->data_header_sap[slot] == 4) //IP based
+         {
+           uint16_t len = ((blocks+1)*block_len)-4; //total number of bytes in PDU minus 4 CRC32 bytes
+           decode_ip_pdu (opts, state, len, state->dmr_pdu_sf[slot]);
+diff --git a/src/hytera_lp.c b/src/hytera_lp.c
+new file mode 100644
+index 0000000..977eef1
+--- /dev/null
++++ b/src/hytera_lp.c
+@@ -0,0 +1,116 @@
++/*
++ * Hytera Location Protocol (LP) over DMR data.
++ *
++ * The frame is looked for anywhere in the assembled PDU, so it does not matter which
++ * IP/UDP header (full, compressed, proprietary) carries it:
++ *   service (0x08, +0x80 if reliable) | opcode (2) | length n (2) | payload (n) | checksum | 0x03
++ * Standard report (0xA002) payload: request id (4), radio IP (4), result (2), GPS (40, ASCII):
++ *   A/V, hhmmss, ddmmyy, N/S, ddmm.mmmm, E/W, dddmm.mmmm, speed in knots (3), course (3)
++ * Format as documented by the OK-DMR project (github.com/OK-DMR/ok-dmrlib).
++ */
++#include "dsd.h"
++
++//ASCII number of fixed width, NUL padded: -1 if it is not a number
++static double lp_number (const uint8_t * p, int n)
++{
++  char s[16]; char * end;
++  if (n > 15) return -1;
++  memcpy (s, p, n); s[n] = 0;
++  if (s[0] == 0) return -1;
++  if (s[0] < '0' || s[0] > '9') return -1;
++  double v = strtod (s, &end);
++  return *end ? -1 : v;
++}
++
++//ddmm.mmmm to degrees: -1 if impossible
++static double lp_degrees (double v, double max)
++{
++  if (v < 0) return -1;
++  int deg = (int)(v / 100);
++  double min = v - deg * 100;
++  double out = deg + min / 60.0;
++  return (min >= 60.0 || out > max) ? -1 : out;
++}
++
++//returns 1 if an LP frame with a good checksum was found
++int hytera_lp (dsd_opts * opts, dsd_state * state, const uint8_t * pdu, int len)
++{
++  uint8_t slot = state->currentslot & 1;
++
++  for (int i = 0; i + 7 <= len; i++)
++  {
++    const uint8_t * f = pdu + i;
++    if ((f[0] & 0x7F) != 0x08 || f[1] < 0xA0 || f[1] > 0xE0) continue;
++    int n = (f[3] << 8) | f[4];
++    if (i + 7 + n > len || f[6+n] != 0x03) continue;
++    unsigned int sum = 0;
++    for (int k = 1; k < 5 + n; k++) sum += f[k];
++    if (f[5+n] != (uint8_t)(((sum & 0xFF) ^ 0xFF) + 0x33)) continue;
++
++    uint16_t opcode = (f[1] << 8) | f[2];
++    const uint8_t * p = f + 5;
++    uint32_t radio = n >= 8 ? (uint32_t)((p[5] << 16) | (p[6] << 8) | p[7]) : 0;
++
++    if (opcode == 0xA001 && n >= 8)
++    {
++      //same wording as the Motorola request, so that programs reading the log can count the polls
++      fprintf (stderr, "\n Hytera LRRP SRC: %llu; Request from TGT: %u;", state->dmr_lrrp_source[slot], radio);
++      snprintf (state->dmr_lrrp_gps[slot], 200, "Hytera LP Request to %u;", radio);
++    }
++    else if (opcode == 0xA002 && n >= 50)
++    {
++      const uint8_t * g = p + 10;
++      uint16_t result = (p[8] << 8) | p[9];
++      double lat = lp_degrees (lp_number (g + 14, 9), 90.0);
++      double lon = lp_degrees (lp_number (g + 24, 10), 180.0);
++      if (g[13] == 'S') lat = -lat;
++      if (g[23] == 'W') lon = -lon;
++
++      if (g[0] != 'A' || (g[13] != 'N' && g[13] != 'S') || (g[23] != 'E' && g[23] != 'W')
++          || lp_degrees (lp_number (g + 14, 9), 90.0) < 0 || lp_degrees (lp_number (g + 24, 10), 180.0) < 0)
++      {
++        fprintf (stderr, "\n Hytera LP; Radio: %u; No valid position (result %u);", radio, result);
++        snprintf (state->dmr_lrrp_gps[slot], 200, "Hytera LP %u: no valid position;", radio);
++      }
++      else
++      {
++        double knots = lp_number (g + 34, 3);
++        double course = lp_number (g + 37, 3);
++        int kmh = knots < 0 ? 0 : (int)(knots * 1.852 + 0.5);
++        int dir = course < 0 ? 0 : (int)course;
++
++        fprintf (stderr, "\n Hytera LP; Radio: %u; Lat: %.5lf; Lon: %.5lf; Spd: %d km/h; Dir: %d;", radio, lat, lon, kmh, dir);
++        snprintf (state->dmr_lrrp_gps[slot], 200, "Hytera LP %u: %.5lf %.5lf %d km/h %d;", radio, lat, lon, kmh, dir);
++        snprintf (state->event_history_s[slot].Event_History_Items[0].gps_s,
++                  sizeof (state->event_history_s[slot].Event_History_Items[0].gps_s), "%s", state->dmr_lrrp_gps[slot]);
++
++        if (opts->lrrp_file_output == 1)
++        {
++          FILE * file = fopen (opts->lrrp_out_file, "a");
++          if (file != NULL)
++          {
++            //reception date and time: the one in the packet depends on the radio clock
++            char * date = getDateS();
++            char * now = getTimeC();
++            fprintf (file, "%s\t%s\t%08u\t%.5lf\t%.5lf\t%d\t%d\t\n", date, now, radio, lat, lon, kmh, dir);
++            fclose (file);
++            free (date);
++            free (now);
++          }
++        }
++      }
++    }
++    else
++    {
++      //other LP messages: not decoded, dumped so that they can be added from real samples
++      fprintf (stderr, "\n Hytera LP; Opcode: %04X not decoded;", opcode);
++      for (int k = 0; k < 7 + n; k++) fprintf (stderr, "%02X", f[k]);
++      snprintf (state->dmr_lrrp_gps[slot], 200, "Hytera LP opcode %04X;", opcode);
++    }
++
++    watchdog_event_datacall (opts, state, state->dmr_lrrp_source[slot], state->dmr_lrrp_target[slot], state->dmr_lrrp_gps[slot], slot);
++    return 1;
++  }
++
++  return 0;
++}
