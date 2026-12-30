@@ -25,7 +25,9 @@ QUIET = 60.0  # secondi senza segnale DMR: si passa oltre. Una rete vera tace an
 EMPTY = 120.0  # c'è segnale ma nessuno chiede o manda posizioni
 LONGEST = 300.0  # in ogni caso le altre reti non aspettano di più
 RETRY = 10.0
-SYNC = b"Sync: +DMR", b"Sync: -DMR"
+SYNC = re.compile(rb"Sync: [+-]DMR(.*)")
+COLOR = re.compile(rb"Color Code=(\d+)")
+REAL, WITHIN = 3, 2.0  # pacchetti senza errori e con lo stesso codice colore, entro tanti secondi: una rete ne dà 30 al secondo, il rumore uno ogni tanto
 REQUEST = re.compile(rb"LRRP SRC: \d+; Request from TGT: (\d+)")  # dsd-fme chiama TGT la radio interrogata
 BLANK = re.compile(rb"Hytera LP; Radio: \d+; No valid position")
 UNREAD = re.compile(rb"Hytera LP; Opcode: ([0-9A-F]{4}) not decoded")  # tools/dsd-fme-hytera.patch
@@ -57,7 +59,7 @@ class DmrDriver(Driver):
         self.fixes = self.discarded = self.visits = 0
         self.blank = 0  # radio Hytera che rispondono senza GPS agganciato
         self.unread: Dict[str, int] = {}  # messaggi Hytera di altri tipi: tipo -> quanti
-        self.heard = 0.0  # ultimo segnale DMR
+        self.heard = 0.0  # ultimo segnale DMR vero, non rumore
         self.asked = 0.0  # ultima richiesta della centrale
         self.listening: Optional[float] = None  # da quando la si ascolta; None = aspetta il suo turno
         self.rounds = 0  # giri dell'ultimo ascolto
@@ -127,7 +129,9 @@ class DmrDriver(Driver):
     def _listen(self, pipe) -> None:
         """Le righe di dsd-fme dicono solo se c'è segnale e a chi la centrale chiede la posizione: non si tengono."""
         begun = time.time()
+        color, good = b"", []  # quando sono arrivati gli ultimi pacchetti buoni di quel codice colore
         for line in pipe:
+            sync = SYNC.search(line)
             asked = REQUEST.search(line)
             if asked:
                 self.asked = time.time()
@@ -137,8 +141,15 @@ class DmrDriver(Driver):
             elif UNREAD.search(line):
                 kind = UNREAD.search(line)[1].decode()
                 self.unread = {**self.unread, kind: self.unread.get(kind, 0) + 1}
-            elif any(s in line for s in SYNC):
-                self.heard = time.time()
+            elif sync:
+                found = COLOR.search(sync[1])
+                if not found or b"ERR" in sync[1]:
+                    continue
+                now = time.monotonic()
+                good = [t for t in good if now - t <= WITHIN][1 - REAL:] + [now] if found[1] == color else [now]
+                color = found[1]
+                if len(good) >= REAL:
+                    self.heard = time.time()
             elif self.heard < begun and line.strip():
                 self._last = line
 
@@ -161,6 +172,7 @@ class DmrDriver(Driver):
             if fix is None:
                 continue
             self.fixes += 1
+            self.heard = time.time()
             self._answers.heard(fix.radio, time.monotonic())
             place, now, doubt = (fix.lat, fix.lon), time.time(), self.options.get("doubt")
             if doubt and not self._held.accept(fix.radio, place, now, doubt(self.board_id, fix.radio, place, now)):

@@ -19,7 +19,7 @@ GOOD = "2026/12/29\t06:38:20\t00001234\t43.76000\t11.25000\t12.300\t 90\t"
 FAKE = """#!/bin/sh
 echo "$@" > {folder}/args
 while [ $# -gt 0 ]; do [ "$1" = "-L" ] && out="$2"; shift; done
-printf '06:38:14 Sync: +DMR  [slot1]  slot2  | Color Code=01 | IDLE\\n' >&2
+for i in 1 2 3; do printf '06:38:14 Sync: +DMR  [slot1]  slot2  | Color Code=01 | IDLE\\n' >&2; done
 printf '{good}\\n{good}\\n2026/12/29\\t06:38:21\\t00000077\\t43.7\\t150.1\\t1\\t9\\t\\n' >> "$out"
 exec sleep 60
 """
@@ -51,6 +51,24 @@ class DmrTest(unittest.TestCase):
         driver._listen([b" Hytera LRRP SRC: 9990; Request from TGT: 9008;\n", b" Hytera LP; Radio: 9007; No valid position (result 0);\n"] + [b" Hytera LP; Opcode: B003 not decoded;08B003\n"] * 2
                        + [b" Hytera LP; Radio: 9001; Lat: 43.71100; Lon: 10.90000; Spd: 22 km/h; Dir: 90;\n"])
         self.assertEqual((driver.asked > 0, driver.blank, driver.unread), (True, 1, {"B003": 2}))
+
+    def test_noise_is_not_a_signal(self):
+        """Senza trasmissioni dsd-fme crede ogni tanto di sentire un pacchetto: righe vere, prese da una frequenza vuota."""
+        noise = [b"19:26:19 Sync: +DMR   slot1  [slot2] | CACH/Burst FEC ERR\n", b"19:27:14 Sync: +DMR  [slot1]  slot2  | Color Code=14 | PI   (FEC ERR)\n",
+                 b"19:28:49 Sync: +DMR  [slot1]  slot2  | Color Code=13 | R_1U \n", b"19:33:24 Sync: +DMR   slot1  [SLOT2] | Color Code=XX | VC1*\n",
+                 b"19:37:02 Sync: +DMR MS/DM MODE/MONO | Color Code=14 | CACH/Burst FEC ERR\n", b"19:38:10 Sync: no sync\n"]
+        idle, voice = b"20:00:00 Sync: +DMR   slot1  [slot2] | Color Code=01 | IDLE \n", b" SLCO CRC ERR20:00:00 Sync: -DMR MS/DM MODE/MONO | Color Code=01 | VC2 \n"
+        def heard(lines, step=0.03):
+            driver, clock = DmrDriver("dmr", {"frequency": 446.0}), iter(i * step for i in range(1000))
+            with mock.patch("lora_commander.drivers.dmr.time.monotonic", lambda: next(clock)):
+                driver._listen(lines)
+            return driver.heard > 0
+        self.assertFalse(heard(noise))
+        self.assertFalse(heard(noise * 5, step=10))  # arrivavano a più di 10 secondi l'uno dall'altro
+        self.assertFalse(heard([idle] * 2))
+        self.assertFalse(heard([idle] * 20, step=1.5))  # uno ogni tanto
+        self.assertTrue(heard([idle] * 3))
+        self.assertTrue(heard([noise[1], voice, noise[0], voice, noise[3], voice]))  # una rete vera ha qualche errore
 
     def test_settings(self):
         row = {"id": 1, "kind": "civil", "frequency": " 446,00625 ", "group": "  Gruppo   A ", "on": True}

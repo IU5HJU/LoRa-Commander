@@ -63,6 +63,7 @@ La spunta **Da ricevere** esclude una frequenza senza perdere i suoi nomi. Le sc
 - **Chiavette quante le frequenze:** ognuna resta sulla sua, senza salti. Si collegano e basta; se se ne aggiunge o toglie una, la divisione si rifà da sola.
 - **Meno chiavette che frequenze:** si salta da una all'altra. Nelle reti Motorola la centrale chiede la posizione a una radio dopo l'altra: si resta
   per **2 giri di interrogazione**, contati dalle richieste della centrale o dalle risposte delle radio, poi si cambia.
+- «Segnale DMR» vuol dire almeno 3 pacchetti senza errori e con lo stesso codice colore in 2 secondi, o una posizione: il rumore non conta.
 - Si cambia prima se non c'è segnale DMR per 60 secondi, o se in 2 minuti nessuno chiede o manda posizioni; in ogni caso dopo 5 minuti.
 - **Priorità**, su una sola frequenza: a ogni salto si ripassa da lei. Con A prioritaria: A, B, A, C, A… Se le chiavette sono più di una ma non
   bastano, la prioritaria ne ha una tutta sua.
