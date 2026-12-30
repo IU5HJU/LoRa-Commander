@@ -156,7 +156,8 @@ Nel registro di una giornata il foglio Operatori mostra l'elenco **com'era quel 
 posizioni: va trattato come riservato.
 
 I chilometri sono la somma delle linee rette fra le posizioni ricevute, dall'apertura dell'evento: la strada vera è più lunga. Quelli fatti dopo più di mezz'ora
-senza posizioni sono contati, ma segnati a parte. A un operatore con più apparati si dà il valore più alto, non la somma: spesso viaggiano insieme.
+senza posizioni sono contati, ma segnati a parte. Per le radio DMR ci sono anche i chilometri in auto e a piedi e i minuti ferma, giorno per giorno, e il movimento
+di ogni punto, con le regole della mappa: sono una stima. A un operatore con più apparati si dà il valore più alto, non la somma: spesso viaggiano insieme.
 
 Regole:
 

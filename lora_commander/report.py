@@ -14,6 +14,7 @@ from .archive import Archive, bounds
 from .events import DMR, BEFORE, base
 from .points import KINDS as POINTS
 from .quakes import by_radio
+from .roles import PAUSE, handheld, moves
 from .tracks import travelled
 
 BAD = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # caratteri vietati in XML
@@ -118,23 +119,34 @@ def _tracks(positions: List[dict], since: float, until: float, local, role) -> T
     days, rows, total = [], [], {}
     for station, steps in travelled(positions).items():
         by_day: Dict[date, list] = {}
-        done = 0.0
-        for s in steps:
+        still: Dict[date, float] = {}  # secondi ferma, solo radio DMR
+        done, portable = 0.0, handheld(station)
+        for s, how in zip(steps, moves([s.point for s in steps]) if portable else [""] * len(steps)):
             if s.point.until < since or s.point.ts > until:
                 continue
             here = s.point.ts >= since  # altrimenti ci era arrivata prima
             way = s.metres if here else 0.0
             done += way
             stop, day = s.point.until - s.point.ts, local(max(s.point.ts, since)).date()
-            by_day.setdefault(day, []).append((s, way))
+            by_day.setdefault(day, []).append((s, way, how))
+            if portable and stop >= PAUSE:  # una sosta di notte vale per tutte e due le giornate
+                begin, last = max(s.point.ts, since), min(s.point.until, until)
+                while begin < last:
+                    today = local(begin)
+                    end = min(last, bounds(today.date(), today.tzinfo)[1])
+                    still[today.date()] = still.get(today.date(), 0) + end - begin
+                    begin = end
             notes = ["salto impossibile, non contato" if s.broken else "", "più di mezz'ora senza posizioni: strada non nota" if s.blind else ""] if here else ["era già qui"]
             rows.append([station, role(base(station)), local(s.point.ts), local(s.point.until), round(stop / 60), s.point.lat, s.point.lon,
-                         round(way / 1000, 2), round(done / 1000, 2), round(way / s.seconds * 3.6) if way and s.seconds >= 60 and not s.blind else None, ", ".join(filter(None, notes))])
+                         round(way / 1000, 2), round(done / 1000, 2), round(way / s.seconds * 3.6) if way and s.seconds >= 60 and not s.blind else None,
+                         ", poi ".join(filter(None, [{"vehicle": "in auto", "foot": "a piedi"}.get(how) if here else "", "ferma" if portable and stop >= PAUSE else ""])), ", ".join(filter(None, notes))])
         if by_day:
             total[station] = done
         for day, parts in by_day.items():
-            blind = sum(way for s, way in parts if s.blind)
-            days.append([f"{day:%d/%m/%Y}", station, role(base(station)), round(sum(way for _, way in parts) / 1000, 1), round(blind / 1000, 1) or None,
+            blind = sum(way for s, way, _ in parts if s.blind)
+            by = {kind: round(sum(way for _, way, how in parts if how == kind) / 1000, 1) if portable else None for kind in ("vehicle", "foot")}
+            days.append([f"{day:%d/%m/%Y}", station, role(base(station)), round(sum(way for _, way, _ in parts) / 1000, 1), round(blind / 1000, 1) or None,
+                         by["vehicle"], by["foot"], round(still.get(day, 0) / 60) if portable else None,
                          local(max(parts[0][0].point.ts, since)), local(min(parts[-1][0].point.until, until)), len(parts), day])
     days.sort(key=lambda r: (r.pop(), r[1]))
     return days, rows, total
@@ -196,6 +208,9 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
                ["Terremoti e vulcani", len(natural)],
                ["Nota", "Chilometri: somma delle linee rette fra le posizioni ricevute, dall'apertura dell'evento. La strada vera è più lunga. Si contano via radio e da"
                         " Internet insieme, solo per gli apparati che si sono allontanati di almeno 250 m; le posizioni impossibili no."],
+               ["Nota", "In auto, a piedi, ferma: solo per le radio DMR, stimato da come si spostano. In auto = oltre 6 km/h; a piedi = più lenta, per almeno"
+                        " 10 minuti e 150 m; ferma = almeno 10 minuti nello stesso posto, anche se intanto taceva. Un'auto in coda può sembrare a piedi. Dove non si capisce la casella è"
+                        " vuota, quindi in auto e a piedi insieme possono fare meno dei chilometri totali."],
                ["Nota", f"Orari: {zone}. Li dà l'orologio del Raspberry. I nominativi ricevuti via radio non sono verificati. Ci sono i messaggi delle"
                         " 24 ore prima dell'apertura. Non ci sono i messaggi fra estranei all'evento."],
                ["Nota", "Terremoti e vulcani: solo quelli ricevuti via radio, non sono dati ufficiali. Il codice aviazione (VONA) di un"
@@ -241,8 +256,8 @@ def event_report(store, event, own: Iterable[str], boards: Dict[str, str], zone:
                            ("Posizioni", [20, 14, 12, 12, 24, 20], track),
                            ("Terremoti e vulcani", [20, 11, 20, 30, 11, 14, 34, 12, 12, 26, 44, 70, 26], natural), ("Operazioni", [20, 32, 60], actions),
                            ("Punti", [26, 34, 50, 12, 12, 20, 20, 20], points),
-                           ("Chilometri", [12, 16, 24, 8, 22, 20, 20, 8],
-                            [["Giorno", "Apparato", "Ruolo", "Km", "di cui su strada non nota", "Dalle", "Alle", "Punti"], *kilometres]),
-                           ("Tracce", [16, 24, 20, 20, 14, 12, 12, 16, 12, 12, 46],
+                           ("Chilometri", [12, 16, 24, 8, 22, 12, 12, 13, 20, 20, 8],
+                            [["Giorno", "Apparato", "Ruolo", "Km", "di cui su strada non nota", "Km in auto", "Km a piedi", "Minuti ferma", "Dalle", "Alle", "Punti"], *kilometres]),
+                           ("Tracce", [16, 24, 20, 20, 14, 12, 12, 16, 12, 12, 20, 46],
                             [["Apparato", "Ruolo", "Arrivato", "Visto lì fino a", "Minuti fermo", "Latitudine", "Longitudine", "Km dal punto prima", "Km totali",
-                              "Km/h medi", "Nota"], *trail])])
+                              "Km/h medi", "Movimento", "Nota"], *trail])])

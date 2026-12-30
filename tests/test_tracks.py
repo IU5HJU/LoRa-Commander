@@ -1,7 +1,7 @@
 import time
 import unittest
 import unittest.mock
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from lora_commander import tracks
 from lora_commander.hub import Hub
@@ -177,8 +177,9 @@ class HubTest(unittest.TestCase):
         car = [r for r in trail if r["A"] == "N0CALL-9"]
         self.assertEqual(["0", "10", "0", "0"], [r["E"] for r in car])
         self.assertEqual("24", car[1]["J"])
-        self.assertIn("mezz'ora", car[2]["K"])
-        self.assertIn("impossibile", car[3]["K"])
+        self.assertIn("mezz'ora", car[2]["L"])
+        self.assertIn("impossibile", car[3]["L"])
+        self.assertEqual({None}, {r.get("K") for r in car} | {d.get(c) for d in days for c in "FGH"})  # solo radio DMR
         self.assertEqual({"N0CALL-9", "N0CALL-7"}, {r["A"] for r in trail})
 
     def test_every_track_has_a_color_the_same_for_all(self):
@@ -191,6 +192,23 @@ class HubTest(unittest.TestCase):
         self.assertEqual(2, len(set(first["colors"].values())))
         self.assertEqual(first["colors"], self.hub.track_state(3600, False)["colors"])
         self.assertEqual(first["colors"], self.hub.track_state(86400, False)["colors"])
+
+    def test_dmr_radio_by_car_on_foot_and_still(self):
+        """In auto, controllo a piedi, sosta a cavallo della mezzanotte, di nuovo in auto. Le giornate sommate danno il registro generale."""
+        first = datetime(2026, 1, 10, tzinfo=self.hub.zone)
+        self.hub.change_event("open", name="Prova", calls="DMR9001")
+        event, start = self.hub.event, first.timestamp() + 23 * 3600
+        event.opened = start - 3600
+        walk = [(10 + i * 4, 7.5 + i * .07) for i in range(1, 6)]
+        for minute, km in [*((i * 2, i * 1.5) for i in range(6)), *walk, (45, 7.85), (75, 7.85), (90, 7.85), (92, 9.35), (94, 10.85)]:
+            self.store.event_position(event.id, "DMR9001", start + minute * 60, 43.7 + km / 111.195, 10.9, "DMR")
+        _, total, trail = self.book()
+        self.assertEqual(["in auto"] * 5 + ["a piedi"] * 4 + ["a piedi, poi ferma"] + ["in auto"] * 2, [r.get("K") for r in trail[1:]])
+        self.assertEqual([("7.5", "0.3", "30"), ("3.0", "0.0", "30")], [(d["F"], d["G"], d["H"]) for d in total])
+        for number, row in enumerate(total):
+            day = self.book((first + timedelta(days=number)).date())[1][0]
+            self.assertEqual([row[c] for c in "ADFG"], [day[c] for c in "ADFG"])
+            self.assertEqual(("15", "30")[number], day["H"])  # la prima giornata finisce con l'ultima posizione prima di mezzanotte
 
     def test_operators_of_that_day(self):
         self.hub.change_event("open", name="Prova", calls="N0CALL N1CALL")
