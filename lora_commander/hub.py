@@ -1019,6 +1019,7 @@ class Hub:
             everyone = sorted((asdict(n) for n in self.nodes.values()), key=lambda n: -n["last_seen"])
             for n in everyone:
                 n["station"] = self.device(n["board_id"], n["node_id"])
+                n["role"], n["role_why"] = self.tracks.role(n["station"], internet)  # sulle mappe solo radio, solo da quello che si è sentito via radio
             nodes = [n for n in everyone if not n["internet"]]
             # gli operatori servono sempre, per i contatti: sulle mappe solo radio la pagina non li disegna
             far = [n for n in everyone if n["internet"] and (internet or event and event.follows(n["node_id"]))]

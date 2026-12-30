@@ -181,6 +181,7 @@ class Tracks:
         for station, internet, *row in store.track_points(now - KEEP):
             self.points.setdefault((station, bool(internet)), []).append(Point(*row))
         self.pruned = now
+        self.roles: Dict[Tuple[str, bool], tuple] = {}  # quando è stata guardata l'ultima volta, e che cos'è
         self.colors: Dict[Tuple[float, bool], Tuple[float, Dict[str, str]]] = {}  # per ogni scelta della pagina: quando, e colori
 
     def add(self, station: str, internet: bool, ts: float, lat: float, lon: float, keep: bool = True) -> None:
@@ -209,16 +210,30 @@ class Tracks:
             if not self.points[key]:
                 del self.points[key]
                 self.written.pop(key, None)
+                self.roles.clear()
+
+    def path(self, station: str, internet: bool, since: float = 0) -> List[Point]:
+        """Le soste di una stazione: via radio, e per la mappa Internet anche da lì."""
+        series = [self.points.get((station, net), []) for net in ((False, True) if internet else (False,))]
+        points: List[Point] = []
+        for p in sorted((p for s in series for p in s if p.until >= since), key=lambda p: p.ts):
+            add(points, p.ts, p.lat, p.lon, p.until)
+        return points
+
+    def role(self, station: str, internet: bool) -> Tuple[str, str]:
+        """Mezzo, a piedi o fissa (roles.py). Si rifà il conto solo se è arrivata una posizione."""
+        from .roles import role
+        key = (station.upper(), internet)
+        ends = [(len(s), s[0].ts, s[-1].ts, s[-1].until) for net in (False, True) if (s := self.points.get((key[0], net)))]
+        if self.roles.get(key, (None,))[0] != ends:
+            self.roles[key] = ends, role(key[0], self.path(*key))
+        return self.roles[key][1]
 
     def moving(self, since: float, internet: bool) -> Dict[str, List[Point]]:
         """I percorsi da `since` in poi di chi si è mosso davvero."""
         out = {}
         for station in {s for s, net in self.points if internet or not net}:
-            series = [self.points.get((station, net), []) for net in ((False, True) if internet else (False,))]
-            points: List[Point] = []
-            for p in sorted((p for s in series for p in s if p.until >= since), key=lambda p: p.ts):
-                add(points, p.ts, p.lat, p.lon, p.until)
-            points = cleaned(points)
+            points = cleaned(self.path(station, internet, since))
             if mobile(points):
                 out[station] = thinned(points)
         return out

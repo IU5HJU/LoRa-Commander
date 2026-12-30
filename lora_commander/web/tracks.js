@@ -87,22 +87,28 @@ function TrackLayer(redraw, station) {  // station(nome): la stazione come si ve
     const symbol = live.filter(p => p.at && data[p.station.toUpperCase()] && Math.hypot(px - p.at[0], py - p.at[1]) <= 14).pop();
     const tag = symbol ? null : tags.find(t => Math.abs(px - t[0]) <= t[2] + 3 && Math.abs(py - t[1]) <= 12);
     const near = symbol || tag ? null : dots.map(d => [Math.hypot(px - d[0], py - d[1]), d]).filter(([r]) => r <= 10).sort((a, b) => a[0] - b[0])[0];
+    if (near && live.some(p => p.at && Math.hypot(px - p.at[0], py - p.at[1]) < 10)) return false;  // si è toccata una stazione senza traccia, che sta sopra
     if (symbol) chosen = { name: symbol.station.toUpperCase(), ts: null };
     else if (tag) chosen = { name: tag[3], ts: null };
     else if (near) chosen = { name: near[1][2], ts: near[1][3] };
     return Boolean(chosen);
   }
   const label = name => { const s = station(name); return s && s.name && s.name.toUpperCase() !== name ? s.name + " (" + name + ")" : name; };
-  function lines() {
-    const points = chosen && on && station(chosen.name) && data[chosen.name];
-    if (!points) return null;
+  const WHAT = { vehicle: "Mezzo", foot: "A piedi", fixed: "Postazione fissa" };
+  const what = s => WHAT[s.role] ? WHAT[s.role] + ": " + s.role_why : "Ancora non si sa se è un mezzo, a piedi o fissa";
+  function lines() {  // che cosa scrivere nel riquadro, e dove metterlo
+    const live = chosen && station(chosen.name), points = live && on && data[chosen.name], name = chosen && chosen.name;
+    if (!live) return null;
+    if (!points) return chosen.ts !== null ? null : { name, lat: live.lat, lon: live.lon, color: "#72777f", text: [label(name), what(live), live.located ? "Posizione delle " + clock(live.located) : ""].filter(Boolean) };
     const p = chosen.ts === null ? null : points.find(p => p[0] === chosen.ts);
+    if (chosen.ts !== null && !p) return null;
+    const color = colors[name] || "#2b3238";
+    if (p) return { name, lat: p[2], lon: p[3], color, text: [label(name),
+      p[1] - p[0] >= 120 ? "dalle " + clock(p[0]) + " alle " + clock(p[1]) + " (" + long(p[1] - p[0]) + ")" : clock(p[0]) + " · " + long(Math.max(0, now - p[1])) + " fa"] };
     let way = 0;
     points.forEach((q, i) => { if (i && !q[4]) way += metres(points[i - 1], q); });
-    const live = station(chosen.name);
-    return { name: chosen.name, text: [label(chosen.name),
-      p ? (p[1] - p[0] >= 120 ? "Qui dalle " + clock(p[0]) + " alle " + clock(p[1]) + " (" + long(p[1] - p[0]) + ")" : "Qui alle " + clock(p[0]) + ", " + long(Math.max(0, now - p[1])) + " fa")
-        : "Ultima posizione alle " + clock(live.located || points[points.length - 1][1]),
+    return { name, lat: live.lat, lon: live.lon, color, follow: true, text: [label(name), what(live),
+      "Ultima posizione alle " + clock(live.located || points[points.length - 1][1]),
       "Traccia: " + points.length + " punti, circa " + (way / 1000).toLocaleString("it-IT", { maximumFractionDigits: 1 }) + " km in linea retta fra i punti, dalle " + clock(points[0][0])] };
   }
 
@@ -136,8 +142,13 @@ function TrackLayer(redraw, station) {  // station(nome): la stazione come si ve
   select.value = span;
   select.onchange = () => { span = Number(select.value); localStorage.setItem("mapTracksWindow", span); load(Boolean(internet)); };
 
+  function touch(px, py, live) {
+    const found = live.filter(p => p.at && Math.hypot(px - p.at[0], py - p.at[1]) <= 14).pop();
+    if (found) chosen = { name: found.station.toUpperCase(), ts: null };
+  }
+
   return {
-    draw, hit, lines, follow, target, clear() { chosen = null; }, get followed() { return followed; },
+    draw, hit, station: touch, lines, follow, target, clear() { chosen = null; }, get followed() { return followed; },
     update(time, net) {
       now = time;
       if (on && (net !== internet || Date.now() - asked >= EVERY)) load(net);

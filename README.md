@@ -243,8 +243,9 @@ tempo. L'idea viene dalla mappa del reflector di VoLoRa. Si sceglie quanto indie
 
 - Ogni traccia ha il suo **colore** e un cartellino con il nome. Il colore lo sceglie il programma: più due mezzi passano vicini, più i colori sono
   diversi. Sono dieci, quindi si ripetono fra mezzi lontani. Sono uguali su tutte le postazioni e cambiano solo se due mezzi vicini si confondono.
-- Toccando il cartellino, un pallino o il simbolo la traccia si ingrossa e viene sopra alle altre.
-- Toccando un **pallino** si legge quando la stazione era lì, e per quanto si è fermata. Toccando il **simbolo** della stazione c'è **Segui**:
+- Toccando il cartellino, un pallino o il simbolo la traccia si ingrossa e viene sopra alle altre. Accanto si apre un piccolo riquadro.
+- Per un **pallino** il riquadro dice chi era (nominativo o ID) e quando era lì, e per quanto si è fermato. Per il **simbolo** o il cartellino dice
+  che cos'è la stazione e perché, i chilometri della traccia, e ha **Segui**:
   la mappa si sposta a ogni sua posizione nuova.
 - I punti li tiene il programma, non il browser: si vedono anche aprendo la pagina dopo e da un'altra postazione. Non si cancellano.
 - Ha una traccia chi si è allontanato di almeno 250 m. Sotto i 50 m di spostamento non si aggiunge un punto: è l'incertezza del GPS da fermi.
@@ -252,6 +253,19 @@ tempo. L'idea viene dalla mappa del reflector di VoLoRa. Si sceglie quanto indie
 - Le posizioni impossibili (salti isolati, più di 300 km/h) non si uniscono alla traccia.
 - In **Evento** ci sono solo le tracce degli operatori, della nostra stazione e delle radio DMR. Sulle mappe solo radio ci sono solo i punti arrivati via radio;
   quelli da Internet, sulla mappa Internet. Di chi non è nell'evento i punti da Internet si tengono solo in memoria, fino al riavvio.
+
+### Mezzo, a piedi o postazione fissa
+
+Una stazione entra in mappa con il simbolo di sempre. Quando si sa che cos'è, nel simbolo compare un'**auto**, una **persona** o una **casa**; il colore
+continua a dire lo stato. Lo decide il programma da come si muove, e lo aggiorna a ogni posizione:
+
+- **Mezzo**: ha superato i 6 km/h. Parcheggiato, resta un mezzo. Conta la linea retta fra le posizioni, meno il possibile errore del GPS.
+- **A piedi**: si sposta, ma sempre sotto i 6 km/h, per almeno un quarto d'ora. Chi era su un mezzo passa a piedi dopo mezz'ora a passo d'uomo.
+- **Postazione fissa**: almeno un'ora entro 150 metri, senza essersi mai mossa.
+- **SSID**: `-9` è sempre un mezzo. `-8` (barca o secondo mezzo) e `-7` (portatile) valgono solo finché il movimento non dice altro. Gli altri non si
+  usano: da `-10` in su le reti LoRa non seguono la tabella APRS. Le radio DMR si giudicano solo da come si muovono.
+- Una posizione isolata e lontana non cambia il ruolo: si aspetta quella dopo. Con posizioni rare un mezzo lento può sembrare a piedi.
+- Si guardano gli ultimi 7 giorni. Le stazioni sentite solo da Internet, fuori dall'evento, dopo un riavvio si analizzano da capo.
 
 ## Il meteo
 

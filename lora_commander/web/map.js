@@ -24,7 +24,7 @@
     srt24: { name: "Pioggia in 24 ore", legend: RAIN },
     temperature: { name: "Temperatura", legend: [["#4b4bcd", "-20"], ["#4b91ff", "-5"], ["#00c8ff", "0"], ["#4bff4b", "5"], ["#7de664", "10"], ["#d7ff91", "15"], ["#d7c84b", "20"], ["#d7964b", "30"], ["#d24b4b", "40 °C"]] },
   };
-  const legendBox = document.getElementById("map-legend"), infoBox = document.getElementById("map-info");
+  const legendBox = document.getElementById("map-legend"), infoBox = document.getElementById("map-info"), tip = document.getElementById("map-tip");
   const weatherButton = document.getElementById("weather"), layerSelect = document.getElementById("layer");
   let weather = [], weatherOn = localStorage.getItem("mapWeather") !== "no", selected = null, now = Date.now() / 1000;
   let layer = localStorage.getItem("mapLayer"), layerTime = 0, layerChecked = 0, layerError = false;
@@ -236,24 +236,47 @@
     const mark = marksOn && chosenMark ? marks.find(m => m.id === chosenMark) : null;
     const river = riversOn && chosenRiver ? riversHere().find(r => r.code === chosenRiver) : null;
     const road = roadsOn && chosenRoad !== null ? roadsHere().find(r => r.id === chosenRoad) : null;
-    const track = list.length || shaken || volcano || mark || river || road ? null : trail.lines();
-    infoBox.hidden = !list.length && !shaken && !volcano && !mark && !river && !road && !track;
-    const key = track && track.text.join("\n") + (track.name === trail.followed);
-    if (track && infoBox.dataset.track === key) return;  // il pulsante non si rifà sotto le dita
-    infoBox.dataset.track = key || "";
-    if (track) {
-      const button = document.createElement("button");
-      button.type = "button"; button.className = "label"; button.textContent = "Segui"; button.hidden = track.name === trail.followed;  // per smettere c'è già il riquadro
-      button.onclick = () => { trail.follow(track.name); chase(13); redraw(); };
-      infoBox.replaceChildren(...track.text.map((text, i) => { const e = document.createElement("div"); e.className = i ? i === 2 ? "muted" : "" : "title"; e.textContent = text; return e; }), button);
-      return;
-    }
+    infoBox.hidden = !list.length && !shaken && !volcano && !mark && !river && !road;
     if (shaken || volcano || mark || river || road) {
       infoBox.replaceChildren(...(mark ? markLines(mark) : river ? riverLines(river) : road ? roadLines(road) : volcano ? ["Vulcano", ...volcanoLines(volcano)] : ["Terremoto", ...quakeLines(shaken)]).map((text, i) => { const e = document.createElement("div"); e.className = i ? "" : "title"; e.textContent = text; return e; }));
       return;
     }
     infoBox.replaceChildren(...list.flatMap((w, i) => [[i ? "" : w.station, "title"], [w.place, ""], [alertText(w), "alert" + w.alert.level], [longText(w), ""], [origin(w), now - w.ts > STALE ? "late" : "muted"]]
       .filter(([text]) => text).map(([text, cls]) => { const e = document.createElement("div"); e.className = cls; e.textContent = text; return e; })));
+  }
+
+  // Il riquadro accanto al pallino o al simbolo toccato: chi era e quando era lì.
+  function drawTip(left, top, w, h) {
+    const track = trail.lines(), x = track && worldX(track.lon, view.zoom) - left, y = track && worldY(track.lat, view.zoom) - top;
+    tip.hidden = !track || x < 0 || y < 0 || x > w || y > h;
+    if (tip.hidden) return;
+    const key = [track.color, track.name === trail.followed, ...track.text].join("\n");
+    if (tip.dataset.key !== key) {  // il pulsante non si rifà sotto le dita
+      tip.dataset.key = key; tip.style.borderColor = track.color;
+      tip.replaceChildren(...track.text.map((text, i) => { const e = document.createElement("div"); e.className = i ? i > 1 ? "muted" : "" : "title"; e.textContent = text; return e; }));
+      if (track.follow && track.name !== trail.followed) {  // per smettere c'è già il riquadro in basso
+        const button = document.createElement("button");
+        button.type = "button"; button.className = "label"; button.textContent = "Segui";
+        button.onclick = () => { trail.follow(track.name); chase(13); redraw(); };
+        tip.append(button);
+      }
+    }
+    const wide = tip.offsetWidth, high = tip.offsetHeight;
+    tip.style.left = clamp(x - wide / 2, 8, Math.max(8, w - wide - 8)) + "px";
+    tip.style.top = clamp(y - high - 14 < 8 ? y + 16 : y - high - 14, 8, Math.max(8, h - high - 8)) + "px";
+  }
+
+  // Il ruolo lo decide il programma (roles.py). Disegni: Material Icons di Google, licenza Apache 2.0.
+  const ROLES = {
+    vehicle: new Path2D("M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z"),
+    foot: new Path2D("M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"),
+    fixed: new Path2D("M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"),
+  };
+  function drawRole(p, x, y, color, r) {  // al posto del cerchio: bianco sul colore di sempre, che per gli operatori dice da quanto tacciono
+    g.beginPath(); if (p.own) g.rect(x - r, y - r, 2 * r, 2 * r); else g.arc(x, y, r, 0, 7);
+    g.fillStyle = color; g.fill(); g.lineWidth = 2; g.strokeStyle = "#fff"; g.stroke();
+    const k = r * 1.4 / 24;
+    g.save(); g.translate(x - 12 * k, y - 12 * k); g.scale(k, k); g.fillStyle = p.operator && !p.own && p.level === "warn" ? "#191c20" : "#fff"; g.fill(ROLES[p.role]); g.restore();
   }
 
   const worldX = (lon, z) => (lon + 180) / 360 * 256 * 2 ** z;
@@ -353,19 +376,24 @@
   function drawPoint(p, x, y) {
     p.at = [x, y];
     if (p.internet && !p.own && !p.operator) {  // da Internet: tante, quindi un punto piccolo e il nome solo da vicino
-      g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = "#7b4fa3"; g.fill(); g.lineWidth = 1.5; g.strokeStyle = "#fff"; g.stroke();
-      if (view.zoom < 10.5) return;
+      const near = view.zoom >= 10.5, icon = p.role && (near || p.role !== "fixed");  // le fisse sono tante: il disegno solo da vicino
+      if (icon) drawRole(p, x, y, "#7b4fa3", 8);
+      else { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = "#7b4fa3"; g.fill(); g.lineWidth = 1.5; g.strokeStyle = "#fff"; g.stroke(); }
+      if (!near) return;
       g.font = "500 11px system-ui, sans-serif"; g.textAlign = "left"; g.lineWidth = 3; g.lineJoin = "round";
-      const at = x + 8 + (p.shift || 0);
+      const at = x + (icon ? 12 : 8) + (p.shift || 0);
       g.strokeText(p.name || p.node_id, at, y + 4); g.fillStyle = "#5b3480"; g.fillText(p.name || p.node_id, at, y + 4);
       return;
     }
     const color = pointColor(p), strong = p.operator && !p.own;
-    g.beginPath();
-    if (p.own) g.rect(x - 7, y - 7, 14, 14); else g.arc(x, y, 7, 0, 7);
-    g.fillStyle = color; g.fill(); g.lineWidth = 2; g.strokeStyle = "#fff"; g.stroke();
+    if (p.role) drawRole(p, x, y, color, 10);
+    else {
+      g.beginPath();
+      if (p.own) g.rect(x - 7, y - 7, 14, 14); else g.arc(x, y, 7, 0, 7);
+      g.fillStyle = color; g.fill(); g.lineWidth = 2; g.strokeStyle = "#fff"; g.stroke();
+    }
     g.font = (strong ? "600" : "500") + " 12px system-ui, sans-serif"; g.textAlign = "left";
-    const name = pointName(p), width = g.measureText(name).width, at = x + 10 + (p.shift || 0);  // più in là della freccia del vento
+    const name = pointName(p), width = g.measureText(name).width, at = x + (p.role ? 13 : 10) + (p.shift || 0);  // più in là della freccia del vento
     g.fillStyle = strong ? color : "rgba(255,255,255,.9)"; g.fillRect(at, y - 9, width + 8, 18);
     g.fillStyle = strong && p.level !== "warn" ? "#fff" : "#191c20"; g.fillText(name, at + 4, y + 4);
   }
@@ -443,7 +471,7 @@
     for (const m of marks) m.at = null;
     if (marksOn) for (const m of marks) drawMark(m, worldX(m.lon, view.zoom) - left, worldY(m.lat, view.zoom) - top);
     points.filter(p => p.operator).forEach(place);  // gli operatori dell'evento stanno sopra a tutto, meteo compreso
-    drawInfo();
+    drawInfo(); drawTip(left, top, w, h);
     noteBox.textContent = bg.note;
     credit.textContent = bg.kind === "zone" ? pack.attribution + (mode === "osm" && riversOn ? " · fiumi: Regione Toscana (posizioni CC BY-SA)" : "") : bg.kind === "osm" ? "© OpenStreetMap contributors" + (legendBox.hidden ? "" : " · meteo: Radar-DPC, Protezione Civile (CC BY-SA)") + (mode === "osm" && (quakesOn || volcanoesOn) ? " · " + [quakesOn && "terremoti", volcanoesOn && "vulcani"].filter(Boolean).join(" e ") + ": INGV (CC BY 4.0)" : "") + (mode === "osm" && riversOn ? " · fiumi: Regione Toscana (posizioni CC BY-SA)" : "") : "";
   }
@@ -508,6 +536,7 @@
       const river = riversHere().filter(near).sort((a, b) => riverRank(b) - riverRank(a) || Math.hypot(p.x - a.at[0], p.y - a.at[1]) - Math.hypot(p.x - b.at[0], p.y - b.at[1]))[0];
       chosenRiver = river ? river.code : null;
     }
+    if (!selected && !volcano && !shaken && !road && !chosenRiver) trail.station(p.x, p.y, points);  // una stazione senza traccia: che cos'è
     redraw();
   });
   canvas.addEventListener("pointermove", e => {
