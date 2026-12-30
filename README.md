@@ -232,6 +232,20 @@ rete, anche quelli degli operatori dell'evento, stanno solo sulla mappa **Intern
 quella da Internet, un avviso sulla mappa lo dice. Con il gateway del nodo MeshCom acceso, anche ciò che il nodo riceve dal server
 MeshCom è segnato «(Internet)» (con il nodo collegato via Bluetooth non si può distinguere). Come preparare il file: [docs/mappa.md](docs/mappa.md).
 
+### Tracce dei mezzi
+
+Con **Strati → Tracce dei mezzi** si vede la strada fatta da chi si muove: una linea con un pallino rosso per ogni posizione, che sfuma con il
+tempo. L'idea viene dalla mappa del reflector di VoLoRa. Si sceglie quanto indietro guardare: 15 minuti, 1 ora, 6 ore, 24 ore, 7 giorni.
+
+- Toccando un **pallino** si legge quando la stazione era lì, e per quanto si è fermata. Toccando il **simbolo** della stazione c'è **Segui**:
+  la mappa si sposta a ogni sua posizione nuova.
+- I punti li tiene il programma, non il browser: si vedono anche aprendo la pagina dopo e da un'altra postazione. Non si cancellano.
+- Ha una traccia chi si è allontanato di almeno 250 m. Sotto i 50 m di spostamento non si aggiunge un punto: è l'incertezza del GPS da fermi.
+- Linea **tratteggiata**: più di mezz'ora senza posizioni. Fra due punti la linea è sempre dritta: la strada fatta non si conosce.
+- Le posizioni impossibili (salti isolati, più di 300 km/h) non si uniscono alla traccia.
+- In **Evento** ci sono solo le tracce degli operatori, della nostra stazione e delle radio DMR. Sulle mappe solo radio ci sono solo i punti arrivati via radio;
+  quelli da Internet, sulla mappa Internet. Di chi non è nell'evento i punti da Internet si tengono solo in memoria, fino al riavvio.
+
 ## Il meteo
 
 **Via radio, senza Internet.** Sulla mappa ogni stazione che trasmette dati meteo ha un'etichetta, per esempio

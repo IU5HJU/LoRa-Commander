@@ -20,6 +20,7 @@ from .radar import LAYERS, LayerTimes
 
 WEB = Path(__file__).with_name("web")
 REPORT = re.compile(r"/api/event/(\d{1,9})(?:/(\d{4}-\d\d-\d\d))?\.xlsx")
+TRACKS = re.compile(r"/api/tracks\?seconds=(\d{1,6})(&internet=1)?")
 TILE = re.compile(r"/tiles/(\d{1,2})/(\d{1,7})/(\d{1,7})")
 MAX_BODY = 4096
 DEFAULT_LOGIN = ("lora", "commander")  # si cambia con "web" nel file di configurazione
@@ -57,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(200, "text/html; charset=utf-8", (WEB / "motore.html").read_bytes())
         elif self.path == "/style.css":
             self._reply(200, "text/css; charset=utf-8", (WEB / "style.css").read_bytes())
-        elif self.path in ("/texts.js", "/motore.js", "/map.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js", "/points.js", "/rivers.js", "/multisend.js", "/radio.js", "/dmr.js", "/bulletins.js"):
+        elif self.path in ("/texts.js", "/motore.js", "/map.js", "/tracks.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js", "/points.js", "/rivers.js", "/multisend.js", "/radio.js", "/dmr.js", "/bulletins.js"):
             self._reply(200, "text/javascript; charset=utf-8", (WEB / self.path[1:]).read_bytes())
         elif self.path == "/api/radio":
             self._json(200, self.server.hub.radio_state())
@@ -65,6 +66,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, self.server.hub.bulletin_state())
         elif self.path == "/api/radio/models":
             self._json(200, {"models": self.server.hub.cat.models(), "speeds": SPEEDS})
+        elif TRACKS.fullmatch(self.path):
+            seconds, internet = TRACKS.fullmatch(self.path).groups()
+            self._json(200, self.server.hub.track_state(int(seconds), bool(internet)))
         elif self.path == "/api/map":
             self._json(200, {"pack": self.server.tiles.info if self.server.tiles else None})
         elif tile and self.server.tiles:

@@ -57,6 +57,9 @@
     <button type="button" class="label" id="layers-open" aria-expanded="false" aria-controls="layers">Strati</button>
     <div class="overlay weather" id="layers" role="group" aria-label="Che cosa si vede sulla mappa" hidden>
       <button type="button" class="label" id="points-on">Punti dell'evento</button>
+      <button type="button" class="label" id="tracks">Tracce dei mezzi</button>
+      <select id="tracks-window" class="label" aria-label="Quanto indietro vanno le tracce" hidden></select>
+      <div id="tracks-note" class="label legend" hidden></div>
       <button type="button" class="label" id="weather">Meteo</button>
       <button type="button" class="label" id="wind">Vento</button>
       <div id="wind-legend" class="label legend" hidden></div>
@@ -71,6 +74,7 @@
     </div>
     <div class="map-bottom">
       <div id="map-pick" role="status" hidden></div>
+      <div id="map-follow" class="label" role="status" hidden></div>
       <div id="map-silent" role="alert" hidden></div>
       <div id="map-online" class="label" hidden></div>
       <div id="river-alarm-note" class="label late" hidden>Suono dell'avviso dei fiumi bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
@@ -167,6 +171,7 @@
 </main>
 <script src="vector.js"></script>
 <script src="texts.js"></script>
+<script src="tracks.js"></script>
 <script src="map.js"></script>
 <script src="alarm.js"></script>
 <script src="filters.js"></script>

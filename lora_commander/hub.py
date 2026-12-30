@@ -29,7 +29,7 @@ from .report import event_report
 from .filters import Filter
 from .multisend import MultiSend, recipients
 from .internet import AGAIN, EVERY, Link
-from . import afsk, aprs, backup, direwolf, dmr, points, quakes, radio, rivers, roads, settings, volcanoes
+from . import afsk, aprs, backup, direwolf, dmr, points, quakes, radio, rivers, roads, settings, tracks, volcanoes
 from .places import locator
 from .radioid import RadioId
 from .weather import alert, from_text
@@ -78,6 +78,8 @@ class Board:
             event = self.hub.event
             operator = event and self.hub.counts(event, node.board_id, node.node_id)
             # Da Internet contano solo gli operatori dell'evento: le altre stazioni non vanno in archivio.
+            if node.lat is not None and node.located == node.last_seen:  # la posizione è arrivata adesso, non è quella di prima
+                self.hub.tracks.add(self.hub.device(node.board_id, node.node_id), node.internet, node.located, node.lat, node.lon, keep=bool(not node.internet or operator))
             if node.lat is None or (node.internet and not operator):
                 return
             if not node.internet:
@@ -203,6 +205,12 @@ class Hub:
                 raise ValueError(f"posizione di {call} non valida")
             self.positions[call.upper()] = (lat, lon)
         self.events = store.events()
+        self.tracks = tracks.Tracks(store, time.time())
+        old = store.old_positions(time.time() - tracks.KEEP)
+        for station, network, ts, lat, lon in old:
+            self.tracks.add(station, not network or network.endswith("(Internet)"), ts, lat, lon, keep=False)  # provenienza non annotata: non si dice "via radio"
+        if old:
+            store.save_tracks([(*key, p) for key, found in self.tracks.points.items() for p in found])
         self.multi = MultiSend(self)
         self.settings = {**settings.DEFAULTS, **{k: v for k, v in store.settings().items() if k in settings.DEFAULTS}}
         self.radio = {**radio.DEFAULT, **(store.settings().get("radio") or {})}
@@ -779,6 +787,13 @@ class Hub:
     def keep_position(self, event: Event, node: Node) -> None:
         self.store.event_position(event.id, self.device(node.board_id, node.node_id), node.located or node.last_seen, node.lat, node.lon,
                                   self.boards[node.board_id].network(node.internet, node.network))
+
+    def track_state(self, seconds: float, internet: bool) -> dict:
+        """I percorsi per la mappa. Si guarda indietro al massimo tracks.KEEP."""
+        now = time.time()
+        with self.lock:
+            self.tracks.prune(now)
+            return {"now": now, "tracks": self.tracks.state(now - min(seconds, tracks.KEEP), internet)}
 
     def report(self, event_id: int, day: Optional[date] = None) -> Optional[Tuple[str, bytes]]:
         with self.lock:

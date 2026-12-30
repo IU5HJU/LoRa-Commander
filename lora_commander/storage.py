@@ -62,6 +62,8 @@ class Copies:
 
 
 class Store:
+    _tracks_new = False  # percorsi da ricavare dalle posizioni già annotate negli eventi
+
     def __init__(self, path: str = ":memory:"):
         self._lock = threading.Lock()
         self._db = sqlite3.connect(path, check_same_thread=False)
@@ -86,6 +88,10 @@ class Store:
                              " action TEXT, calls TEXT)")
             self._db.execute("CREATE TABLE IF NOT EXISTS event_positions (event_id INTEGER, station TEXT, ts REAL, lat REAL,"
                              " lon REAL, PRIMARY KEY (event_id, station, ts))")
+            if not self._db.execute("SELECT 1 FROM sqlite_master WHERE name = 'tracks'").fetchone():
+                self._db.execute("CREATE TABLE tracks (station TEXT, internet INTEGER, ts REAL, until REAL, lat REAL, lon REAL, PRIMARY KEY (station, internet, ts))")
+                self._db.execute("CREATE INDEX tracks_until ON tracks (until)")
+                self._tracks_new = True
             self._db.execute("CREATE TABLE IF NOT EXISTS event_points (id INTEGER PRIMARY KEY, event_id INTEGER, kind TEXT, name TEXT,"
                              " lat REAL, lon REAL, note TEXT, created REAL, changed REAL, removed REAL)")
             self._db.execute("CREATE TABLE IF NOT EXISTS event_rivers (event_id INTEGER, code TEXT, name TEXT, PRIMARY KEY (event_id, code))")
@@ -303,6 +309,27 @@ class Store:
         with self._lock, self._db:  # la stessa posizione sentita da due schede conta una volta
             self._db.execute("INSERT OR IGNORE INTO event_positions (event_id, station, ts, lat, lon, network)"
                              " VALUES (?, ?, ?, ?, ?, ?)", (event_id, station, ts, lat, lon, network))
+
+    def save_track(self, station: str, internet: bool, point) -> None:
+        self.save_tracks([(station, internet, point)])
+
+    def save_tracks(self, rows: List[tuple]) -> None:
+        """Tutti in una volta: una scrittura per punto sulla scheda SD è lenta."""
+        with self._lock, self._db:
+            self._db.executemany("INSERT OR REPLACE INTO tracks (station, internet, ts, until, lat, lon) VALUES (?, ?, ?, ?, ?, ?)",
+                             [(s, int(net), p.ts, p.until, p.lat, p.lon) for s, net, p in rows])
+
+    def track_points(self, since: float) -> List[tuple]:
+        with self._lock:
+            return [tuple(r) for r in self._db.execute("SELECT station, internet, ts, until, lat, lon FROM tracks WHERE until >= ? ORDER BY ts", (since,))]
+
+    def old_positions(self, since: float) -> List[tuple]:
+        """Solo la prima volta, quando i percorsi non esistono ancora: le posizioni già nel registro degli eventi."""
+        if not self._tracks_new:
+            return []
+        self._tracks_new = False
+        with self._lock:
+            return [tuple(r) for r in self._db.execute("SELECT station, network, ts, lat, lon FROM event_positions WHERE ts >= ? ORDER BY ts", (since,))]
 
     def event_steps(self, event_id: int) -> List[dict]:
         with self._lock:

@@ -236,7 +236,18 @@
     const mark = marksOn && chosenMark ? marks.find(m => m.id === chosenMark) : null;
     const river = riversOn && chosenRiver ? riversHere().find(r => r.code === chosenRiver) : null;
     const road = roadsOn && chosenRoad !== null ? roadsHere().find(r => r.id === chosenRoad) : null;
-    infoBox.hidden = !list.length && !shaken && !volcano && !mark && !river && !road;
+    const track = list.length || shaken || volcano || mark || river || road ? null : trail.lines();
+    infoBox.hidden = !list.length && !shaken && !volcano && !mark && !river && !road && !track;
+    const key = track && track.text.join("\n") + (track.name === trail.followed);
+    if (track && infoBox.dataset.track === key) return;  // il pulsante non si rifà sotto le dita
+    infoBox.dataset.track = key || "";
+    if (track) {
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "label"; button.textContent = "Segui"; button.hidden = track.name === trail.followed;  // per smettere c'è già il riquadro
+      button.onclick = () => { trail.follow(track.name); chase(13); redraw(); };
+      infoBox.replaceChildren(...track.text.map((text, i) => { const e = document.createElement("div"); e.className = i ? i === 2 ? "muted" : "" : "title"; e.textContent = text; return e; }), button);
+      return;
+    }
     if (shaken || volcano || mark || river || road) {
       infoBox.replaceChildren(...(mark ? markLines(mark) : river ? riverLines(river) : road ? roadLines(road) : volcano ? ["Vulcano", ...volcanoLines(volcano)] : ["Terremoto", ...quakeLines(shaken)]).map((text, i) => { const e = document.createElement("div"); e.className = i ? "" : "title"; e.textContent = text; return e; }));
       return;
@@ -340,6 +351,7 @@
     return (p.level === "alarm" || p.level === "warn" ? "⚠ " : p.level === "unknown" ? "? " : "") + name + " · " + (p.confirmed > p.last_seen ? "conferma " + age(now - p.confirmed) : age(now - p.last_seen)) + (p.located && Math.max(p.last_seen, p.confirmed || 0) - p.located > 600 ? " · posizione di " + age(now - p.located) : "");
   }
   function drawPoint(p, x, y) {
+    p.at = [x, y];
     if (p.internet && !p.own && !p.operator) {  // da Internet: tante, quindi un punto piccolo e il nome solo da vicino
       g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = "#7b4fa3"; g.fill(); g.lineWidth = 1.5; g.strokeStyle = "#fff"; g.stroke();
       if (view.zoom < 10.5) return;
@@ -359,6 +371,7 @@
   }
 
   const vector = VectorMap(() => redraw());
+  const trail = TrackLayer(() => redraw(), name => points.filter(p => p.station.toUpperCase() === name).sort((a, b) => (a.located || 0) - (b.located || 0)).pop());
 
   function draw() {
     const w = canvas.clientWidth, h = canvas.clientHeight, dpr = window.devicePixelRatio || 1;
@@ -376,6 +389,7 @@
     }
     drawLegend(mode === "osm");
     canvas.dataset.background = bg.kind;
+    trail.draw(g, lon => worldX(lon, view.zoom) - left, lat => worldY(lat, view.zoom) - top, w, h);  // sotto a tutti i simboli
     for (const r of roads) r.at = null;
     if (roadsOn) {
       const placed = {};  // più avvisi nello stesso posto: uno accanto all'altro
@@ -411,7 +425,7 @@
       for (const item of shown) drawRiver(...item, free.has(item[0].code) ? [] : [[-1e6, -1e6, 1e6, 1e6]]);
     }
     riverLegend.hidden = !riversOn || mode !== "osm";
-    const place = p => drawPoint(winds.has(p.node_id) ? { ...p, shift: 16 } : p, worldX(p.lon, view.zoom) - left, worldY(p.lat, view.zoom) - top);
+    const place = p => drawPoint(Object.assign(p, { shift: winds.has(p.node_id) ? 16 : 0 }), worldX(p.lon, view.zoom) - left, worldY(p.lat, view.zoom) - top);
     points.filter(p => !p.operator).forEach(place);
     // Una sola etichetta per stazione: la misura fresca più grave, altrimenti la più recente. Le più gravi si disegnano sopra.
     for (const item of [...winds.values()].sort((a, b) => force(a) - force(b))) drawWind(item, worldX(item.lon, view.zoom) - left, worldY(item.lat, view.zoom) - top);
@@ -434,8 +448,14 @@
     credit.textContent = bg.kind === "zone" ? pack.attribution + (mode === "osm" && riversOn ? " · fiumi: Regione Toscana (posizioni CC BY-SA)" : "") : bg.kind === "osm" ? "© OpenStreetMap contributors" + (legendBox.hidden ? "" : " · meteo: Radar-DPC, Protezione Civile (CC BY-SA)") + (mode === "osm" && (quakesOn || volcanoesOn) ? " · " + [quakesOn && "terremoti", volcanoesOn && "vulcani"].filter(Boolean).join(" e ") + ": INGV (CC BY 4.0)" : "") + (mode === "osm" && riversOn ? " · fiumi: Regione Toscana (posizioni CC BY-SA)" : "") : "";
   }
 
+  function chase(zoom = 0) {  // la stazione seguita ha una posizione nuova
+    const place = trail.target();
+    if (!place) return;
+    view = { lat: place.lat, lon: place.lon, zoom: Math.max(view.zoom, zoom) }; moved = true;
+  }
+
   function fit() {
-    moved = false;
+    moved = false; trail.follow("");
     const near = [...points.filter(p => restricted ? p.operator || p.own : !p.internet || p.operator), ...(marksOn ? marks : [])];  // l'inquadratura la decidono le stazioni sentite via radio e i punti dell'evento
     if (near.length) {
       const lats = near.map(p => p.lat), lons = near.map(p => p.lon);
@@ -472,7 +492,8 @@
     }
     const mark = marksOn ? marks.filter(m => m.at && Math.hypot(p.x - m.at[0], p.y - m.at[1]) <= m.at[2]).pop() : null;
     chosenMark = mark ? mark.id : null; chosenRiver = chosenRoad = null;
-    if (mark) { selected = chosenVolcano = chosenQuake = null; redraw(); return; }
+    if (trail.hit(p.x, p.y, mark ? [] : points) && mark) trail.clear();
+    if (mark || trail.lines()) { selected = chosenVolcano = chosenQuake = null; redraw(); return; }
     const hit = weather.slice().sort((a, b) => a.alert.level - b.alert.level).filter(w => w.box && p.x >= w.box[0] && p.x <= w.box[2] && p.y >= w.box[1] && p.y <= w.box[3]).pop();
     const blown = hit || !windOn ? null : weather.filter(w => w.windAt && Math.hypot(p.x - w.windAt[0], p.y - w.windAt[1]) <= 24).pop();
     selected = hit || blown ? (hit || blown).station : null;
@@ -515,7 +536,7 @@
       mode = button.dataset.mode; ok = failed = 0; cache.clear();
       localStorage.setItem("mapMode", mode);
       for (const b of document.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed", String(b === button));
-      redraw();
+      trail.update(now, mode === "osm"); redraw();
     };
   }
   weatherButton.setAttribute("aria-pressed", String(weatherOn));
@@ -586,8 +607,8 @@
     colors: COLORS, quakeLines, quakesHere, POINTS, pick,
     riverLines, riverShort, riversHere, metres,
     riversToWatch: () => riversHere().filter(r => !riverOld(r) && (r.state === "first" || r.state === "second" || r.trend > 0)).sort((a, b) => riverRank(b) - riverRank(a) || b.change1 - a.change1),
-    showRiver(r) { chosenRoad = null; chosenRiver = r.code; chosenMark = chosenQuake = chosenVolcano = selected = null; riversOn = true; riverButton.setAttribute("aria-pressed", "true"); view = { lat: r.lat, lon: r.lon, zoom: Math.max(view.zoom, 12) }; moved = true; redraw(); },
-    showPoint(m) { chosenRoad = null; chosenMark = m.id; chosenRiver = chosenQuake = chosenVolcano = selected = null; marksOn = true; pointsButton.setAttribute("aria-pressed", "true"); view = { lat: m.lat, lon: m.lon, zoom: Math.max(view.zoom, 13) }; moved = true; redraw(); },
+    showRiver(r) { trail.clear(); trail.follow(""); chosenRoad = null; chosenRiver = r.code; chosenMark = chosenQuake = chosenVolcano = selected = null; riversOn = true; riverButton.setAttribute("aria-pressed", "true"); view = { lat: r.lat, lon: r.lon, zoom: Math.max(view.zoom, 12) }; moved = true; redraw(); },
+    showPoint(m) { trail.clear(); trail.follow(""); chosenRoad = null; chosenMark = m.id; chosenRiver = chosenQuake = chosenVolcano = selected = null; marksOn = true; pointsButton.setAttribute("aria-pressed", "true"); view = { lat: m.lat, lon: m.lon, zoom: Math.max(view.zoom, 13) }; moved = true; redraw(); },
     get internet() { return mode === "osm"; },
     // Posizione più recente di un operatore (a parità quella via radio) e quella che si può mostrare su questa mappa.
     operator(s, call) {
@@ -596,9 +617,9 @@
       own.sort((a, b) => order(b) - order(a));
       return { place: own[0], shown: own.find(here) };
     },
-    showQuake(q) { chosenRoad = null; chosenQuake = quakeKey(q); chosenVolcano = selected = chosenMark = chosenRiver = null; quakesOn = true; quakeButton.setAttribute("aria-pressed", "true"); view = { lat: q.lat, lon: q.lon, zoom: Math.max(Math.min(view.zoom, 11), 9) }; moved = true; redraw(); },
+    showQuake(q) { trail.clear(); trail.follow(""); chosenRoad = null; chosenQuake = quakeKey(q); chosenVolcano = selected = chosenMark = chosenRiver = null; quakesOn = true; quakeButton.setAttribute("aria-pressed", "true"); view = { lat: q.lat, lon: q.lon, zoom: Math.max(Math.min(view.zoom, 11), 9) }; moved = true; redraw(); },
     volcanoLines, volcanoesHere,
-    showVolcano(v) { chosenRoad = null; chosenVolcano = volcanoKey(v); chosenQuake = selected = chosenMark = chosenRiver = null; volcanoesOn = true; volcanoButton.setAttribute("aria-pressed", "true"); view = { lat: v.lat, lon: v.lon, zoom: 9 }; moved = true; redraw(); },
+    showVolcano(v) { trail.clear(); trail.follow(""); chosenRoad = null; chosenVolcano = volcanoKey(v); chosenQuake = selected = chosenMark = chosenRiver = null; volcanoesOn = true; volcanoButton.setAttribute("aria-pressed", "true"); view = { lat: v.lat, lon: v.lon, zoom: 9 }; moved = true; redraw(); },
     age, longText, alertText, origin, here,
     // onlyEvent: nella scheda Evento si vedono solo gli operatori e la nostra stazione.
     update(state, onlyEvent) {
@@ -614,11 +635,13 @@
       points = nodesNow.filter(dmrShown);
       const entered = onlyEvent !== restricted && (onlyEvent || !moved);
       restricted = onlyEvent;
+      trail.update(now, mode === "osm"); chase();
+      if (trail.followed) { redraw(); return; }
       if (entered && points.length && Date.now() > pinned) { fit(); return; }  // entrando nell'evento si inquadrano gli operatori
       if (hadNone && points.length && !moved) fit(); else redraw();
     },
     // Punto chiesto dalla pagina Motore: all'apertura non lo si copre con l'inquadratura degli operatori.
     open(node) { pinned = Date.now() + 10000; this.show(node); },
-    show(node) { view = { lat: node.lat, lon: node.lon, zoom: Math.max(view.zoom, 13) }; moved = true; redraw(); },
+    show(node) { trail.clear(); trail.follow(""); view = { lat: node.lat, lon: node.lon, zoom: Math.max(view.zoom, 13) }; moved = true; redraw(); },
   };
 })();
