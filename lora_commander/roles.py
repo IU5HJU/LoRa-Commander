@@ -62,7 +62,7 @@ def moves(points: List[Point]) -> List[str]:
 
 
 def _now(points: List[Point]) -> Role:
-    """Una radio DMR adesso."""
+    """Una radio DMR all'ultima posizione: se poi tace non si sa più, quindi le frasi sono al passato."""
     how = moves(points)
     a, b = points[-2:] if len(points) > 1 else points * 2
     away, limit = metres(a, b), THERE_AND_BACK if "vehicle" in how[:-1] else WALK
@@ -78,11 +78,11 @@ def _now(points: List[Point]) -> Role:
         long = points[-1].until - points[0].ts
         return ("fixed", f"nello stesso posto da {_hours(long)}") if near and long >= FIXED else ("", "")
     if stay >= PAUSE:
-        return "still", f"non si sposta da {_hours(stay)}, prima {'in auto' if before == 'vehicle' else 'a piedi'}"
+        return "still", f"nello stesso posto per {_hours(stay)}, prima {'in auto' if before == 'vehicle' else 'a piedi'}"
     if before == "foot":
-        return "foot", "adesso si sposta a passo d'uomo"
+        return "foot", "si spostava a passo d'uomo"
     top = max((_speed(points[k - 1], points[k]) for k in range(1, len(points)) if how[k] == "vehicle" and "foot" not in how[k:]), default=0)
-    return "vehicle", f"adesso è su un mezzo{f', fino a {round(top)} km/h' if top else ''}"
+    return "vehicle", f"si spostava in auto{f', fino a {round(top)} km/h' if top else ''}"
 
 
 def role(station: str, points: List[Point]) -> Role:
