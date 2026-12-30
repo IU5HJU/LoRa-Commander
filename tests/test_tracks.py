@@ -61,6 +61,39 @@ class PointsTest(unittest.TestCase):
         self.assertLessEqual(len(tracks.thinned(jumping)), tracks.MAX_POINTS)
 
 
+class ColorsTest(unittest.TestCase):
+    """Due percorsi vicini si devono distinguere; lontani possono avere lo stesso colore."""
+    def road(self, north, east=0):
+        return line(*((i, north + i * 300, east) for i in range(20)))
+
+    def test_neighbours_differ(self):
+        colors = tracks.paint({f"N{i}CALL-9": self.road(0, i * 200) for i in range(8)}, {})
+        self.assertEqual(8, len(set(colors.values())))
+        self.assertEqual(3, len({c for s, c in tracks.paint({f"N{i}CALL-9": self.road(0, i * 200) for i in range(3)}, {}).items()}))
+        few = list(tracks.paint({f"N{i}CALL-9": self.road(0, i * 200) for i in range(3)}, {}).values())
+        self.assertLess(max(tracks.ALIKE[a, b] for a in few for b in few if a != b), 0.2)  # se sono pochi, ben diversi
+
+    def test_crossing_between_two_far_points(self):
+        a, b = line((0, 0, -9000), (10, 0, 9000)), line((0, -9000, 0), (10, 9000, 0))  # si incrociano dove nessuno dei due ha un punto
+        self.assertGreaterEqual(tracks._near(tracks._places(a), tracks._places(b)), 1)
+
+    def test_colors_stay_until_they_clash(self):
+        roads = {"N1CALL-9": self.road(0), "N2CALL-9": self.road(0, 60000)}
+        same = {"N1CALL-9": tracks.COLORS[4], "N2CALL-9": tracks.COLORS[4]}
+        self.assertEqual(same, tracks.paint(roads, same))
+        roads["N2CALL-9"] = self.road(0, 300)
+        after = tracks.paint(roads, same)
+        self.assertEqual(tracks.COLORS[4], after["N1CALL-9"])
+        self.assertNotEqual(tracks.COLORS[4], after["N2CALL-9"])
+        self.assertEqual(after, tracks.paint(roads, after))
+
+    def test_more_stations_than_colors(self):
+        roads = {f"N{i}CALL-9": self.road(0, i * 100) for i in range(30)}
+        colors = tracks.paint(roads, {})
+        self.assertEqual(set(tracks.COLORS), set(colors.values()))
+        self.assertEqual(colors, tracks.paint(roads, colors))
+
+
 class HubTest(unittest.TestCase):
     def setUp(self):
         self.store = Store()
@@ -147,6 +180,17 @@ class HubTest(unittest.TestCase):
         self.assertIn("mezz'ora", car[2]["K"])
         self.assertIn("impossibile", car[3]["K"])
         self.assertEqual({"N0CALL-9", "N0CALL-7"}, {r["A"] for r in trail})
+
+    def test_every_track_has_a_color_the_same_for_all(self):
+        for call in ("N0CALL-9", "N1CALL-9"):
+            for minutes, km in ((30, 0), (20, 2), (10, 4)):
+                self.hear(call, minutes, km)
+        first = self.hub.track_state(3600, False)
+        self.assertEqual({"N0CALL-9", "N1CALL-9"}, set(first["tracks"]))
+        self.assertEqual(set(first["tracks"]), set(first["colors"]))
+        self.assertEqual(2, len(set(first["colors"].values())))
+        self.assertEqual(first["colors"], self.hub.track_state(3600, False)["colors"])
+        self.assertEqual(first["colors"], self.hub.track_state(86400, False)["colors"])
 
     def test_operators_of_that_day(self):
         self.hub.change_event("open", name="Prova", calls="N0CALL N1CALL")

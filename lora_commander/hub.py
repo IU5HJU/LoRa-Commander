@@ -793,7 +793,8 @@ class Hub:
         now = time.time()
         with self.lock:
             self.tracks.prune(now)
-            return {"now": now, "tracks": self.tracks.state(now - min(seconds, tracks.KEEP), internet)}
+            first = {s for s, _ in self.tracks.points if self.event.follows(s)} if self.event else ()
+            return {"now": now, **self.tracks.state(now, min(seconds, tracks.KEEP), internet, first)}
 
     def report(self, event_id: int, day: Optional[date] = None) -> Optional[Tuple[str, bytes]]:
         with self.lock:

@@ -238,9 +238,12 @@ MeshCom è segnato «(Internet)» (con il nodo collegato via Bluetooth non si pu
 
 ### Tracce dei mezzi
 
-Con **Strati → Tracce dei mezzi** si vede la strada fatta da chi si muove: una linea con un pallino rosso per ogni posizione, che sfuma con il
+Con **Strati → Tracce dei mezzi** si vede la strada fatta da chi si muove: una linea con un pallino per ogni posizione, che sfuma con il
 tempo. L'idea viene dalla mappa del reflector di VoLoRa. Si sceglie quanto indietro guardare: 15 minuti, 1 ora, 6 ore, 24 ore, 7 giorni.
 
+- Ogni traccia ha il suo **colore** e un cartellino con il nome. Il colore lo sceglie il programma: più due mezzi passano vicini, più i colori sono
+  diversi. Sono dieci, quindi si ripetono fra mezzi lontani. Sono uguali su tutte le postazioni e cambiano solo se due mezzi vicini si confondono.
+- Toccando il cartellino, un pallino o il simbolo la traccia si ingrossa e viene sopra alle altre.
 - Toccando un **pallino** si legge quando la stazione era lì, e per quanto si è fermata. Toccando il **simbolo** della stazione c'è **Segui**:
   la mappa si sposta a ogni sua posizione nuova.
 - I punti li tiene il programma, non il browser: si vedono anche aprendo la pagina dopo e da un'altra postazione. Non si cancellano.

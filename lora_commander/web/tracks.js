@@ -1,16 +1,14 @@
 // Tracce dei mezzi mobili, riprese dalla mappa del reflector di VoLoRa (site/mappa-tracce.js e mappa-app.js): una linea fra i punti,
-// un pallino rosso per punto, sfumata con il tempo, e «Segui». I punti li tiene il programma (tracks.py), non il browser.
+// un pallino per punto, sfumata con il tempo, e «Segui». I punti e i colori li dà il programma (tracks.py), non il browser.
 "use strict";
 function TrackLayer(redraw, station) {  // station(nome): la stazione come si vede adesso sulla mappa, se si vede
   const $ = id => document.getElementById(id), button = $("tracks"), select = $("tracks-window"), note = $("tracks-note"), card = $("map-follow");
   const SPANS = [[900, "ultimi 15 minuti"], [3600, "ultima ora"], [21600, "ultime 6 ore"], [86400, "ultime 24 ore"], [604800, "ultimi 7 giorni"]];
-  const PALETTE = ["#3b4cc8", "#2e7d32", "#7b1fa2", "#00838f", "#6d4c41", "#c2185b", "#455a64", "#1565c0"];
   const EVERY = 10000, SILENCE = 1800;  // più di mezz'ora senza posizioni: linea tratteggiata, la strada fatta non si sa
   let on = localStorage.getItem("mapTracks") !== "no", span = Number(localStorage.getItem("mapTracksWindow"));
   if (!SPANS.some(([s]) => s === span)) span = 3600;
-  let data = {}, internet = null, asked = 0, request = 0, failed = false, now = 0, dots = [], chosen = null, followed = "", at = "";
+  let data = {}, colors = {}, internet = null, asked = 0, request = 0, failed = false, now = 0, dots = [], tags = [], chosen = null, followed = "", at = "";
 
-  const color = name => { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PALETTE[h % PALETTE.length]; };
   const clock = t => { const d = new Date(t * 1000), today = d.toDateString() === new Date(now * 1000).toDateString();
     return (today ? "" : d.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" }) + " ") + d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); };
   const long = s => s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toLocaleString("it-IT", { maximumFractionDigits: 1 }) + " ore";
@@ -23,13 +21,13 @@ function TrackLayer(redraw, station) {  // station(nome): la stazione come si ve
   async function load(net) {
     const mine = ++request;
     asked = Date.now();
-    if (net !== internet) { data = {}; dots = []; internet = net; }  // sulle mappe solo radio non deve restare niente di Internet
+    if (net !== internet) { data = {}; dots = []; tags = []; internet = net; }  // sulle mappe solo radio non deve restare niente di Internet
     try {
       const answer = await fetch("api/tracks?seconds=" + span + (net ? "&internet=1" : ""));
       if (!answer.ok) throw new Error(answer.status);
-      const found = (await answer.json()).tracks;
+      const found = await answer.json();
       if (mine !== request) return;
-      data = found; failed = false;
+      data = found.tracks; colors = found.colors; failed = false;
     } catch (e) { if (mine === request) failed = true; }
     describe(); redraw();
   }
@@ -39,15 +37,17 @@ function TrackLayer(redraw, station) {  // station(nome): la stazione come si ve
     note.textContent = failed ? "Tracce non aggiornate" : n === 1 ? "1 stazione si è mossa" : n ? n + " stazioni si sono mosse" : "Nessuna stazione si è mossa";
   }
 
-  // x(lon) e y(lat): dove cade un punto sullo schermo
-  function draw(g, x, y, w, h) {
-    dots = [];
+  // x(lon) e y(lat): dove cade un punto sullo schermo; live: le stazioni, per non mettere i nomi delle tracce sotto alle loro etichette
+  function draw(g, x, y, w, h, live) {
+    dots = []; tags = [];
+    const named = [];
     g.save(); g.lineJoin = g.lineCap = "round";
-    for (const name of shown()) {
-      const points = data[name].map(p => [...p, x(p[3]), y(p[2])]), live = station(name), last = points[points.length - 1], paint = color(name);
-      if (live.located >= last[1] && metres(last, [0, 0, live.lat, live.lon]) < 200) points.push([live.located, live.located, live.lat, live.lon, 0, x(live.lon), y(live.lat), true]);  // fino al simbolo
-      const alpha = p => name === followed ? 1 : .35 + .6 * Math.max(0, 1 - (now - p[1]) / span);
-      for (const [width, stroke] of [[name === followed ? 9 : 7, "#fff"], [name === followed ? 6 : 4, paint]])
+    const main = name => name === followed || Boolean(chosen && chosen.name === name);
+    for (const name of shown().sort((a, b) => main(a) - main(b))) {  // quella scelta sopra alle altre
+      const points = data[name].map(p => [...p, x(p[3]), y(p[2])]), here = station(name), last = points[points.length - 1], paint = colors[name] || "#2b3238";
+      if (here.located >= last[1] && metres(last, [0, 0, here.lat, here.lon]) < 200) points.push([here.located, here.located, here.lat, here.lon, 0, x(here.lon), y(here.lat), true]);  // fino al simbolo
+      const alpha = p => main(name) ? 1 : .35 + .6 * Math.max(0, 1 - (now - p[1]) / span);
+      for (const [width, stroke] of [[main(name) ? 10 : 7, "#fff"], [main(name) ? 7 : 4, paint]])
         points.forEach((p, i) => {
           const a = points[i - 1];
           if (!a || p[4] || Math.max(a[5], p[5]) < 0 || Math.min(a[5], p[5]) > w || Math.max(a[6], p[6]) < 0 || Math.min(a[6], p[6]) > h) return;
@@ -60,9 +60,23 @@ function TrackLayer(redraw, station) {  // station(nome): la stazione come si ve
         if (p[7] || p[5] < -5 || p[6] < -5 || p[5] > w + 5 || p[6] > h + 5) continue;
         const picked = chosen && chosen.name === name && chosen.ts === p[0];
         g.globalAlpha = Math.max(.6, alpha(p));
-        g.beginPath(); g.arc(p[5], p[6], picked ? 7 : 3.5, 0, 7); g.fillStyle = "#e53935"; g.fill(); g.lineWidth = picked ? 2.5 : 1; g.strokeStyle = picked ? "#191c20" : "#fff"; g.stroke();
+        g.beginPath(); g.arc(p[5], p[6], picked ? 7 : 3.5, 0, 7); g.fillStyle = paint; g.fill(); g.lineWidth = picked ? 2.5 : 1.5; g.strokeStyle = picked ? "#191c20" : "#fff"; g.stroke();
         dots.push([p[5], p[6], name, p[0]]);
       }
+      named.push([name, paint, points.filter(p => p[5] > 0 && p[6] > 0 && p[5] < w && p[6] < h)]);
+    }
+    // Il nome sulla traccia, dove c'è posto: lontano dagli altri nomi e dal simbolo, che il nome ce l'ha già.
+    g.globalAlpha = 1; g.font = "600 11px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    const busy = live.map(p => [x(p.lon), y(p.lat)]);  // a destra del simbolo c'è l'etichetta
+    for (const [name, paint, points] of named.reverse()) {
+      const text = station(name).name || name, half = g.measureText(text).width / 2 + 5;
+      const spot = [.5, .4, .6, .3, .7, .2, .8, .1, .9, 0].map(f => points[Math.floor(f * points.length)]).find(p => p && p[5] > half && p[5] < w - half && p[6] > 26
+        && !busy.some(([a, b]) => Math.abs(b - p[6] + 15) < 21 && p[5] + half > a - 12 && p[5] - half < a + 150) && !tags.some(t => Math.abs(t[0] - p[5]) < t[2] + half + 3 && Math.abs(t[1] - p[6] + 15) < 19));
+      if (!spot) continue;
+      const cx = spot[5], cy = spot[6] - 15;
+      g.beginPath(); g.roundRect(cx - half, cy - 8, half * 2, 16, 4); g.fillStyle = paint; g.fill(); g.lineWidth = 1.5; g.strokeStyle = "#fff"; g.stroke();
+      g.fillStyle = "#fff"; g.fillText(text, cx, cy + .5);
+      tags.push([cx, cy, half, name]);
     }
     g.restore();
   }
@@ -71,8 +85,10 @@ function TrackLayer(redraw, station) {  // station(nome): la stazione come si ve
     chosen = null;
     if (!on) return false;
     const symbol = live.filter(p => p.at && data[p.station.toUpperCase()] && Math.hypot(px - p.at[0], py - p.at[1]) <= 14).pop();
-    const near = symbol ? null : dots.map(d => [Math.hypot(px - d[0], py - d[1]), d]).filter(([r]) => r <= 10).sort((a, b) => a[0] - b[0])[0];
+    const tag = symbol ? null : tags.find(t => Math.abs(px - t[0]) <= t[2] + 3 && Math.abs(py - t[1]) <= 12);
+    const near = symbol || tag ? null : dots.map(d => [Math.hypot(px - d[0], py - d[1]), d]).filter(([r]) => r <= 10).sort((a, b) => a[0] - b[0])[0];
     if (symbol) chosen = { name: symbol.station.toUpperCase(), ts: null };
+    else if (tag) chosen = { name: tag[3], ts: null };
     else if (near) chosen = { name: near[1][2], ts: near[1][3] };
     return Boolean(chosen);
   }

@@ -389,7 +389,7 @@
     }
     drawLegend(mode === "osm");
     canvas.dataset.background = bg.kind;
-    trail.draw(g, lon => worldX(lon, view.zoom) - left, lat => worldY(lat, view.zoom) - top, w, h);  // sotto a tutti i simboli
+    trail.draw(g, lon => worldX(lon, view.zoom) - left, lat => worldY(lat, view.zoom) - top, w, h, points);  // sotto a tutti i simboli
     for (const r of roads) r.at = null;
     if (roadsOn) {
       const placed = {};  // più avvisi nello stesso posto: uno accanto all'altro

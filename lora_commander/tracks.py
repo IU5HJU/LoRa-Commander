@@ -125,6 +125,53 @@ def travelled(positions: Iterable[dict]) -> Dict[str, List[Step]]:
     return out
 
 
+COLORS = ("#1557d6", "#d81b1b", "#0b8a3e", "#f07f00", "#8a1fc4", "#00a3b4", "#e6259a", "#6b3f14", "#7f9c00", "#2b3238")  # si leggono sulla mappa chiara e fra loro
+CELL = 0.005  # gradi: circa mezzo chilometro
+
+
+def _lab(color: str) -> Tuple[float, float, float]:
+    """Lo spazio in cui la distanza fra due colori somiglia a quella che si vede."""
+    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+    x, y, z = (t ** (1 / 3) if t > 0.008856 else 7.787 * t + 16 / 116 for t in (
+        (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505, 0.2126 * r + 0.7152 * g + 0.0722 * b, (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089))
+    return 116 * y - 16, 500 * (x - y), 200 * (y - z)
+
+
+ALIKE = {(a, b): 2.0 if a == b else math.exp(-(math.dist(_lab(a), _lab(b)) / 50) ** 2) for a in COLORS for b in COLORS}  # 0 = diversissimi; uguale è peggio di due simili
+
+
+def _places(points: List[Point]) -> List[set]:
+    """Le caselle attraversate, a tre grandezze: circa 0,5, 2 e 8 km. La prima con quelle intorno."""
+    fine, east = set(), max(0.2, math.cos(math.radians(points[0].lat)))
+    for a, b in zip([points[0], *points], points):
+        if _fast(a, b):
+            a = b
+        steps = min(400, 1 + int(max(abs(b.lat - a.lat), abs(b.lon - a.lon) * east) / CELL))
+        fine |= {(math.floor((a.lat + (b.lat - a.lat) * i / steps) / CELL), math.floor((a.lon + (b.lon - a.lon) * i / steps) * east / CELL)) for i in range(steps + 1)}
+    return [fine, {(x + i, y + j) for x, y in fine for i in (-1, 0, 1) for j in (-1, 0, 1)},
+            {(x // 4, y // 4) for x, y in fine}, {(x // 16, y // 16) for x, y in fine}]
+
+
+def _near(a: List[set], b: List[set]) -> float:
+    """Da 1 a 5 se si toccano, secondo quanta strada hanno in comune; molto meno se passano solo in zona."""
+    shared = len(a[0] & b[1])
+    return 1 + 4 * shared / len(a[0]) if shared else 0.6 if a[2] & b[2] else 0.3 if a[3] & b[3] else 0.1
+
+
+def paint(tracks: Dict[str, List[Point]], old: Dict[str, str], first: Iterable[str] = ()) -> Dict[str, str]:
+    """Un colore per percorso: più due passano vicini, più i colori sono diversi. I colori sono pochi: si ripetono fra percorsi lontani.
+
+    old: i colori già sullo schermo, che restano finché non si confondono con quelli di un vicino. first: chi sceglie per primo."""
+    places, first = {s: _places(points) for s, points in tracks.items()}, set(first)
+    out: Dict[str, str] = {}
+    for station in sorted(tracks, key=lambda s: (s not in first, s not in old, s)):
+        others = [(_near(places[station], places[s]), color) for s, color in out.items()]
+        cost = {c: sum(near * ALIKE[c, color] for near, color in others) for c in COLORS}
+        best, before = min(COLORS, key=cost.__getitem__), old.get(station)
+        out[station] = before if before and (cost[before] < 0.5 or cost[before] < cost[best] * 1.5) else best
+    return out
+
+
 class Tracks:
     """Chi la usa tiene il lock dell'Hub."""
     def __init__(self, store, now: float):
@@ -134,6 +181,7 @@ class Tracks:
         for station, internet, *row in store.track_points(now - KEEP):
             self.points.setdefault((station, bool(internet)), []).append(Point(*row))
         self.pruned = now
+        self.colors: Dict[Tuple[float, bool], Tuple[float, Dict[str, str]]] = {}  # per ogni scelta della pagina: quando, e colori
 
     def add(self, station: str, internet: bool, ts: float, lat: float, lon: float, keep: bool = True) -> None:
         """keep=False: solo in memoria, come per le stazioni di Internet che non sono dell'evento."""
@@ -175,7 +223,15 @@ class Tracks:
                 out[station] = thinned(points)
         return out
 
-    def state(self, since: float, internet: bool) -> Dict[str, list]:
-        """Per la pagina: [da, a, lat, lon, 1 se dal punto prima non c'è una linea credibile]."""
-        return {s: [[round(p.ts), round(p.until), round(p.lat, 6), round(p.lon, 6), int(i > 0 and _fast(points[i - 1], p))]
-                    for i, p in enumerate(points)] for s, points in self.moving(since, internet).items()}
+    def state(self, now: float, seconds: float, internet: bool, first: Iterable[str] = ()) -> dict:
+        """Per la pagina: [da, a, lat, lon, 1 se dal punto prima non c'è una linea credibile], e i colori, uguali per tutte le postazioni."""
+        moving, view = self.moving(now - seconds, internet), (seconds, internet)
+        when, colors = self.colors.get(view, (0, {}))
+        if now - when > 60 or not moving.keys() <= colors.keys():
+            known = colors or next((c for _, c in sorted(self.colors.values(), key=lambda v: v[0], reverse=True)), {})  # cambiando durata restano, se si può
+            if len(self.colors) > 20:
+                self.colors.clear()
+            colors = paint(moving, known, first)
+            self.colors[view] = now, colors
+        return {"colors": {s: colors[s] for s in moving}, "tracks": {s: [[round(p.ts), round(p.until), round(p.lat, 6), round(p.lon, 6), int(i > 0 and _fast(points[i - 1], p))]
+                    for i, p in enumerate(points)] for s, points in moving.items()}}
