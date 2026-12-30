@@ -7,7 +7,7 @@ function TrackLayer(redraw, station) {  // station(nome): la stazione come si ve
   const EVERY = 10000, SILENCE = 1800;  // più di mezz'ora senza posizioni: linea tratteggiata, la strada fatta non si sa
   let on = localStorage.getItem("mapTracks") !== "no", span = Number(localStorage.getItem("mapTracksWindow"));
   if (!SPANS.some(([s]) => s === span)) span = 3600;
-  let data = {}, colors = {}, internet = null, asked = 0, request = 0, failed = false, now = 0, dots = [], tags = [], chosen = null, followed = "", at = "";
+  let data = {}, colors = {}, moves = {}, internet = null, asked = 0, request = 0, failed = false, now = 0, dots = [], tags = [], chosen = null, followed = "", at = "";
 
   const clock = t => { const d = new Date(t * 1000), today = d.toDateString() === new Date(now * 1000).toDateString();
     return (today ? "" : d.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" }) + " ") + d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); };
@@ -27,7 +27,7 @@ function TrackLayer(redraw, station) {  // station(nome): la stazione come si ve
       if (!answer.ok) throw new Error(answer.status);
       const found = await answer.json();
       if (mine !== request) return;
-      data = found.tracks; colors = found.colors; failed = false;
+      data = found.tracks; colors = found.colors; moves = found.moves; failed = false;
     } catch (e) { if (mine === request) failed = true; }
     describe(); redraw();
   }
@@ -94,8 +94,8 @@ function TrackLayer(redraw, station) {  // station(nome): la stazione come si ve
     return Boolean(chosen);
   }
   const label = name => { const s = station(name); return s && s.name && s.name.toUpperCase() !== name ? s.name + " (" + name + ")" : name; };
-  const WHAT = { vehicle: "Mezzo", foot: "A piedi", fixed: "Postazione fissa" };
-  const what = s => WHAT[s.role] ? WHAT[s.role] + ": " + s.role_why : "Ancora non si sa se è un mezzo, a piedi o fissa";
+  const WHAT = { vehicle: "Mezzo", foot: "A piedi", fixed: "Postazione fissa", still: "Ferma" };
+  const what = s => WHAT[s.role] ? WHAT[s.role] + ": " + s.role_why : "Ancora non si sa come si muove";
   function lines() {  // che cosa scrivere nel riquadro, e dove metterlo
     const live = chosen && station(chosen.name), points = live && on && data[chosen.name], name = chosen && chosen.name;
     if (!live) return null;
@@ -103,8 +103,9 @@ function TrackLayer(redraw, station) {  // station(nome): la stazione come si ve
     const p = chosen.ts === null ? null : points.find(p => p[0] === chosen.ts);
     if (chosen.ts !== null && !p) return null;
     const color = colors[name] || "#2b3238";
+    const how = p && moves[name] ? { vehicle: "in auto", foot: "a piedi" }[moves[name][points.indexOf(p)]] : "";  // solo radio DMR
     if (p) return { name, lat: p[2], lon: p[3], color, text: [label(name),
-      p[1] - p[0] >= 120 ? "dalle " + clock(p[0]) + " alle " + clock(p[1]) + " (" + long(p[1] - p[0]) + ")" : clock(p[0]) + " · " + long(Math.max(0, now - p[1])) + " fa"] };
+      p[1] - p[0] >= 120 ? "dalle " + clock(p[0]) + " alle " + clock(p[1]) + " (" + long(p[1] - p[0]) + ")" + (how ? ", arrivata " + how : "") : clock(p[0]) + (how ? " · " + how : "") + " · " + long(Math.max(0, now - p[1])) + " fa"] };
     let way = 0;
     points.forEach((q, i) => { if (i && !q[4]) way += metres(points[i - 1], q); });
     return { name, lat: live.lat, lon: live.lon, color, follow: true, text: [label(name), what(live),

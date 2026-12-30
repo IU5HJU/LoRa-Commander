@@ -263,7 +263,10 @@ continua a dire lo stato. Lo decide il programma da come si muove, e lo aggiorna
 - **A piedi**: si sposta, ma sempre sotto i 6 km/h, per almeno un quarto d'ora. Chi era su un mezzo passa a piedi dopo mezz'ora a passo d'uomo.
 - **Postazione fissa**: almeno un'ora entro 150 metri, senza essersi mai mossa.
 - **SSID**: `-9` è sempre un mezzo. `-8` (barca o secondo mezzo) e `-7` (portatile) valgono solo finché il movimento non dice altro. Gli altri non si
-  usano: da `-10` in su le reti LoRa non seguono la tabella APRS. Le radio DMR si giudicano solo da come si muovono.
+  usano: da `-10` in su le reti LoRa non seguono la tabella APRS.
+- **Radio DMR**: sono portatili, chi le usa gira in auto e poi scende. Il simbolo dice come si muovono **adesso**: in auto, a piedi (da dieci minuti e 150 metri a
+  passo d'uomo) o **ferma** (due barre: si era mossa, ma da dieci minuti è nello stesso posto; in auto o in un edificio non si può sapere). Il riquadro del
+  pallino dice anche come ci è arrivata. Un controllo di pochi minuti, o vicino all'auto, si vede solo come ferma; un'auto in coda può sembrare a piedi.
 - Una posizione isolata e lontana non cambia il ruolo: si aspetta quella dopo. Con posizioni rare un mezzo lento può sembrare a piedi.
 - Si guardano gli ultimi 7 giorni. Le stazioni sentite solo da Internet, fuori dall'evento, dopo un riavvio si analizzano da capo.
 

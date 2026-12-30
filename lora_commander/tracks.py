@@ -240,6 +240,7 @@ class Tracks:
 
     def state(self, now: float, seconds: float, internet: bool, first: Iterable[str] = ()) -> dict:
         """Per la pagina: [da, a, lat, lon, 1 se dal punto prima non c'è una linea credibile], e i colori, uguali per tutte le postazioni."""
+        from .roles import handheld, moves
         moving, view = self.moving(now - seconds, internet), (seconds, internet)
         when, colors = self.colors.get(view, (0, {}))
         if now - when > 60 or not moving.keys() <= colors.keys():
@@ -248,5 +249,5 @@ class Tracks:
                 self.colors.clear()
             colors = paint(moving, known, first)
             self.colors[view] = now, colors
-        return {"colors": {s: colors[s] for s in moving}, "tracks": {s: [[round(p.ts), round(p.until), round(p.lat, 6), round(p.lon, 6), int(i > 0 and _fast(points[i - 1], p))]
+        return {"colors": {s: colors[s] for s in moving}, "moves": {s: moves(points) for s, points in moving.items() if handheld(s)}, "tracks": {s: [[round(p.ts), round(p.until), round(p.lat, 6), round(p.lon, 6), int(i > 0 and _fast(points[i - 1], p))]
                     for i, p in enumerate(points)] for s, points in moving.items()}}
