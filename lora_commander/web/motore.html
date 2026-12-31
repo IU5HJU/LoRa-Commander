@@ -24,7 +24,7 @@
   <div data-page="radio" data-title="Radio">
   <section><h2>Radio APRS</h2><div class="panel rows" id="radio"></div></section>
   <section id="beacon" hidden><h2>Beacon di posizione APRS</h2>
-    <div class="label muted">Dice sulla radio APRS dove siamo e su quale frequenza ascoltiamo. Chi lo riceve con una radio Yaesu o Kenwood adatta può passare su quella frequenza con il tasto QSY o TUNE.</div>
+    <div class="label help" data-help>Dice sulla radio APRS dove siamo e su quale frequenza ascoltiamo. Chi lo riceve con una radio Yaesu o Kenwood adatta può passare su quella frequenza con il tasto QSY o TUNE.</div>
     <div id="beacon-state" class="verdict" role="status"></div>
     <div id="beacon-packet" class="label"></div>
     <div id="beacon-meshcom" class="label muted"></div>
@@ -56,8 +56,8 @@
       <div class="tools"><button type="submit" id="k-save">Salva</button><button type="button" id="k-now" class="quiet">Trasmetti adesso</button></div>
     </form></section>
   <section id="bulletins"><h2>Bollettini via radio</h2>
-    <div class="label muted">Centrale operativa e comando avanzato si scambiano via radio ciò che sanno: evento, operatori, messaggi, punti, fiumi, meteo, strade, terremoti e vulcani. Il programma è lo stesso: la configurazione si sceglie qui sotto. Ognuno manda solo ciò che l'altro non gli ha già detto.</div>
-    <label class="alarm-option" id="bulletin-live-row"><input type="checkbox" id="bulletin-live"> <span>Tempo Reale: questo computer trasmette di continuo, prima le novità e poi tutto a rotazione, e lascia il turno all'altro. Per averlo nei due sensi si accende su tutti e due. Spento: ogni 15 minuti, e subito se si supera una soglia o cambia un punto sulla mappa</span></label>
+    <div class="label help" data-help>Centrale operativa e comando avanzato si scambiano via radio ciò che sanno: evento, operatori, messaggi, punti, fiumi, meteo, strade, terremoti e vulcani. Il programma è lo stesso: la configurazione si sceglie qui sotto. Ognuno manda solo ciò che l'altro non gli ha già detto.<br><b>Tempo Reale acceso:</b> trasmette prima le novità e poi tutto a rotazione, e lascia il turno all'altro. Per averlo nei due sensi si accende su tutti e due i computer.<br><b>Tempo Reale spento:</b> un bollettino ogni 15 minuti, e subito se si supera una soglia o cambia un punto sulla mappa.</div>
+    <label class="alarm-option" id="bulletin-live-row"><input type="checkbox" id="bulletin-live"> <span>Tempo Reale: questo computer trasmette di continuo</span></label>
     <div id="bulletin-message" class="label" role="alert"></div>
     <div id="bulletin-boards"></div>
     <details id="bulletin-content" hidden><summary>Che cosa manda questo computer</summary>
@@ -97,7 +97,7 @@
   </div>
   <div data-page="dmr" data-title="DMR">
   <section><h2>Radio DMR</h2>
-    <div class="label muted">Posizioni delle radio del gruppo, Motorola (LRRP) e Hytera, ricevute con la chiavetta SDR. La voce non si ascolta e non si registra.</div>
+    <div class="label help" data-help>Posizioni delle radio del gruppo, Motorola (LRRP) e Hytera, ricevute con la chiavetta SDR. La voce non si ascolta e non si registra.<br>Reti civili: le radio non sono di nessun radioamatore. Solo se come nome scrivi un nominativo, per esempio N0CALL, la radio si abbina a quell'operatore.</div>
     <div id="dmr-state" class="verdict" role="status"></div>
     <form id="dmr-form" class="framed">
       <div id="dmr-networks" class="cat"></div>
@@ -126,10 +126,10 @@
   <div class="head"><h2 id="tuning-title">Taratura e debug della radio</h2><button type="button" id="tuning-close" class="quiet">Chiudi</button></div>
   <h3>Livello audio</h3>
   <div id="level-verdict" class="verdict" role="status"></div>
-  <div class="label muted">Adesso, ogni secondo: serve a vedere che l'audio arriva. Per tarare contano i pacchetti qui sotto, non i salti di questa barra.</div>
+  <div class="label help" data-help>La barra grande è il livello di adesso, ogni secondo: serve a vedere che l'audio arriva. Per tarare contano i pacchetti più sotto, non i suoi salti. Il livello si regola sulla radio o sull'interfaccia: verde va bene, l'ideale è 50.</div>
   <div id="level-live"></div>
   <div class="scale label muted" aria-hidden="true"><span style="left:0">0</span><span style="left:20%">30</span><span style="left:60%">90</span><span style="left:73.3%">110</span><span class="target" style="left:33.3%">50</span></div>
-  <div class="label muted" id="level-note">Ultimi pacchetti, dal più recente. Il livello si regola sulla radio o sull'interfaccia: verde va bene, l'ideale è 50.</div>
+  <div class="label muted" id="level-note">Ultimi pacchetti, dal più recente</div>
   <div id="level-packets"></div>
   <h3>Collegamenti</h3>
   <div class="panel rows" id="ports"></div>
@@ -147,7 +147,7 @@
   <div class="tools"><button type="button" id="radio-save">Salva la radio</button><button type="button" id="radio-test" class="quiet">Prova il PTT, 1 secondo</button></div>
   <h3>Livello audio verso la radio</h3>
   <div class="volume"><input type="range" id="volume" min="0" max="100" step="1" aria-label="Volume di uscita verso la radio"><output id="volume-text"></output></div>
-  <div class="label muted">Conta solo per trasmettere. Troppo basso: i ripetitori non decodificano; troppo alto: il suono si distorce. Il Raspberry non può misurarlo: parti basso, trasmetti la prova e alza poco per volta. Quando un ripetitore risponde, fermati. Se hai un'altra radio, ascolta: deve essere simile agli altri pacchetti, non più forte.</div>
+  <div class="label help" data-help>Conta solo per trasmettere. Troppo basso: i ripetitori non decodificano; troppo alto: il suono si distorce. Il Raspberry non può misurarlo: parti basso, trasmetti la prova e alza poco per volta. Quando un ripetitore risponde, fermati. Se hai un'altra radio, ascolta: deve essere simile agli altri pacchetti, non più forte.</div>
   <div id="volume-message" class="verdict" role="status" hidden></div>
   <div class="tools"><button type="button" id="packet-test" class="quiet">Trasmetti un pacchetto di prova</button></div>
   <h3>CAT con Hamlib, se la radio ce l'ha</h3>
@@ -159,7 +159,7 @@
   </div>
   <div id="cat-message" class="label" role="alert"></div>
   <div class="tools"><button type="button" id="cat-search" class="quiet">Cerca la radio</button><button type="button" id="cat-save">Salva e collega</button><button type="button" id="cat-off" class="quiet">Spegni il CAT</button></div>
-  <div class="label muted">Serve solo a leggere frequenza e modo. Senza CAT la frequenza si sceglie sulla radio.</div>
+  <div class="label help" data-help>Serve solo a leggere frequenza e modo. Senza CAT la frequenza si sceglie sulla radio.</div>
   <h3>Righe di Dire Wolf</h3>
   <pre id="radio-log" tabindex="0" aria-label="Ultime righe di Dire Wolf"></pre>
 </dialog>

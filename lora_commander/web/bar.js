@@ -51,3 +51,13 @@ window.LoRaTabs = (() => {
   open(wanted);
   return { open };
 })();
+// Le spiegazioni (data-help) si aprono con il tasto «?» accanto al titolo che le precede.
+for (const text of document.querySelectorAll("[data-help]")) {
+  let title = null;
+  for (const e of text.parentElement.querySelectorAll("h2, h3")) if (e.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING) title = e;
+  if (!title) continue;
+  const b = document.createElement("button"), name = title.textContent;
+  const set = on => { text.hidden = !on; b.setAttribute("aria-expanded", String(on)); b.setAttribute("aria-label", (on ? "Chiudi" : "Apri") + " la spiegazione: " + name); };
+  b.type = "button"; b.className = "ask-help"; b.textContent = "?"; b.onclick = () => set(text.hidden);
+  title.append(b); set(false);
+}

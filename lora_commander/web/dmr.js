@@ -145,7 +145,7 @@ const LoRaDmr = (() => {
         (listening.length ? ": in ascolto " + listening.map(n => n.group).join(", ") : ": avvio l'ascolto…") + (few ? ". Si cambia dopo 2 giri di interrogazione" + (active.some(n => n.priority) ? ", ripassando ogni volta da " + active.find(n => n.priority).group : "") : "") + "."];
     $("dmr-state").className = "verdict " + kind; $("dmr-state").textContent = text;
     $("dmr-radioid").textContent = "Elenco dei radioamatori (RadioID.net): " + (radioid.time ? radioid.count.toLocaleString("it-IT") + " ID, scaricato " + T.age(s.now - radioid.time) + (radioid.failed ? "; l'ultimo aggiornamento non è riuscito" : "") : radioid.failed ? "non scaricato, riprovo" : "non ancora scaricato") + ". Si aggiorna da solo ogni settimana.";
-    $("dmr-note").textContent = "Reti civili: le radio non sono di nessun radioamatore. Solo se come nome scrivi un nominativo, per esempio N0CALL, la radio si abbina a quell'operatore." +
+    $("dmr-note").textContent =
       (d.networks.some(n => n.kind === "ham") ? " Reti radioamatoriali: gli ID che sono nell'elenco si abbinano da soli." : "") + (s.event ? "" : " Per farle entrare in un evento aprilo nella pagina principale.");
     $("dmr-all").parentElement.hidden = !s.event;
     showRadios(s, d);
