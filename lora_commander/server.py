@@ -58,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(200, "text/html; charset=utf-8", (WEB / "motore.html").read_bytes())
         elif self.path == "/style.css":
             self._reply(200, "text/css; charset=utf-8", (WEB / "style.css").read_bytes())
-        elif self.path in ("/texts.js", "/motore.js", "/map.js", "/tracks.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js", "/points.js", "/rivers.js", "/multisend.js", "/radio.js", "/dmr.js", "/bulletins.js", "/sources.js"):
+        elif self.path in ("/texts.js", "/motore.js", "/map.js", "/tracks.js", "/vector.js", "/alarm.js", "/filters.js", "/events.js", "/settings.js", "/points.js", "/rivers.js", "/multisend.js", "/radio.js", "/beacon.js", "/dmr.js", "/bulletins.js", "/sources.js"):
             self._reply(200, "text/javascript; charset=utf-8", (WEB / self.path[1:]).read_bytes())
         elif self.path == "/api/radio":
             self._json(200, self.server.hub.radio_state())
@@ -168,6 +168,10 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.hub.change_radio(data)
                 elif action == "volume":
                     self.server.hub.change_volume(data["percent"])
+                elif action == "beacon":
+                    self.server.hub.change_beacon(data)
+                elif action == "beacon_now":
+                    self.server.hub.beacon_now()
                 elif action == "packet_test":
                     found = self.server.hub.test_packet()
                 elif action == "ptt_test":

@@ -14,6 +14,38 @@
   <div id="alert" role="alert"></div>
   <section><h2>Schede</h2><div id="boards" class="boards"></div></section>
   <section><h2>Radio APRS</h2><div class="panel rows" id="radio"></div></section>
+  <section id="beacon" hidden><h2>Beacon di posizione APRS</h2>
+    <div class="label muted">Dice sulla radio APRS dove siamo e su quale frequenza ascoltiamo. Chi lo riceve con una radio Yaesu o Kenwood adatta può passare su quella frequenza con il tasto QSY o TUNE.</div>
+    <div id="beacon-state" class="verdict" role="status"></div>
+    <div id="beacon-packet" class="label"></div>
+    <div id="beacon-meshcom" class="label muted"></div>
+    <form id="beacon-form" autocomplete="off">
+      <label class="alarm-option"><input type="checkbox" id="k-on"> <span>Beacon acceso: parte da solo a intervalli regolari</span></label>
+      <h3>Frequenza su cui chiamarci</h3>
+      <div class="cat">
+        <label class="label">Frequenza in MHz, vuota per non dirla<input id="k-frequency" maxlength="12" inputmode="decimal" placeholder="433,500" spellcheck="false"></label>
+        <label class="label">Tono<select id="k-tone"><option value="off">Nessuno</option><option value="T">CTCSS solo in trasmissione</option><option value="C">CTCSS in trasmissione e ricezione</option><option value="D">DCS</option></select></label>
+        <label class="label" id="k-code-label">Tono in Hz o codice DCS<input id="k-code" maxlength="6" inputmode="decimal" placeholder="77,0" spellcheck="false"></label>
+        <label class="label">Spostamento del ripetitore in MHz, vuoto se simplex<input id="k-shift" maxlength="6" placeholder="+1,6 oppure -0,6" spellcheck="false"></label>
+      </div>
+      <h3>Posizione</h3>
+      <div class="cat">
+        <label class="label">Da dove<select id="k-source"><option value="point">Punto scelto qui</option><option value="meshcom">Quella della scheda MeshCom</option></select></label>
+        <label class="label k-point">Latitudine<input id="k-lat" maxlength="12" placeholder="43,71100" spellcheck="false"></label>
+        <label class="label k-point">Longitudine<input id="k-lon" maxlength="12" placeholder="10,90000" spellcheck="false"></label>
+      </div>
+      <div class="tools k-point"><button type="button" id="k-pick" class="quiet">Scegli sulla mappa</button></div>
+      <h3>Invio</h3>
+      <div class="cat">
+        <label class="label">Ogni quanto<select id="k-every"><option value="10">10 minuti</option><option value="15">15 minuti</option><option value="20">20 minuti</option><option value="30">30 minuti</option><option value="60">1 ora</option></select></label>
+        <label class="label">Ripetitori APRS<select id="k-path"><option value="0">Nessuno: solo chi ci sente direttamente</option><option value="1">Un salto</option><option value="2">Due salti</option></select></label>
+        <label class="label">Simbolo sulla mappa<select id="k-symbol"><option value="\o">Centrale operativa</option><option value="/-">Casa</option><option value="/r">Antenna</option><option value="/;">Campo</option><option value="/>">Auto</option><option value="/k">Furgone</option></select></label>
+        <label class="label">Testo, senza accenti<input id="k-text" maxlength="43" placeholder="Centrale operativa"></label>
+      </div>
+      <div class="label muted">Anche senza Internet acceso qui, un iGate che ci sente può pubblicare posizione e frequenza su siti come aprs.fi. Per non mostrare un indirizzo preciso scegli un punto vicino.</div>
+      <div id="beacon-message" class="label" role="alert"></div>
+      <div class="tools"><button type="submit" id="k-save">Salva</button><button type="button" id="k-now" class="quiet">Trasmetti adesso</button></div>
+    </form></section>
   <section id="bulletins"><h2>Bollettini via radio</h2>
     <div class="label muted">Centrale operativa e comando avanzato si scambiano via radio ciò che sanno: evento, operatori, messaggi, punti, fiumi, meteo, strade, terremoti e vulcani. Il programma è lo stesso: la configurazione si sceglie qui sotto. Ognuno manda solo ciò che l'altro non gli ha già detto.</div>
     <label class="alarm-option" id="bulletin-live-row"><input type="checkbox" id="bulletin-live"> <span>Tempo Reale: questo computer trasmette di continuo, prima le novità e poi tutto a rotazione, e lascia il turno all'altro. Per averlo nei due sensi si accende su tutti e due. Spento: ogni 15 minuti, e subito se si supera una soglia o cambia un punto sulla mappa</span></label>
@@ -121,6 +153,7 @@
 <script src="motore.js"></script>
 <script src="bulletins.js"></script>
 <script src="dmr.js"></script>
+<script src="beacon.js"></script>
 <script src="radio.js"></script>
 </body>
 </html>

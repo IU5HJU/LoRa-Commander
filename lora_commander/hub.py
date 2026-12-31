@@ -19,6 +19,7 @@ from .model import Message, Node, Weather
 from .storage import Store
 from .cat import Cat
 from .drivers.aprs import DESTINATION, AprsDriver
+from .drivers.base import NotConnected
 from .drivers.bulletin import ROLES, BulletinDriver
 from . import bulletin_radio
 from .drivers.dmr import DmrDriver, Tuner
@@ -30,7 +31,7 @@ from .filters import Filter
 from .bulletin import KINDS, LIMITS, RIVERS, WEATHER
 from .multisend import MultiSend, recipients
 from .internet import AGAIN, EVERY, Link
-from . import afsk, aprs, backup, bridge_data, direwolf, dmr, points, quakes, radio, rivers, roads, settings, sources, tracks, volcanoes
+from . import afsk, aprs, backup, beacon, bridge_data, direwolf, dmr, points, quakes, radio, rivers, roads, settings, sources, tracks, volcanoes
 from .places import locator
 from .sources import BRIDGE
 from .radioid import RadioId
@@ -221,6 +222,8 @@ class Hub:
         self.radio_file, self.cards = radio_file, radio.cards
         self.cat = Cat(store.settings().get("cat"), self.save_cat, ptt=lambda: self.radio["port"])
         self.dmr = dmr.load(store.settings().get("dmr"))
+        self.beacon, self.beacon_last = beacon.load(store.settings().get("beacon")), store.settings().get("beacon_last") or 0.0
+        self.beacon_next, self.beacon_error, self.beacon_by = self.beacon_last + self.beacon["every"] * 60, "", []
         self.radioid = RadioId(radioid_file)
         self.dmr_lock, self.tuner = threading.Lock(), None
         self.clock = Clock()
@@ -290,6 +293,8 @@ class Hub:
         aprs_boards = [b.driver for b in self.boards.values() if isinstance(b.driver, AprsDriver)]
         for driver in aprs_boards:
             driver.peers = aprs_boards
+            if driver.options.get("audio"):
+                driver.beacon, driver.beacon_heard = self._beacon_due, self._beacon_heard
         store.mark_internet([b.id for b in self.boards.values() if b.driver.internet])
         now = time.time()
         for node in sorted(store.stations_since(now - POSITION_KEEP), key=lambda n: n.last_seen):
@@ -574,6 +579,75 @@ class Hub:
             raise ValueError("nel config.json non c'è una radio con scheda audio")
         return board, self.radio["audio"] or board.driver.options["audio"]
 
+    def _own_meshcom(self) -> Optional[Node]:
+        """La nostra scheda MeshCom, se ha detto dov'è."""
+        own = [n for n in list(self.nodes.values()) if n.own and not n.internet and n.lat is not None and n.board_id in self.boards and self.boards[n.board_id].driver.network == "MeshCom"]
+        return max(own, key=lambda n: n.last_seen, default=None)
+
+    def _beacon_info(self) -> bytes:
+        chosen = self.beacon
+        if chosen["source"] == "meshcom":
+            node = self._own_meshcom()
+            if node is None:
+                raise ValueError("la scheda MeshCom non ha ancora detto la sua posizione")
+            return beacon.info(chosen, (node.lat, node.lon))
+        if chosen["lat"] is None:
+            raise ValueError("scegli la posizione sulla mappa o scrivi le due coordinate")
+        return beacon.info(chosen, (chosen["lat"], chosen["lon"]))
+
+    def change_beacon(self, data: dict) -> None:
+        """Se è acceso, quello nuovo parte subito: chi ascolta deve sapere della frequenza cambiata."""
+        with self.lock:
+            new = beacon.checked(data)
+            self.store.save_settings({"beacon": new})
+            self.beacon, self.beacon_error = new, ""
+            now = time.time()
+            self.beacon_next = max(now, self.beacon_last + beacon.APART) if self.beacon_last <= now else now
+
+    def _beacon_due(self, now: float) -> None:
+        """Lo chiama di continuo la scheda della radio."""
+        every = self.beacon["every"] * 60
+        if not self.beacon["on"] or not self._radio_board()[0].driver.tx or 0 < self.beacon_next - now <= every:  # oltre: l'orologio è tornato indietro
+            return
+        try:
+            self._send_beacon(now)
+        except (NotConnected, ValueError) as exc:
+            log.warning("beacon non trasmesso: %s", exc)
+
+    def _send_beacon(self, now: float) -> None:
+        with self.lock:
+            self.beacon_next = now + 60  # se non riesce si riprova fra un minuto
+            try:
+                self._radio_board()[0].driver.send_beacon(self._beacon_info(), beacon.PATHS[self.beacon["path"]])
+            except (NotConnected, ValueError) as exc:
+                self.beacon_error = str(exc)
+                raise
+            self.beacon_last, self.beacon_next, self.beacon_error, self.beacon_by = now, now + self.beacon["every"] * 60, "", []
+            self.store.save_settings({"beacon_last": now})
+
+    def beacon_now(self) -> None:
+        """Dalla pagina, anche a beacon spento: serve per provarlo."""
+        now = time.time()
+        if 0 <= now - self.beacon_last < beacon.APART:
+            raise ValueError("appena trasmesso: aspetta mezzo minuto, i ripetitori scartano i doppioni")
+        try:
+            self._send_beacon(now)
+        except NotConnected as exc:
+            raise ValueError(f"non trasmesso: {exc}")
+
+    def _beacon_heard(self, by: str) -> None:
+        if time.time() - self.beacon_last < 60 and by not in self.beacon_by:
+            self.beacon_by = [*self.beacon_by, by]
+
+    def beacon_state(self) -> dict:
+        try:
+            packet, missing = self._beacon_info().decode("ascii"), ""
+        except ValueError as exc:
+            packet, missing = "", str(exc)
+        mesh = self._own_meshcom()
+        return {**self.beacon, "last": self.beacon_last or None, "next": self.beacon_next, "error": self.beacon_error, "by": self.beacon_by, "packet": packet, "missing": missing,
+                "meshcom": mesh and {"call": mesh.node_id, "lat": mesh.lat, "lon": mesh.lon, "ts": mesh.located or mesh.last_seen}}
+
     def change_volume(self, percent: int) -> None:
         """Livello audio verso la radio."""
         with self.lock:
@@ -629,7 +703,7 @@ class Hub:
         """Per la taratura nella pagina Motore: livelli audio, porte seriali e CAT."""
         cards = [{"board": b.name, "callsign": b.driver.callsign, "card": self.radio["audio"] or b.driver.options["audio"], "status": b.status} for b in self.boards.values() if b.driver.options.get("audio")]
         return {"now": time.time(), "cards": cards, "audio": direwolf.levels() if cards else None, "ports": self.cat.ports(), "cat": self.cat.state(),
-                "volume": self._volume(), "radio": self.radio, "inputs": [c["id"] for c in self.cards()]}
+                "volume": self._volume(), "radio": self.radio, "beacon": self.beacon_state(), "inputs": [c["id"] for c in self.cards()]}
 
     def start(self) -> None:
         self.started = True
@@ -682,7 +756,10 @@ class Hub:
         """Scheda e nominativo delle stazioni meteo APRS: trasmettono da sole, anche se l'operatore non c'è, e di solito non ricevono messaggi.
         I nodi MeshCom con un sensore no: sono apparati come gli altri."""
         boards = [b.id for b in self.boards.values() if isinstance(b.driver, AprsDriver)]
-        return {(board, w.station.upper()) for w in list(self.weather.values()) if w.board_id in boards for board in boards}
+        found = {(board, w.station.upper()) for w in list(self.weather.values()) if w.board_id in boards for board in boards}
+        if self.beacon["on"]:  # anche il nostro beacon parte da solo: non dice che l'operatore c'è
+            found |= {(board, b.driver.callsign) for b in self.boards.values() if b.driver.options.get("audio") and isinstance(b.driver, AprsDriver) for board in boards}
+        return found
 
     def counts(self, event: Event, board_id: str, node_id: str, automatic: Optional[set] = None) -> bool:
         """Sentire questo apparato è un contatto con il suo operatore? Una stazione meteo solo se è stata scelta nell'evento."""

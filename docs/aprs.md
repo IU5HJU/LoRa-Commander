@@ -123,7 +123,7 @@ entrambi, via CAT, scheda USB CM108 o VOX. Il CAT è facoltativo: senza, la freq
 
 - La **trasmissione è spenta** finché non si mette la spunta. Da spenta, l'uscita audio è muta e la porta del PTT non viene aperta.
 - Accesa, chi apre la pagina può inviare messaggi APRS con il nominativo della scheda. Il programma trasmette solo i messaggi scritti da un
-  operatore: niente posizione propria, niente ripetizione di pacchetti altrui.
+  operatore, le ricevute e, se acceso, il [beacon di posizione](#beacon-di-posizione-con-la-frequenza-qsy). Niente ripetizione di pacchetti altrui.
 - **Prova il PTT** manda la radio in trasmissione per circa un secondo: serve a capire se la linea è RTS o DTR.
 - **Attenzione:** Linux, aprendo una porta seriale, alza per un attimo RTS e DTR. Con il PTT su quelle linee la radio dà un colpo di
   portante quando si prova il PTT, si accende la trasmissione, parte Dire Wolf o si cerca il CAT sulla porta sbagliata. Per questo la porta
@@ -228,5 +228,30 @@ Dire Wolf accetta collegamenti KISS da tutta la rete: chiudere la porta 8001 nel
   accesa: una ogni 15 secondi al massimo, e non più di cinque per messaggio.
 - Se la radio perde la ricevuta ma un iGate la porta su APRS-IS, vale lo stesso: serve la scheda APRS-IS. Dopo un riavvio del programma le ripetizioni
   non riprendono e la ricevuta non viene più abbinata.
-- Non si trasmette ancora la propria posizione.
+- La propria posizione parte solo con il beacon acceso: [qui sotto](#beacon-di-posizione-con-la-frequenza-qsy).
 - Sono gestite le trame AX.25 «UI» (APRS). Il packet connesso (BBS) non c'è.
+
+## Beacon di posizione con la frequenza (QSY)
+
+Nella pagina Motore, **Beacon di posizione APRS**: vale per la radio con scheda audio, è **spento** finché non lo si accende e trasmette solo se la
+trasmissione della radio è permessa. Il commento comincia con la frequenza su cui si ascolta, così le radio Yaesu e Kenwood con il tasto QSY o TUNE possono
+passarci. Il formato è quello della [specifica APRS](http://www.aprs.org/info/freqspec.txt), uguale a quello di un Yaesu FTM-400:
+
+```
+=4342.66N/01054.00E-430.237MHz Toff +160 Centrale operativa
+```
+
+| Parte | Significato |
+|---|---|
+| `430.237MHz` | frequenza; 430,2375 si tronca a 430.237, come fa lo Yaesu |
+| `Toff`, `T077`, `C077`, `D023` | nessun tono, CTCSS in trasmissione, CTCSS anche in ricezione, DCS. Il tono è senza decimali |
+| `+160`, `-060`, `-000` | spostamento del ripetitore in decine di kHz: +1,6 MHz, -0,6 MHz, simplex |
+
+- **Posizione**: un punto scelto sulla mappa o scritto a mano, oppure quella della scheda MeshCom.
+- **Intervallo** da 10 minuti a 1 ora. Salvando con il beacon acceso, quello nuovo parte subito; un riavvio del programma non ne aggiunge.
+- **Trasmetti adesso** manda il pacchetto salvato, anche a beacon spento. La pagina dice quando è partito e chi lo ha ripetuto.
+- Il beacon parte da solo, quindi **non vale come contatto** dell'operatore con lo stesso nominativo.
+- Chiunque può leggerlo, e un iGate che lo sente lo pubblica su Internet, anche se qui Internet è spento.
+
+**Stato:** formato confrontato con quello ricevuto da un Yaesu FTM-400 vero; pagina e invio provati con una radio finta. **Non ancora provati** in aria, né il
+tasto QSY di una radio che lo riceve.

@@ -417,7 +417,9 @@ if (spot) history.replaceState(null, "", location.pathname);
 if (spot && spot[3] && !LoRaMap.internet) document.querySelector("[data-mode=osm]").click();
 if (spot && spot[4] && $(spot[4]).getAttribute("aria-pressed") !== "true") $(spot[4]).click();
 if (spot) LoRaMap.open({ lat: Number(spot[1]), lon: Number(spot[2]) });
-loop();
+const beacon = location.hash === "#beacon";  // dalla pagina Motore: si sceglie un punto e si torna là
+if (beacon) history.replaceState(null, "", location.pathname);
+loop().then(() => { if (beacon) LoRaMap.pick("Tocca la mappa nel posto da trasmettere con il beacon", (lat, lon) => { location.href = "motore#beacon=" + lat.toFixed(5) + "," + lon.toFixed(5); }); });
 </script>
 </body>
 </html>

@@ -136,7 +136,7 @@
   async function start() { box.showModal(); show(); load(); if (!filled) await fill().catch(() => { $("cat-message").textContent = "Elenco delle radio non disponibile."; }); }
   async function load() {
     clearTimeout(timer);
-    try { const r = await fetch("api/radio"); if (!r.ok) throw new Error(); radio = await r.json(); show(); }
+    try { const r = await fetch("api/radio"); if (!r.ok) throw new Error(); radio = await r.json(); show(); document.dispatchEvent(new CustomEvent("radio", { detail: radio })); }
     catch (e) { if (box.open) say("level-verdict", "bad", "Il programma non risponde."); }
     clearTimeout(timer); timer = setTimeout(load, box.open ? 1000 : 5000);
   }

@@ -97,6 +97,8 @@ class AprsDriver(Driver):
         self._number = random.randrange(1000)
         self._pending: dict = {}  # numero del messaggio inviato -> Sent
         self.peers: Iterable["AprsDriver"] = ()  # le altre schede APRS: una ricevuta può arrivare da lì
+        self.beacon = lambda now: None  # il nucleo ci mette il beacon di posizione, se la scheda è quella della radio (hub.py)
+        self.beacon_heard = lambda by: None
         self._acked: dict = {}  # ricevute mandate: (mittente, numero) -> [quando, quante]
         self._seen: dict = {}  # messaggi recenti: i digipeater li ripetono
 
@@ -125,6 +127,7 @@ class AprsDriver(Driver):
                     if self.internet and time.monotonic() - heard > QUIET_SECONDS:
                         raise OSError("nessun dato da APRS-IS: controllare Internet e Dire Wolf")
                     self._repeat(sink, time.time())
+                    self.beacon(time.time())
                     if self.rig and time.monotonic() >= next_rig:
                         next_rig = time.monotonic() + RIG_SECONDS
                         tuned = self._check_rig(tuned)
@@ -179,6 +182,8 @@ class AprsDriver(Driver):
                        lon=packet.lon, comment=packet.comment or None, own=own and not internet, internet=internet, network=network))
         if own and not internet and packet.kind == "message" and frame.repeated:
             self._outcome(packet.number, packet.addressee, "heard", frame.repeated[0], sink)
+        if own and not internet and packet.kind == "position" and frame.repeated:
+            self.beacon_heard(frame.repeated[0])
         if packet.kind in ("ack", "rej") and not own:
             if packet.addressee == self.callsign:
                 self._outcome(packet.number, packet.sender, "delivered" if packet.kind == "ack" else "failed", packet.sender, sink, internet)
@@ -258,8 +263,13 @@ class AprsDriver(Driver):
         except (NotConnected, ValueError) as exc:
             log.warning("scheda %s: ricevuta non inviata: %s", self.board_id, exc)
 
-    def _transmit(self, info: bytes) -> None:
-        frame = aprs.build_frame(self.callsign, DESTINATION, self.path, info)
+    def send_beacon(self, info: bytes, path: list) -> None:
+        if not self.tx:
+            raise ValueError("la trasmissione della radio è spenta: si permette in «Taratura e debug»")
+        self._transmit(info, path)
+
+    def _transmit(self, info: bytes, path: Optional[list] = None) -> None:
+        frame = aprs.build_frame(self.callsign, DESTINATION, self.path if path is None else path, info)
         with self._lock:
             sock = self._sock
             if sock is None:
