@@ -28,11 +28,12 @@ QUIET = 60.0  # secondi senza segnale DMR: si passa oltre. Una rete vera tace an
 EMPTY = 120.0  # c'è segnale ma nessuno chiede o manda posizioni
 LONGEST = 300.0  # in ogni caso le altre reti non aspettano di più
 RETRY = 10.0
+TOGETHER = 3.0  # secondi entro cui dsd-fme e dmr-ricevi leggono lo stesso messaggio
 SYNC = re.compile(rb"Sync: [+-]DMR(.*)")
 COLOR = re.compile(rb"Color Code=(\d+)")
 REAL, WITHIN = 3, 2.0  # pacchetti senza errori e con lo stesso codice colore, entro tanti secondi: una rete ne dà 30 al secondo, il rumore uno ogni tanto
 REQUEST = re.compile(rb"LRRP SRC: \d+; Request from TGT: (\d+)")  # dsd-fme chiama TGT la radio interrogata
-BLANK = re.compile(rb"Hytera LP; Radio: \d+; No valid position")
+BLANK = re.compile(rb"Hytera LP; Radio: (\d+); No valid position")
 UNREAD = re.compile(rb"Hytera LP; Opcode: ([0-9A-F]{4}) not decoded")  # tools/dsd-fme-hytera.patch
 CHIPS = {("0bda", "2832"), ("0bda", "2838")}
 USB = Path("/sys/bus/usb/devices")
@@ -67,6 +68,7 @@ class DmrDriver(Driver):
         self.listening: Optional[float] = None  # da quando la si ascolta; None = aspetta il suo turno
         self.rounds = 0  # giri dell'ultimo ascolto
         self._last = b""
+        self._same: Dict[tuple, float] = {}  # con dmr-ricevi lo stesso messaggio può essere letto da tutti e due i programmi
         self._requests, self._answers = dmr.Rounds(), dmr.Rounds()
         self._held = dmr.Held()
 
@@ -88,8 +90,9 @@ class DmrDriver(Driver):
             receive = dmr.program("dmr-ricevi")
             if not receive:
                 raise OSError("dmr-ricevi non è installato: le istruzioni sono in docs/dmr.md")
+            # -l: il segnale arriva già filtrato
             chain = (["rtl_sdr", "-d", str(dongle), "-f", str(round((self.frequency + ASIDE) * 1e6)), "-s", "240000", "-g", str(WEAK_GAIN), "-"],
-                     [receive, "-L", output], [program, "-fs", "-i", "-", "-o", "null", "-V", "0", "-L", output])
+                     [receive, "-L", output], [program, "-fs", "-l", "-i", "-", "-o", "null", "-V", "0", "-L", output])
             return ["sh", "-c", " | ".join(shlex.join(c) for c in chain)]
         return [program, "-fs", "-i", f"rtl:{dongle}:{self.frequency:.6f}M:{GAIN}:0:12:0:2", "-o", "null", "-V", "0", "-L", output]
 
@@ -153,7 +156,7 @@ class DmrDriver(Driver):
                 self.asked = time.time()
                 self._requests.heard(asked[1].decode(), time.monotonic())
             elif BLANK.search(line):
-                self.blank += 1
+                self.blank += not self._twice(BLANK.search(line)[1].decode())
             elif UNREAD.search(line):
                 kind = UNREAD.search(line)[1].decode()
                 self.unread = {**self.unread, kind: self.unread.get(kind, 0) + 1}
@@ -168,6 +171,14 @@ class DmrDriver(Driver):
                     self.heard = time.time()
             elif self.heard < begun and line.strip():
                 self._last = line
+
+    def _twice(self, *what) -> bool:
+        if not self.weak:
+            return False
+        now = time.monotonic()
+        again = now - self._same.get(what, -TOGETHER) < TOGETHER
+        self._same = {**{k: t for k, t in self._same.items() if now - t < TOGETHER}, what: now}
+        return again
 
     def collect(self, output: Path, sink) -> None:
         """Si sposta il file prima di leggerlo: dsd-fme lo riapre a ogni riga, così non cresce e non si perde niente."""
@@ -185,7 +196,7 @@ class DmrDriver(Driver):
             except ValueError:
                 self.discarded += 1
                 continue
-            if fix is None:
+            if fix is None or self._twice(fix.radio, fix.lat, fix.lon):
                 continue
             self.fixes += 1
             self.heard = time.time()

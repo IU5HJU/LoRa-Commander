@@ -3,13 +3,15 @@
  *
  *   rtl_sdr -f (frequenza + 50 kHz) -s 240000 -g 49 - | dmr-ricevi -L posizioni.txt | dsd-fme -fs -i - ...
  *
- * Legge il segnale grezzo, lo filtra stretto e lo passa demodulato (48 kHz, 16 bit) a dsd-fme su stdout.
+ * Legge il segnale grezzo, lo filtra stretto e lo passa demodulato (48 kHz, 16 bit) a dsd-fme su stdout, gia' con il
+ * filtro previsto dallo standard: quello di dsd-fme e' diverso e, da solo, sbaglia anche con un segnale perfetto.
  * Intanto decodifica da solo i messaggi di posizione, tenendo conto di quanto era incerto ogni simbolo:
  * cosi' si leggono messaggi che le decisioni secche di dsd-fme perdono. Le posizioni vanno nel file di -L,
  * nello stesso formato di dsd-fme.
  *
- * Formati: ETSI TS 102 361-1 (sincronismo, slot type, BPTC, codice 3/4, CRC). Posizione Hytera: servizio 08, tipo C003,
- * ricavata da trasmissioni vere; contenuto: richiesta (4), indirizzo radio (4), otto caratteri, GPS (40, ASCII).
+ * Formati: ETSI TS 102 361-1 (sincronismo, slot type, BPTC, codice 3/4, CRC). Posizione Hytera: servizio 08, tipo C003
+ * (ricavata da trasmissioni vere): richiesta (4), indirizzo radio (4), otto caratteri, GPS (40, ASCII); o tipo A002, con
+ * l'esito (2) al posto degli otto caratteri.
  *
  * Compilare: gcc -O3 -march=native -ffast-math -o dmr-ricevi dmr-ricevi.c -lm
  */
@@ -171,11 +173,11 @@ static int complete (const Message * m, double when)
   {
     const uint8_t * f = d + i, * p = f + 5;
     int n = f[3] << 8 | f[4];
-    if ((f[0] & 0x7F) != 0x08 || f[1] != 0xC0 || f[2] != 0x03 || n != 56 || i + 7 + n > blocks * 16) continue;
+    if ((f[0] & 0x7F) != 0x08 || ((f[1] != 0xC0 || f[2] != 0x03 || n != 56) && (f[1] != 0xA0 || f[2] != 0x02 || n != 50)) || i + 7 + n > blocks * 16) continue;
     unsigned sum = 0;
     for (int k = 1; k < 5 + n; k++) sum += f[k];
     if (f[6+n] != 0x03 || f[5+n] != (uint8_t)((~sum & 0xFF) + 0x33)) continue;
-    position (p[5] << 16 | p[6] << 8 | p[7], p + 16, when);
+    position (p[5] << 16 | p[6] << 8 | p[7], p + n - 40, when);
     return 1;
   }
   return 0;
@@ -330,7 +332,6 @@ int main (int argc, char ** argv)
       float complex y = 0;
       for (int i = 0; i < TAPS; i++) y += x[m*5+i] * h[i];
       float v = cargf (y * conjf (last)); last = y;
-      audio[m] = v / (float)M_PI * 16384;
       v *= 48000 / (2 * (float)M_PI) / 648;  //1 = 648 Hz di deviazione: i simboli valgono 1 e 3
       d[80+m] = v > 7 ? 7 : v < -7 ? -7 : v;
     }
@@ -339,6 +340,7 @@ int main (int argc, char ** argv)
       float y = 0;
       for (int i = 0; i < 81; i++) y += d[m+i] * g[i];
       fm[have++] = y;
+      audio[m] = y * 1500;
     }
     memmove (x, x + BLOCK, (TAPS-1) * sizeof *x);
     memmove (d, d + BLOCK / 5, 80 * sizeof *d);

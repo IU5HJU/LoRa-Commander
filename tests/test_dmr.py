@@ -321,7 +321,7 @@ class DmrTest(unittest.TestCase):
     def test_weak_signal_chain(self):
         """Con «segnale debole» passano tre programmi, e alla fine si fermano tutti."""
         with tempfile.TemporaryDirectory() as folder:
-            for name, text in (("rtl_sdr", "echo $$ >> {0}/pids; echo \"$@\" > {0}/tuned; exec sleep 60"), ("dmr-ricevi", "echo $$ >> {0}/pids; printf '{1}\\n' >> \"$2\"; exec cat"),
+            for name, text in (("rtl_sdr", "echo $$ >> {0}/pids; echo \"$@\" > {0}/tuned; exec sleep 60"), ("dmr-ricevi", "echo $$ >> {0}/pids; printf '{1}\\n{1}\\n' >> \"$2\"; exec cat"),
                                ("dsd-fme", "echo $$ >> {0}/pids; exec cat")):
                 path = Path(folder) / name
                 path.write_text("#!/bin/sh\n" + text.format(folder, GOOD.replace("\t", "\\t")) + "\n")

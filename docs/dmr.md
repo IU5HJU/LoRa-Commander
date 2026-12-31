@@ -36,17 +36,12 @@ Per una frequenza con radio Hytera, o che si riceve appena, serve anche `dmr-ric
 gcc -O3 -march=native -ffast-math -o ~/dsd-fme/inst/bin/dmr-ricevi ~/LoRa-Commander/tools/dmr-ricevi.c -lm
 ```
 
-Poi in **Motore** si mette la spunta **Segnale debole o radio Hytera** su quella frequenza. Con un segnale forte conviene non metterla: dsd-fme da solo legge di più.
+Poi in **Motore** si mette la spunta **Segnale debole o radio Hytera** su quella frequenza. Con un segnale forte e radio Motorola conviene non metterla.
 
-- Filtra il segnale più stretto e lo passa a dsd-fme, che continua a leggere il resto.
-- Legge da solo i rapporti di posizione Hytera (`C003`), tenendo conto di quanto era incerto ogni simbolo e completando un messaggio con la sua ripetizione.
+Provato con radio Hytera vere, attraverso un ripetitore ricevuto al limite. Radio a radio, senza ripetitore, `dmr-ricevi` non riceve.
+La pagina **Motore** dice quante risposte arrivano senza GPS agganciato e quali tipi di messaggio non si leggono. Le posizioni cifrate non si leggono.
 
-**Provato con radio Hytera vere**, attraverso un ripetitore ricevuto al limite (circa 8 dB sul fondo): i messaggi completi superano tutti il CRC DMR e il controllo Hytera.
-Con lo stesso segnale dsd-fme da solo non riceveva nulla. Funziona con i ripetitori; radio a radio, senza ripetitore, no.
-
-La [patch](../tools/dsd-fme-hytera.patch) di dsd-fme legge invece il rapporto standard (`0xA002`), provato solo con trasmissioni costruite al computer.
-Gli altri tipi di messaggio (emergenza, rapporti con RSSI) non sono letti: la pagina **Motore** ne dice il codice, per esempio `B003`, e quante risposte arrivano senza
-GPS agganciato. Le posizioni cifrate non si leggono.
+Formato, misure, prova senza radio e uso fuori da LoRa-Commander: **[docs/hytera.md](hytera.md)**.
 
 Per controllare la ricezione si avvia dsd-fme a mano, con LoRa-Commander fermo (la frequenza è un esempio):
 

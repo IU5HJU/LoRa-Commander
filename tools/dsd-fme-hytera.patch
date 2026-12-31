@@ -29,10 +29,10 @@ index 85588dc..f8a1f57 100644
            decode_ip_pdu (opts, state, len, state->dmr_pdu_sf[slot]);
 diff --git a/src/hytera_lp.c b/src/hytera_lp.c
 new file mode 100644
-index 0000000..977eef1
+index 0000000..60066f8
 --- /dev/null
 +++ b/src/hytera_lp.c
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,118 @@
 +/*
 + * Hytera Location Protocol (LP) over DMR data.
 + *
@@ -41,7 +41,9 @@ index 0000000..977eef1
 + *   service (0x08, +0x80 if reliable) | opcode (2) | length n (2) | payload (n) | checksum | 0x03
 + * Standard report (0xA002) payload: request id (4), radio IP (4), result (2), GPS (40, ASCII):
 + *   A/V, hhmmss, ddmmyy, N/S, ddmm.mmmm, E/W, dddmm.mmmm, speed in knots (3), course (3)
-+ * Format as documented by the OK-DMR project (github.com/OK-DMR/ok-dmrlib).
++ * Triggered report (0xC003) payload: request id (4), radio IP (4), eight characters, GPS (40, as above).
++ * Format as documented by the OK-DMR project (github.com/OK-DMR/ok-dmrlib); the position of the GPS data
++ * in 0xC003 comes from transmissions of real radios.
 + */
 +#include "dsd.h"
 +
@@ -92,10 +94,10 @@ index 0000000..977eef1
 +      fprintf (stderr, "\n Hytera LRRP SRC: %llu; Request from TGT: %u;", state->dmr_lrrp_source[slot], radio);
 +      snprintf (state->dmr_lrrp_gps[slot], 200, "Hytera LP Request to %u;", radio);
 +    }
-+    else if (opcode == 0xA002 && n >= 50)
++    else if ((opcode == 0xA002 && n >= 50) || (opcode == 0xC003 && n >= 56))
 +    {
-+      const uint8_t * g = p + 10;
-+      uint16_t result = (p[8] << 8) | p[9];
++      const uint8_t * g = opcode == 0xA002 ? p + 10 : p + 16;
++      uint16_t result = opcode == 0xA002 ? (p[8] << 8) | p[9] : 0;
 +      double lat = lp_degrees (lp_number (g + 14, 9), 90.0);
 +      double lon = lp_degrees (lp_number (g + 24, 10), 180.0);
 +      if (g[13] == 'S') lat = -lat;
