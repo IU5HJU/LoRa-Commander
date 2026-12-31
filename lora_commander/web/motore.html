@@ -24,7 +24,7 @@
   <div data-page="radio" data-title="Radio">
   <section><h2>Radio APRS</h2><div class="panel rows" id="radio"></div></section>
   <section id="beacon" hidden><h2>Beacon di posizione APRS</h2>
-    <div class="label help" data-help>Dice sulla radio APRS dove siamo e su quale frequenza ascoltiamo. Chi lo riceve con una radio Yaesu o Kenwood adatta può passare su quella frequenza con il tasto QSY o TUNE.</div>
+    <div class="label help" data-help>Dice sulla radio APRS dove siamo e su quale frequenza ascoltiamo. Chi lo riceve con una radio Yaesu o Kenwood adatta può passare su quella frequenza con il tasto QSY o TUNE.<br>Gli iGate pubblicano il beacon su aprs.fi.</div>
     <div id="beacon-state" class="verdict" role="status"></div>
     <div id="beacon-packet" class="label"></div>
     <div id="beacon-meshcom" class="label muted"></div>
@@ -51,7 +51,6 @@
         <label class="label">Simbolo sulla mappa<select id="k-symbol"><option value="\o">Centrale operativa</option><option value="/-">Casa</option><option value="/r">Antenna</option><option value="/;">Campo</option><option value="/>">Auto</option><option value="/k">Furgone</option></select></label>
         <label class="label">Testo, senza accenti<input id="k-text" maxlength="43" placeholder="Centrale operativa"></label>
       </div>
-      <div class="label muted">Anche senza Internet acceso qui, un iGate che ci sente può pubblicare posizione e frequenza su siti come aprs.fi. Per non mostrare un indirizzo preciso scegli un punto vicino.</div>
       <div id="beacon-message" class="label" role="alert"></div>
       <div class="tools"><button type="submit" id="k-save">Salva</button><button type="button" id="k-now" class="quiet">Trasmetti adesso</button></div>
     </form></section>
