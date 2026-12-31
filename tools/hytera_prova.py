@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 IU5HJU Michele
+# SPDX-License-Identifier: ISC
 """Costruisce una trasmissione DMR di ripetitore con posizioni Hytera inventate, per provare la patch di dsd-fme e dmr-ricevi senza una radio.
 Builds a synthetic DMR repeater transmission carrying invented Hytera positions, to test the dsd-fme patch and dmr-ricevi without a radio.
 

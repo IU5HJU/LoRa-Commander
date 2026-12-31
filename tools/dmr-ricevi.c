@@ -1,4 +1,7 @@
 /*
+ * Copyright (c) 2026 IU5HJU Michele
+ * SPDX-License-Identifier: ISC
+ *
  * dmr-ricevi: riceve un ripetitore DMR debole e legge le posizioni delle radio Hytera.
  *
  *   rtl_sdr -f (frequenza + 50 kHz) -s 240000 -g 49 - | dmr-ricevi -L posizioni.txt | dsd-fme -fs -i - ...

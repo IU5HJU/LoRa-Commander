@@ -32,8 +32,11 @@ new file mode 100644
 index 0000000..60066f8
 --- /dev/null
 +++ b/src/hytera_lp.c
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,121 @@
 +/*
++ * Copyright (c) 2026 IU5HJU Michele
++ * SPDX-License-Identifier: ISC
++ *
 + * Hytera Location Protocol (LP) over DMR data.
 + *
 + * The frame is looked for anywhere in the assembled PDU, so it does not matter which
