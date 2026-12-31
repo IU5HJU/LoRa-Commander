@@ -82,11 +82,12 @@ Lo stesso ID su due frequenze sono due radio diverse: nell'evento quelle dalla s
 Sotto c'è una riga per ogni radio ricevuta. **L'ID si vede sempre**; accanto si può mettere un **nome** di 8 caratteri al massimo.
 
 **Nell'evento.** Il tasto **Aggiungi all'evento** fa entrare la radio con il suo ID, come un operatore: ha i suoi avvisi di silenzio e le sue
-righe nel registro. **Aggiungi all'evento tutte le radio ricevute** lo fa per quelle delle reti civili sentite nelle ultime 24 ore.
+righe nel registro. **Aggiungi all'evento tutte le radio delle reti civili** lo fa per quelle sentite nelle ultime 24 ore;
+quelle delle reti radioamatoriali si aggiungono una per una, perché possono esserci anche estranei.
 Si può anche scrivere `DMR1234` fra gli operatori, nella pagina principale.
 
 **Se si spegne un gruppo**, o lo si toglie, le sue radio spariscono dalla mappa e dall'evento, senza allarmi. Le posizioni già ricevute restano nel registro.
-Quando si riaccende, le radio tornano sulla mappa; nell'evento si rimettono con **Aggiungi all'evento tutte le radio ricevute**.
+Quando si riaccende, le radio tornano sulla mappa; nell'evento si rimettono con **Aggiungi all'evento tutte le radio delle reti civili**, o una per una se la rete è radioamatoriale.
 Restano nell'evento i radioamatori abbinati a una radio, che si sentono anche in altri modi, e le radio che riceve l'altra postazione.
 
 **Abbinare una radio a un radioamatore.** Basta scrivere come nome il suo **nominativo**, per esempio IU0ABC: da quel momento ogni posizione vale

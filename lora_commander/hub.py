@@ -484,7 +484,7 @@ class Hub:
             calls = list(dict.fromkeys(self.dmr_call(n, r) or dmr.member(n, r) for n, r in heard))
             calls = [c for c in calls if c not in event.members]
         if not calls:
-            raise ValueError("nessuna radio da aggiungere: quelle ricevute nelle ultime 24 ore sono già nell'evento")
+            raise ValueError("nessuna radio delle reti civili da aggiungere: nelle ultime 24 ore non se ne sono ricevute, o sono già nell'evento. Quelle radioamatoriali si aggiungono una per una")
         self.change_event("add", event.id, calls=" ".join(calls))
         return len(calls)
 

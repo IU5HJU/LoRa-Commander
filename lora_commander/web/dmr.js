@@ -47,7 +47,7 @@ const LoRaDmr = (() => {
     if (busy) return;
     const on = $("dmr-on").checked, heard = new Set(on ? cards.filter(c => c.on.checked).map(c => c.id) : []);
     const lost = !state.event ? 0 : state.dmr.networks.filter(n => state.dmr.on && n.on && !heard.has(n.id)).flatMap(n => Object.values(n.radios)).filter(r => state.event.members.includes(r.member)).length;
-    if (lost && !confirm("Nell'evento ci sono " + lost + " radio di una rete che smetti di ricevere: spariranno dalla mappa e dall'evento. Quando la riaccendi puoi rimetterle con «Aggiungi all'evento tutte le radio ricevute». Continuare?")) return;
+    if (lost && !confirm("Nell'evento ci sono " + lost + " radio di una rete che smetti di ricevere: spariranno dalla mappa e dall'evento. Quando la riaccendi puoi rimetterle: quelle civili con «Aggiungi all'evento tutte le radio delle reti civili», quelle radioamatoriali una per una. Continuare?")) return;
     busy = true; $("dmr-save").disabled = true; $("dmr-message").textContent = "Salvo…";
     const reply = await post({ action: "receive", on, networks: cards.map(c => ({ id: c.id, kind: c.kind.value, frequency: c.frequency.value, group: c.group.value, on: c.on.checked, weak: c.weak.checked })) });
     if (!reply.error) { edited = false; cards = []; }
@@ -58,7 +58,7 @@ const LoRaDmr = (() => {
     if (!confirm("Aggiungo all'evento «" + state.event.name + "» tutte le radio delle reti civili ricevute nelle ultime 24 ore. Quelle che poi tacciono andranno in allarme, anche se le hanno solo spente. Continuare?")) return;
     $("dmr-all").disabled = true;
     const reply = await post({ action: "all" });
-    $("dmr-all-message").textContent = reply.error || (reply.count === 1 ? "Aggiunta 1 radio." : "Aggiunte " + reply.count + " radio.");
+    $("dmr-all-message").textContent = reply.error || (reply.count === 1 ? "Aggiunta 1 radio" : "Aggiunte " + reply.count + " radio") + " delle reti civili." + (state.dmr.networks.some(n => n.kind === "ham") ? " Quelle radioamatoriali si aggiungono una per una." : "");
     $("dmr-all").disabled = false;
   };
 

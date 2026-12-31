@@ -371,6 +371,10 @@ class DmrTest(unittest.TestCase):
         hub.change_dmr_name(1, "4", "IZ0XYZ")
         self.assertEqual(hub.dmr_all_in_event(), 3)
         self.assertEqual(hub.event.members, ["IU0ABC", "N1CALL", "DMR2", "DMR3", "IZ0XYZ"])  # non quella di ieri
+        hub, hear = self.hub("ham")
+        hear("2", 43.0)  # rete radioamatoriale: può essere un estraneo
+        with self.assertRaisesRegex(ValueError, "radioamatoriali si aggiungono una per una"):
+            hub.dmr_all_in_event()
 
     def test_radioid(self):
         with tempfile.TemporaryDirectory() as folder:
