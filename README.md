@@ -1,7 +1,7 @@
 # LoRa-Commander
 
 Programma per Raspberry Pi che riunisce in un solo posto più schede LoRa con firmware diversi
-(MeshCom, Meshtastic, VoLoRa, LoRa APRS e altri), collegate via USB, rete, Bluetooth o Wi-Fi.
+(MeshCom, VoLoRa, LoRa APRS e altri), collegate via USB, rete, Bluetooth o Wi-Fi.
 
 **Stato: prima versione.** C'è il driver **MeshCom**, in rete (Wi-Fi) e via Bluetooth, provato solo contro un nodo finto:
 **non ancora con una scheda vera**. Gli altri firmware sono solo simulati. Su un Raspberry Pi 4 è stato provato
