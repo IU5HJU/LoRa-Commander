@@ -226,7 +226,7 @@ Con Dire Wolf e una scheda audio (SCU-17 o simile) le stazioni APRS ricevute com
 Con una chiavetta RTL-SDR e dsd-fme si vedono sulla mappa le radio DMR del proprio gruppo che trasmettono la posizione (Motorola e, con una patch, Hytera), anche su più frequenze. Frequenze e nomi dei gruppi
 si scrivono nella pagina **Motore**. Solo ricezione, senza voce: istruzioni e limiti in [docs/dmr.md](docs/dmr.md).
 
-La patch di dsd-fme per le radio Hytera e il ricevitore per i segnali deboli si usano anche da soli: [docs/hytera.md](docs/hytera.md), [in English](docs/hytera.en.md).
+La patch di dsd-fme per le radio Hytera e il ricevitore per i segnali deboli si usano anche da soli: [HYTERA_GPS_Decoder](https://github.com/IU5HJU/HYTERA_GPS_Decoder).
 
 ## La mappa
 

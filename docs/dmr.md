@@ -41,7 +41,7 @@ Poi in **Motore** si mette la spunta **Segnale debole o radio Hytera** su quella
 Provato con radio Hytera vere, attraverso un ripetitore ricevuto al limite. Radio a radio, senza ripetitore, `dmr-ricevi` non riceve.
 La pagina **Motore** dice quante risposte arrivano senza GPS agganciato e quali tipi di messaggio non si leggono. Le posizioni cifrate non si leggono.
 
-Formato, misure, prova senza radio e uso fuori da LoRa-Commander: **[docs/hytera.md](hytera.md)**.
+Formato, misure, prova senza radio e uso fuori da LoRa-Commander: **[HYTERA_GPS_Decoder](https://github.com/IU5HJU/HYTERA_GPS_Decoder)**. Patch, `dmr-ricevi.c` e `hytera_prova.py` sono gli stessi in `tools/`.
 
 Per controllare la ricezione si avvia dsd-fme a mano, con LoRa-Commander fermo (la frequenza è un esempio):
 
