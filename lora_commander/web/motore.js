@@ -91,9 +91,9 @@ async function loop() {
   try {
     const r = await fetch("api/state?internet=1");
     if (!r.ok) throw new Error();
-    state = await r.json(); show();
+    state = await r.json(); LoRaBar.show(state); show();
     $("alert").textContent = "";
-  } catch (e) { $("alert").textContent = "Il programma non risponde."; }
+  } catch (e) { LoRaBar.lost(); $("alert").textContent = "Il programma non risponde."; }
   setTimeout(loop, 5000);
 }
 addEventListener("DOMContentLoaded", loop);  // dopo dmr.js

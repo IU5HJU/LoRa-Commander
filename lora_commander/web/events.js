@@ -114,7 +114,8 @@ window.EventPanel = function ($, el, changed) {
       event = s.event;
       bridge(s);
       // Si ridisegna solo se cambia qualcosa di visibile: i tempi sono in minuti.
-      const rows = event ? event.members.map(call => member(call, s)) : [];
+      const order = ["alarm", "warn", "unknown"], rank = c => { const i = order.indexOf(event.levels[c]); return i < 0 ? order.length : i; };  // prima chi ha bisogno
+      const rows = event ? [...event.members].sort((a, b) => rank(a) - rank(b)).map(call => member(call, s)) : [];
       const quiet = level => (event ? event.members : []).filter(c => event.levels[c] === level).map(c => { const last = Math.max(event.contacts[c] || 0, event.online[c] || 0); return LoRaText.member(s, c) + " (" + (last ? LoRaMap.age(s.now - last) : "mai sentito") + ")"; });
       const silent = [["alarm", s.settings.silence_alarm], ["warn", s.settings.silence_warn]].map(([level, after]) => [level, after, quiet(level)]).filter(x => x[2].length);
       const now = JSON.stringify([event && [event.id, event.name, event.blocked, event.days.length], silent, rows.map(r => r.textContent + r.firstChild.className), s.past_events]);

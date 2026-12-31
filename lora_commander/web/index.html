@@ -8,7 +8,12 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><div class="wrap"><h1>LoRa-Commander</h1><div class="tools"><a href="motore" class="button label" id="summary" title="Schede, stazioni ascoltate e meteo ricevuto">Motore</a><button type="button" id="settings-open" class="label" aria-label="Impostazioni">⚙ <span>Impostazioni</span></button></div></div></header>
+<header>
+  <a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="3.2" fill="currentColor"/><path d="M10.3 21.7a8 8 0 0 1 0-11.4M21.7 10.3a8 8 0 0 1 0 11.4M6 26a14 14 0 0 1 0-20M26 6a14 14 0 0 1 0 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><h1>LoRa-Commander</h1></a>
+  <nav aria-label="Pagine"><a href="./" aria-current="page">Mappa</a><a href="motore">Motore</a></nav>
+  <div id="bar-event" hidden><span id="bar-event-name"></span><span id="bar-event-state"></span></div>
+  <div class="status"><span id="bar-radio" class="state" role="img"><i></i><b>Schede</b> <span id="bar-radio-text">…</span></span><span id="bar-net" class="state" role="img"><i></i><span id="bar-net-text">Internet</span></span><span id="bar-clock">--:--</span><button type="button" id="settings-open" aria-label="Impostazioni" title="Impostazioni">⚙</button></div>
+</header>
 <dialog id="settings" aria-labelledby="settings-title">
   <form id="settings-form" novalidate>
     <h2 id="settings-title">Impostazioni</h2>
@@ -104,7 +109,6 @@
     <div id="alert" role="alert"></div>
     <div id="engine-note" class="label" role="alert"></div>
     <section id="weather-section" hidden><h2>Meteo: situazioni da guardare</h2><div class="panel rows" id="weather-list"></div></section>
-    <section id="lost-section" hidden><h2>Terremoti e vulcani senza posizione</h2><div class="panel rows" id="lost-list"></div></section>
     <section>
       <h2>Evento</h2>
       <div id="event-error" role="alert"></div>
@@ -166,6 +170,7 @@
         <div id="messages"></div>
       </div>
     </section>
+    <section id="lost-section" hidden><h2>Terremoti e vulcani senza posizione</h2><div class="panel rows" id="lost-list"></div></section>
     <section id="river-section"><h2>Fiumi</h2>
       <div class="label muted" id="river-note"></div>
       <div class="label" id="river-follow"></div>
@@ -181,6 +186,7 @@
     </section>
   </div>
 </main>
+<script src="bar.js"></script>
 <script src="vector.js"></script>
 <script src="texts.js"></script>
 <script src="tracks.js"></script>
@@ -278,8 +284,7 @@ function showMessages(list, names, hidden) {
 
 function show(s) {
   const names = Object.fromEntries(s.boards.map(b => [b.id, b.name]));
-  const up = s.boards.filter(b => b.status === "online").length;
-  $("summary").textContent = "Motore · " + up + " di " + s.boards.length + " schede online";
+  LoRaBar.show(s);
   // Il dettaglio sta nella pagina Motore: qui si dicono solo i problemi.
   const copy = s.backup, troubles = s.boards.filter(b => b.status !== "online" && !(b.internet && s.net.ok === false)).map(b => "scheda «" + b.name + "» non collegata" + (b.error ? ": " + b.error : "") + (b.last_contact ? ", ultimo dato " + LoRaMap.age(s.now - b.last_contact) : ""));
   if (LoRaText.backupLate(s)) troubles.push("copia su chiavetta: " + (copy.message || "") + (copy.time ? (copy.message ? ", " : "") + "l'ultima è di " + LoRaMap.age(s.now - copy.time) : ""));
@@ -389,7 +394,7 @@ async function refresh() {
     if (turn !== asked) return;  // nel frattempo i filtri sono cambiati: vale la richiesta più recente
     LoRaText.meet(state); show(state);
     if (lost) { lost = false; $("alert").textContent = ""; }
-  } catch (e) { lost = true; $("alert").textContent = "Il programma non risponde."; }
+  } catch (e) { lost = true; LoRaBar.lost(); $("alert").textContent = "Il programma non risponde."; }
 }
 async function loop() { await refresh(); setTimeout(loop, 2000); }
 

@@ -8,11 +8,20 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><div class="wrap"><h1>Motore</h1><div class="tools"><a href="./" class="button label">← Mappa e operatori</a></div></div></header>
+<header>
+  <a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="3.2" fill="currentColor"/><path d="M10.3 21.7a8 8 0 0 1 0-11.4M21.7 10.3a8 8 0 0 1 0 11.4M6 26a14 14 0 0 1 0-20M26 6a14 14 0 0 1 0 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><h1>LoRa-Commander</h1></a>
+  <nav aria-label="Pagine"><a href="./">Mappa</a><a href="motore" aria-current="page">Motore</a></nav>
+  <div id="bar-event" hidden><span id="bar-event-name"></span><span id="bar-event-state"></span></div>
+  <div class="status"><span id="bar-radio" class="state" role="img"><i></i><b>Schede</b> <span id="bar-radio-text">…</span></span><span id="bar-net" class="state" role="img"><i></i><span id="bar-net-text">Internet</span></span><span id="bar-clock">--:--</span></div>
+</header>
 <main class="engine">
-  <div class="label muted">Che cosa riceve il sistema. Qui non suona nessun avviso: per quelli serve la pagina principale aperta.</div>
+  <div id="engine-tabs" role="group" aria-label="Parti della pagina Motore"></div>
   <div id="alert" role="alert"></div>
+  <div data-page="stato" data-title="Stato">
   <section><h2>Schede</h2><div id="boards" class="boards"></div></section>
+  <section><h2>Archivio e fonti Internet</h2><div class="panel rows" id="sources"></div></section>
+  </div>
+  <div data-page="radio" data-title="Radio">
   <section><h2>Radio APRS</h2><div class="panel rows" id="radio"></div></section>
   <section id="beacon" hidden><h2>Beacon di posizione APRS</h2>
     <div class="label muted">Dice sulla radio APRS dove siamo e su quale frequenza ascoltiamo. Chi lo riceve con una radio Yaesu o Kenwood adatta può passare su quella frequenza con il tasto QSY o TUNE.</div>
@@ -85,10 +94,12 @@
         <div class="volume"><input type="range" id="b-volume" min="0" max="100" step="1" aria-label="Volume di uscita verso la radio dei bollettini"><output id="b-volume-text"></output></div>
         <h3>Righe di Dire Wolf</h3><pre id="b-log" tabindex="0" aria-label="Ultime righe del modem dei bollettini"></pre></div>
     </details></section>
+  </div>
+  <div data-page="dmr" data-title="DMR">
   <section><h2>Radio DMR</h2>
     <div class="label muted">Posizioni delle radio del gruppo, Motorola (LRRP) e Hytera, ricevute con la chiavetta SDR. La voce non si ascolta e non si registra.</div>
     <div id="dmr-state" class="verdict" role="status"></div>
-    <form id="dmr-form">
+    <form id="dmr-form" class="framed">
       <div id="dmr-networks" class="cat"></div>
       <label class="alarm-option"><input type="checkbox" id="dmr-on"> <span>Ricezione DMR accesa</span></label>
       <div class="tools"><button type="submit" id="dmr-save">Salva</button><button type="button" id="dmr-new" class="quiet">Aggiungi una frequenza</button><span id="dmr-message" class="label" role="alert"></span></div>
@@ -97,7 +108,8 @@
     <div class="label muted" id="dmr-note"></div>
     <div class="tools"><button type="button" id="dmr-all" class="quiet">Aggiungi all'evento tutte le radio ricevute</button><span id="dmr-all-message" class="label" role="alert"></span></div>
     <div id="dmr-radios"></div></section>
-  <section><h2>Archivio e fonti Internet</h2><div class="panel rows" id="sources"></div></section>
+  </div>
+  <div data-page="dati" data-title="Dati ricevuti">
   <div class="tools">
     <input id="search" type="search" placeholder="Cerca stazione, luogo, strada o vulcano" aria-label="Cerca" autocomplete="off">
     <select id="origin" aria-label="Provenienza"><option value="radio">Solo via radio</option><option value="all">Radio e Internet</option></select>
@@ -107,6 +119,8 @@
   <section><h2>Vulcani</h2><div class="label muted" id="volcanoes-note"></div><div class="panel rows" id="volcanoes"></div></section>
   <section><h2>Strade</h2><div class="label muted" id="roads-note"></div><div class="panel rows" id="roads"></div></section>
   <section><h2>Stazioni ascoltate</h2><div class="label muted" id="nodes-note"></div><div class="panel rows" id="nodes"></div></section>
+  </div>
+  <div class="label muted foot">Qui non suona nessun avviso: per quelli serve la pagina Mappa aperta.</div>
 </main>
 <dialog id="tuning" aria-labelledby="tuning-title">
   <div class="head"><h2 id="tuning-title">Taratura e debug della radio</h2><button type="button" id="tuning-close" class="quiet">Chiudi</button></div>
@@ -149,6 +163,7 @@
   <h3>Righe di Dire Wolf</h3>
   <pre id="radio-log" tabindex="0" aria-label="Ultime righe di Dire Wolf"></pre>
 </dialog>
+<script src="bar.js"></script>
 <script src="texts.js"></script>
 <script src="motore.js"></script>
 <script src="bulletins.js"></script>
