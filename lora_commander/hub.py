@@ -349,7 +349,7 @@ class Hub:
         return f"{call}-{alone}" if call and not (event and alone in event.members) else alone
 
     def change_dmr(self, data: dict) -> None:
-        """Le reti da ricevere. Chi manca dall'elenco si toglie."""
+        """Le reti da ricevere. Chi manca dall'elenco si toglie. Le radio di una rete che si spegne escono dalla mappa e dall'evento."""
         with self.dmr_lock:
             old, new = self.dmr, dmr.checked(self.dmr, data)
             if new["on"] and not dmr.program():
@@ -373,6 +373,18 @@ class Hub:
                         self.nodes.setdefault((node.board_id, node.node_id, node.internet), node)
                 self._name_dmr()
             self._start_dmr()
+            still = {n["id"] for n in new["networks"] if new["on"] and n["on"]}
+            self._dmr_out([n for n in old["networks"] if old["on"] and n["on"] and n["id"] not in still])
+
+    def _dmr_out(self, networks: List[dict]) -> None:
+        """Toglie dall'evento le radio di queste reti. Restano i radioamatori, che si sentono anche in altri modi, e le radio che riceve l'altra postazione."""
+        with self.lock:
+            event = self.event
+            told = {bridge_data.radio_key(n.node_id) for n in self.nodes.values() if n.network == BRIDGE}
+            found = [(c, DMR.fullmatch(c)) for c in event.members] if event else []
+            calls = [c for c, radio in found if radio and c not in told and any(dmr.member(n, radio[1]) == c for n in networks)]
+        if calls:
+            self.change_event("remove", event.id, calls=" ".join(calls))
 
     def _dmr_boards(self, present: Dict[str, Board]) -> Dict[str, Board]:
         """Una scheda per ogni rete da ricevere; quelle rimaste uguali conservano i loro conteggi."""

@@ -318,6 +318,27 @@ class DmrTest(unittest.TestCase):
         self.assertEqual([x["action"] for x in hub.store.event_steps(number)], ["open", "radio", "radio_off", "add", "radio", "remove", "add"])
         self.assertTrue(hub.report(number)[1])
 
+    def test_a_group_switched_off_leaves_map_and_event(self):
+        hub, hear = self.hub(calls="N1CALL DMR1 DMR2 DMR1G2")
+        hub._start_dmr = lambda: None
+        hub.change_dmr_name(1, "3", "IZ0XYZ")
+        hub.change_event("add", hub.event.id, calls="IZ0XYZ")
+        for radio in "123":
+            hear(radio, 43.0)
+        hear("1", 43.0, board="dmr-2")
+        rows = lambda *on: [{"id": n["id"], "kind": n["kind"], "frequency": n["frequency"], "group": n["group"], "on": n["id"] in on} for n in hub.dmr["networks"]]
+        with mock.patch("lora_commander.dmr.program", return_value="x"):
+            hub.change_dmr({"on": True, "networks": rows(2)})
+            s = hub.snapshot()
+            self.assertEqual((s["event"]["members"], [n["board_id"] for n in s["nodes"]]), (["N1CALL", "DMR1G2", "IZ0XYZ"], ["dmr-2"]))
+            self.assertNotIn("alarm", s["event"]["levels"].values())
+            hub.change_dmr({"on": True, "networks": rows(1, 2)})
+            self.assertEqual(len(hub.snapshot()["nodes"]), 4)  # con l'ultima posizione dall'archivio
+            self.assertEqual(hub.dmr_all_in_event(), 2)
+            self.assertEqual(set(hub.event.members), {"N1CALL", "DMR1", "DMR2", "DMR1G2", "IZ0XYZ"})
+            hub.change_dmr({"on": False, "networks": rows(1, 2)})  # ricezione tutta spenta
+            self.assertEqual(hub.event.members, ["N1CALL", "IZ0XYZ"])
+
     def test_all_received(self):
         hub, hear = self.hub()
         with self.assertRaisesRegex(ValueError, "nessuna radio"):

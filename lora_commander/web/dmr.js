@@ -27,7 +27,7 @@ const LoRaDmr = (() => {
     });
     c.priority.title = "Con meno chiavette che frequenze si ripassa da qui a ogni salto"; c.priority.disabled = n.id === null;
     c.drop = button("Togli", () => {
-      if (c.id !== null && !confirm("Togliere la frequenza di «" + c.group.value + "» e i nomi delle sue radio? Vale quando premi Salva. Le sue radio nell'evento andranno in allarme di silenzio.")) return;
+      if (c.id !== null && !confirm("Togliere la frequenza di «" + c.group.value + "» e i nomi delle sue radio? Vale quando premi Salva. Le sue radio spariranno dalla mappa e dall'evento.")) return;
       cards = cards.filter(o => o !== c); touch(); place();
     });
     c.box = el("fieldset", "", c.legend, el("label", "label", "Frequenza in MHz", c.frequency), el("label", "label", "Nome del gruppo", c.group), el("label", "label", "Rete", c.kind),
@@ -46,7 +46,7 @@ const LoRaDmr = (() => {
     if (busy) return;
     const on = $("dmr-on").checked, heard = new Set(on ? cards.filter(c => c.on.checked).map(c => c.id) : []);
     const lost = !state.event ? 0 : state.dmr.networks.filter(n => state.dmr.on && n.on && !heard.has(n.id)).flatMap(n => Object.values(n.radios)).filter(r => state.event.members.includes(r.member)).length;
-    if (lost && !confirm("Nell'evento ci sono " + lost + " radio di una rete che smetti di ricevere: andranno in allarme di silenzio. Continuare?")) return;
+    if (lost && !confirm("Nell'evento ci sono " + lost + " radio di una rete che smetti di ricevere: spariranno dalla mappa e dall'evento. Quando la riaccendi puoi rimetterle con «Aggiungi all'evento tutte le radio ricevute». Continuare?")) return;
     busy = true; $("dmr-save").disabled = true; $("dmr-message").textContent = "Salvo…";
     const reply = await post({ action: "receive", on, networks: cards.map(c => ({ id: c.id, kind: c.kind.value, frequency: c.frequency.value, group: c.group.value, on: c.on.checked })) });
     if (!reply.error) { edited = false; cards = []; }
