@@ -232,6 +232,10 @@ Con Dire Wolf e una scheda audio (SCU-17 o simile) le stazioni APRS ricevute com
 
 ## Radio DMR con una chiavetta SDR
 
+La funzione DMR è nata per mostrare sulla mappa la posizione delle radio DMR radioamatoriali Motorola (e compatibili) e Hytera.
+Il campo della frequenza è libero: in caso di emergenza, la funzione può essere usata anche per localizzare sulla mappa le radio di reti civili.
+Chi la usa è tenuto a rispettare le norme in vigore e ad avere le autorizzazioni necessarie. L'autore declina ogni responsabilità per l'uso che ne viene fatto.
+
 Con una chiavetta RTL-SDR e dsd-fme si vedono sulla mappa le radio DMR del proprio gruppo che trasmettono la posizione (Motorola e, con una patch, Hytera), anche su più frequenze. Frequenze e nomi dei gruppi
 si scrivono nella pagina **Motore**. Solo ricezione, senza voce: istruzioni e limiti in [docs/dmr.md](docs/dmr.md).
 

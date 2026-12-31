@@ -1,5 +1,9 @@
 # Posizioni delle radio DMR con una chiavetta SDR
 
+La funzione DMR è nata per mostrare sulla mappa la posizione delle radio DMR radioamatoriali Motorola (e compatibili) e Hytera.
+Il campo della frequenza è libero: in caso di emergenza, la funzione può essere usata anche per localizzare sulla mappa le radio di reti civili.
+Chi la usa è tenuto a rispettare le norme in vigore e ad avere le autorizzazioni necessarie. L'autore declina ogni responsabilità per l'uso che ne viene fatto.
+
 Con una chiavetta RTL-SDR si vedono sulla mappa le radio DMR del proprio gruppo che trasmettono la posizione: Motorola (LRRP) e,
 con la [patch](../tools/dsd-fme-hytera.patch) qui sotto, Hytera (Location Protocol).
 Solo ricezione: la voce non si ascolta e non si registra, e non si trasmette nulla.
@@ -56,8 +60,8 @@ Se le radio trasmettono la posizione ma `posizioni.txt` resta vuoto, serve `dmr.
 Nella pagina **Motore**, sezione **Radio DMR**, c'è una scheda per ogni frequenza, fino a 10; **Aggiungi una frequenza** ne prepara un'altra.
 Ognuna ha la sua **frequenza in MHz** (campo libero, da 24 a 1766), il suo **nome del gruppo** (campo libero), i suoi nomi delle radio e il tipo di rete:
 
-- **Civile**: è quella normale. Le radio non sono di nessun radioamatore e contano con il loro ID.
-- **Radioamatoriale**: per i casi eccezionali. Gli ID che sono nell'elenco di RadioID si abbinano da soli al loro nominativo.
+- **Civile**: è la scelta di partenza. Le radio non sono di nessun radioamatore e contano con il loro ID.
+- **Radioamatoriale**: per le reti di radioamatori. Gli ID che sono nell'elenco di RadioID si abbinano da soli al loro nominativo.
 
 La spunta **Da ricevere** esclude una frequenza senza perdere i suoi nomi. Le scelte restano anche dopo un riavvio.
 
