@@ -73,9 +73,9 @@ class DmrTest(unittest.TestCase):
     def test_settings(self):
         row = {"id": 1, "kind": "civil", "frequency": " 446,00625 ", "group": "  Gruppo   A ", "on": True}
         start = {**dmr.DEFAULT, "networks": [{**dmr.FIRST, "radios": {"1": "Alfa"}, "priority": True}]}
-        new = dmr.checked(start, {"on": True, "networks": [row, {**row, "id": None, "frequency": "150.0125", "group": "B"}]})
-        self.assertEqual(new["networks"], [{"id": 1, "kind": "civil", "frequency": 446.00625, "group": "Gruppo A", "on": True, "priority": True, "radios": {"1": "Alfa"}},
-                                           {"id": 2, "kind": "civil", "frequency": 150.0125, "group": "B", "on": True, "priority": False, "radios": {}}])
+        new = dmr.checked(start, {"on": True, "networks": [row, {**row, "id": None, "frequency": "150.0125", "group": "B", "weak": True}]})
+        self.assertEqual(new["networks"], [{"id": 1, "kind": "civil", "frequency": 446.00625, "group": "Gruppo A", "on": True, "weak": False, "priority": True, "radios": {"1": "Alfa"}},
+                                           {"id": 2, "kind": "civil", "frequency": 150.0125, "group": "B", "on": True, "weak": True, "priority": False, "radios": {}}])
         again = dmr.checked(new, {"on": True, "networks": [row, {**row, "id": None, "frequency": "150", "group": "C"}]})
         self.assertEqual([n["id"] for n in again["networks"]], [1, 3])  # il numero di una rete tolta non si riusa
         for wrong in ([], [row] * 11, [{**row, "frequency": "", }], [{**row, "kind": "x"}], [{**row, "on": 1}], [{**row, "id": 7}], [row, {**row, "id": None, "group": "B"}], [row, {**row, "id": None, "frequency": "150"}],
@@ -317,6 +317,26 @@ class DmrTest(unittest.TestCase):
         self.assertEqual({p["station"] for p in hub.store.event_positions(number)}, {"IU0ABC-DMR1234", "DMR1234", "IZ0XYZ-DMR1234"})
         self.assertEqual([x["action"] for x in hub.store.event_steps(number)], ["open", "radio", "radio_off", "add", "radio", "remove", "add"])
         self.assertTrue(hub.report(number)[1])
+
+    def test_weak_signal_chain(self):
+        """Con «segnale debole» passano tre programmi, e alla fine si fermano tutti."""
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in (("rtl_sdr", "echo $$ >> {0}/pids; echo \"$@\" > {0}/tuned; exec sleep 60"), ("dmr-ricevi", "echo $$ >> {0}/pids; printf '{1}\\n' >> \"$2\"; exec cat"),
+                               ("dsd-fme", "echo $$ >> {0}/pids; exec cat")):
+                path = Path(folder) / name
+                path.write_text("#!/bin/sh\n" + text.format(folder, GOOD.replace("\t", "\\t")) + "\n")
+                path.chmod(0o755)
+            driver, sink, stop = DmrDriver("dmr", {"frequency": 446.0, "weak": True}), mock.Mock(), threading.Event()
+            with mock.patch("lora_commander.dmr.program", lambda name="dsd-fme": str(Path(folder) / name)), mock.patch.dict(os.environ, PATH=folder + ":" + os.environ["PATH"]):
+                thread = threading.Thread(target=driver.listen, args=(sink, 0, stop, lambda: False))
+                thread.start()
+                wait_for(lambda: driver.fixes == 1)
+                stop.set()
+                thread.join(8)
+            self.assertFalse(thread.is_alive())
+            self.assertIn("-f 446050000 -s 240000 -g 49", (Path(folder) / "tuned").read_text())
+            for pid in (Path(folder) / "pids").read_text().split():
+                self.assertFalse(Path("/proc", pid).exists() and "Z" not in Path("/proc", pid, "stat").read_text().split(")")[1][:3])
 
     def test_a_group_switched_off_leaves_map_and_event(self):
         hub, hear = self.hub(calls="N1CALL DMR1 DMR2 DMR1G2")

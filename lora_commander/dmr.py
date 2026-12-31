@@ -16,7 +16,7 @@ from typing import List, Optional
 # Ogni rete ha la sua frequenza, il suo gruppo e i suoi nomi. Quelle civili sono le normali, le radioamatoriali un caso eccezionale.
 KINDS = ("civil", "ham")
 MOST = 10  # reti
-FIRST = {"id": 1, "kind": "civil", "frequency": None, "group": "GRUPPO 1", "on": True, "priority": False, "radios": {}}  # radios: ID -> nome
+FIRST = {"id": 1, "kind": "civil", "frequency": None, "group": "GRUPPO 1", "on": True, "weak": False, "priority": False, "radios": {}}  # radios: ID -> nome; weak: segnale debole o radio Hytera
 DEFAULT = {"on": False, "next": 2, "networks": [FIRST]}  # next: i numeri delle reti tolte non si riusano, stanno nei registri
 CALL = re.compile(r"(?:[A-Z]{1,2}|[A-Z][0-9]|[0-9][A-Z])[0-9][A-Z]{2,4}")  # nominativo di una persona: IU5ABC, I5ABC, 9A1AB
 NAME = 8  # caratteri del nome accanto all'ID
@@ -37,10 +37,10 @@ class Fix:
     course: Optional[int]  # gradi
 
 
-def program() -> Optional[str]:
-    """Dov'è dsd-fme: nel sistema, o compilato come dice docs/dmr.md."""
-    own = Path.home() / "dsd-fme/inst/bin/dsd-fme"
-    return shutil.which("dsd-fme") or (str(own) if own.is_file() else None)
+def program(name: str = "dsd-fme") -> Optional[str]:
+    """Dov'è dsd-fme, o dmr-ricevi: nel sistema, o compilato come dice docs/dmr.md."""
+    own = Path.home() / "dsd-fme/inst/bin" / name
+    return shutil.which(name) or (str(own) if own.is_file() else None)
 
 
 def board_id(network: dict) -> str:
@@ -61,7 +61,7 @@ def load(saved: Optional[dict]) -> dict:
     """Impostazioni dall'archivio, anche di quando la rete era una, o una civile e una radioamatoriale."""
     saved = saved or {}
     if "networks" in saved:
-        return {**DEFAULT, **saved}
+        return {**DEFAULT, **saved, "networks": [{**FIRST, **n} for n in saved["networks"]]}
     if "group" in saved:  # la prima versione: una rete sola, con i nomi in due forme diverse
         radios = {k: r.get("name") or r.get("call", "") for k, r in (saved.get("radios") or {}).items()} or dict(saved.get("names") or {})
         saved = {"on": saved.get("on"), "civil": {"frequency": saved.get("frequency"), "group": saved["group"], "radios": radios}}
@@ -82,7 +82,7 @@ def checked(current: dict, data: dict) -> dict:
         group, text = " ".join(row["group"].split()), str(row["frequency"] or "").strip().replace(",", ".")
         if not 1 <= len(group) <= 40:
             raise ValueError("il nome del gruppo deve avere da 1 a 40 caratteri")
-        if row["kind"] not in KINDS or type(row["on"]) is not bool:
+        if row["kind"] not in KINDS or type(row["on"]) is not bool or type(row.get("weak", False)) is not bool:
             raise ValueError(f"{group}: impostazioni non valide")
         frequency = None
         if text:
@@ -96,7 +96,7 @@ def checked(current: dict, data: dict) -> dict:
             if row.get("id") is not None:
                 raise ValueError(f"{group}: questa frequenza è già stata tolta, ricarica la pagina")
             old, upcoming = {**FIRST, "id": upcoming, "radios": {}}, upcoming + 1
-        new.append({**old, "kind": row["kind"], "frequency": frequency, "group": group, "on": row["on"]})
+        new.append({**old, "kind": row["kind"], "frequency": frequency, "group": group, "on": row["on"], "weak": row.get("weak", old["weak"])})
     used = [n["frequency"] for n in new if n["on"] and n["frequency"]]
     if len(set(used)) < len(used):
         raise ValueError("la stessa frequenza è scritta due volte")

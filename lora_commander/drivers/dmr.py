@@ -7,6 +7,8 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shlex
+import signal
 import subprocess
 import tempfile
 import threading
@@ -18,7 +20,8 @@ from .. import dmr
 from ..model import Node
 from .base import Driver
 
-GAIN = 38
+GAIN, WEAK_GAIN = 38, 49  # con segnale forte e debole
+ASIDE = 0.05  # MHz: con dmr-ricevi la chiavetta si sintonizza accanto, perché al centro ha un disturbo suo
 START_SECONDS = 4.0
 ROUNDS = 2  # giri di interrogazione prima di cambiare frequenza
 QUIET = 60.0  # secondi senza segnale DMR: si passa oltre. Una rete vera tace anche 26 secondi fra una radio e l'altra
@@ -55,7 +58,7 @@ class DmrDriver(Driver):
 
     def __init__(self, board_id: str, options: dict):
         super().__init__(board_id, options)
-        self.frequency = options["frequency"]
+        self.frequency, self.weak = options["frequency"], bool(options.get("weak"))
         self.fixes = self.discarded = self.visits = 0
         self.blank = 0  # radio Hytera che rispondono senza GPS agganciato
         self.unread: Dict[str, int] = {}  # messaggi Hytera di altri tipi: tipo -> quanti
@@ -81,6 +84,13 @@ class DmrDriver(Driver):
         if not program:
             raise OSError("dsd-fme non è installato: le istruzioni sono in docs/dmr.md")
         # -o null e -V 0: la voce non si riproduce e non si salva
+        if self.weak:
+            receive = dmr.program("dmr-ricevi")
+            if not receive:
+                raise OSError("dmr-ricevi non è installato: le istruzioni sono in docs/dmr.md")
+            chain = (["rtl_sdr", "-d", str(dongle), "-f", str(round((self.frequency + ASIDE) * 1e6)), "-s", "240000", "-g", str(WEAK_GAIN), "-"],
+                     [receive, "-L", output], [program, "-fs", "-i", "-", "-o", "null", "-V", "0", "-L", output])
+            return ["sh", "-c", " | ".join(shlex.join(c) for c in chain)]
         return [program, "-fs", "-i", f"rtl:{dongle}:{self.frequency:.6f}M:{GAIN}:0:12:0:2", "-o", "null", "-V", "0", "-L", output]
 
     def listen(self, sink, dongle: int, stop: threading.Event, others) -> None:
@@ -89,7 +99,7 @@ class DmrDriver(Driver):
         self._requests, self._answers, self._last, self.rounds = dmr.Rounds(), dmr.Rounds(), b"", 0
         with tempfile.TemporaryDirectory(prefix="dmr-", dir=run if os.access(run, os.W_OK) else None) as folder:
             output = Path(folder) / "posizioni"
-            process = subprocess.Popen(self.command(str(output), dongle), cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            process = subprocess.Popen(self.command(str(output), dongle), cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True)
             reader = threading.Thread(target=self._listen, args=(process.stderr,), name="dmr-log", daemon=True)
             reader.start()
             started, begun, ready, told = time.monotonic(), time.time(), False, 0.0
@@ -112,15 +122,21 @@ class DmrDriver(Driver):
                         return
             finally:
                 self.listening = None
-                process.terminate()
-                try:
-                    process.wait(5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+                self._end(process, signal.SIGTERM)  # tutta la catena, non solo il primo programma
+                reader.join(5)  # finisce quando l'ultimo ha chiuso: solo allora la chiavetta è libera
+                if reader.is_alive() or process.poll() is None:
+                    self._end(process, signal.SIGKILL)
+                process.wait()
                 reader.join(5)
                 process.stderr.close()
                 self.collect(output, sink)
+
+    @staticmethod
+    def _end(process, how) -> None:
+        try:
+            os.killpg(process.pid, how)
+        except ProcessLookupError:
+            pass
 
     def _enough(self, seconds: float, silence: float) -> bool:
         empty = not (self._requests.any or self._answers.any)

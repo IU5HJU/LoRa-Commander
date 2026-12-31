@@ -19,6 +19,7 @@ const LoRaDmr = (() => {
     c.group = input(n.group, "Nome del gruppo", { maxLength: 40, required: true });
     c.kind = el("select"); c.kind.append(new Option("Civile", "civil"), new Option("Radioamatoriale", "ham")); c.kind.value = n.kind;
     c.on = el("input"); c.on.type = "checkbox"; c.on.checked = n.on;
+    c.weak = el("input"); c.weak.type = "checkbox"; c.weak.checked = n.weak;
     c.status = el("div", "label muted"); c.legend = el("legend", "", n.group || "Nuova frequenza");
     c.priority = button("Priorità", async () => {
       const reply = await post({ action: "priority", network: c.priority.getAttribute("aria-pressed") === "true" ? null : c.id });
@@ -31,7 +32,7 @@ const LoRaDmr = (() => {
       cards = cards.filter(o => o !== c); touch(); place();
     });
     c.box = el("fieldset", "", c.legend, el("label", "label", "Frequenza in MHz", c.frequency), el("label", "label", "Nome del gruppo", c.group), el("label", "label", "Rete", c.kind),
-      el("label", "alarm-option", c.on, el("span", "", "Da ricevere")), el("div", "tools", c.priority, c.drop), c.status);
+      el("label", "alarm-option", c.on, el("span", "", "Da ricevere")), el("label", "alarm-option", c.weak, el("span", "", "Segnale debole o radio Hytera")), el("div", "tools", c.priority, c.drop), c.status);
     press(c, n.priority);
     return c;
   }
@@ -39,7 +40,7 @@ const LoRaDmr = (() => {
   const place = () => { $("dmr-networks").replaceChildren(...cards.map(c => c.box)); for (const c of cards) c.drop.hidden = cards.length < 2; };
   $("dmr-form").addEventListener("input", touch);
   $("dmr-new").onclick = () => {
-    cards.push(card({ id: null, kind: "civil", frequency: null, group: "GRUPPO " + (cards.length + 1), on: true, priority: false })); touch(); place(); cards[cards.length - 1].frequency.focus();
+    cards.push(card({ id: null, kind: "civil", frequency: null, group: "GRUPPO " + (cards.length + 1), on: true, weak: false, priority: false })); touch(); place(); cards[cards.length - 1].frequency.focus();
   };
   $("dmr-form").onsubmit = async e => {
     e.preventDefault();
@@ -48,7 +49,7 @@ const LoRaDmr = (() => {
     const lost = !state.event ? 0 : state.dmr.networks.filter(n => state.dmr.on && n.on && !heard.has(n.id)).flatMap(n => Object.values(n.radios)).filter(r => state.event.members.includes(r.member)).length;
     if (lost && !confirm("Nell'evento ci sono " + lost + " radio di una rete che smetti di ricevere: spariranno dalla mappa e dall'evento. Quando la riaccendi puoi rimetterle con «Aggiungi all'evento tutte le radio ricevute». Continuare?")) return;
     busy = true; $("dmr-save").disabled = true; $("dmr-message").textContent = "Salvo…";
-    const reply = await post({ action: "receive", on, networks: cards.map(c => ({ id: c.id, kind: c.kind.value, frequency: c.frequency.value, group: c.group.value, on: c.on.checked })) });
+    const reply = await post({ action: "receive", on, networks: cards.map(c => ({ id: c.id, kind: c.kind.value, frequency: c.frequency.value, group: c.group.value, on: c.on.checked, weak: c.weak.checked })) });
     if (!reply.error) { edited = false; cards = []; }
     $("dmr-message").textContent = reply.error || "Salvato.";
     busy = false; $("dmr-save").disabled = false;
@@ -133,7 +134,7 @@ const LoRaDmr = (() => {
   return { show(s) {
     const d = s.dmr, active = d.networks.filter(n => d.on && n.on), radioid = d.radioid, box = $("dmr-networks");
     // dopo un salvataggio, o una modifica da un'altra postazione, le schede si rifanno; non sotto le dita
-    const saved = JSON.stringify([d.on, d.networks.map(n => [n.id, n.kind, n.frequency, n.group, n.on])]);
+    const saved = JSON.stringify([d.on, d.networks.map(n => [n.id, n.kind, n.frequency, n.group, n.on, n.weak])]);
     if (saved !== drawn && !edited && !busy && !box.contains(document.activeElement) || !cards.length) {
       drawn = saved; cards = d.networks.map(card); place(); $("dmr-on").checked = d.on;
     }

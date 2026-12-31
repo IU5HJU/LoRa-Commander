@@ -354,8 +354,10 @@ class Hub:
             old, new = self.dmr, dmr.checked(self.dmr, data)
             if new["on"] and not dmr.program():
                 raise ValueError("dsd-fme non è installato: le istruzioni sono in docs/dmr.md")
+            if new["on"] and any(n["on"] and n["weak"] for n in new["networks"]) and not dmr.program("dmr-ricevi"):
+                raise ValueError("per il segnale debole serve dmr-ricevi: le istruzioni sono in docs/dmr.md")
             self.store.save_settings({"dmr": new})
-            heard = [[(n["id"], n["frequency"]) for n in s["networks"] if s["on"] and n["on"]] for s in (old, new)]
+            heard = [[(n["id"], n["frequency"], n["weak"]) for n in s["networks"] if s["on"] and n["on"]] for s in (old, new)]
             if heard[0] == heard[1]:  # solo nomi, o reti che non si ricevono: la ricezione non si interrompe
                 with self.lock:
                     self.dmr = new
@@ -393,8 +395,8 @@ class Hub:
             if network["on"]:
                 key = dmr.board_id(network)
                 board = present.get(key)
-                if board is None or board.driver.frequency != network["frequency"]:
-                    board = Board(self, key, "", DmrDriver(key, {"frequency": network["frequency"], "doubt": self.dmr_doubt}))
+                if board is None or (board.driver.frequency, board.driver.weak) != (network["frequency"], network["weak"]):
+                    board = Board(self, key, "", DmrDriver(key, {"frequency": network["frequency"], "weak": network["weak"], "doubt": self.dmr_doubt}))
                 board.name = "DMR " + network["group"]
                 out[key] = board
         return out

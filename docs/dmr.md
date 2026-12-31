@@ -28,17 +28,25 @@ cmake -S src -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/ins
 Il programma lo cerca in `~/dsd-fme/inst/bin` o fra i comandi del sistema. Se dsd-fme era già installato senza la patch, spostare la cartella
 `~/dsd-fme` e ripetere i comandi.
 
-## Radio Hytera
+## Radio Hytera e segnali deboli
 
-dsd-fme da solo non legge le posizioni Hytera: la patch aggiunge la lettura del rapporto di posizione standard (`0xA002`), che finisce sulla mappa
-come quelle Motorola. Il pacchetto si riconosce dal suo contenuto e dal codice di controllo, qualunque intestazione lo porti.
+Per una frequenza con radio Hytera, o che si riceve appena, serve anche `dmr-ricevi`:
 
-**Non è ancora provata con una radio Hytera vera.** È provata con i pacchetti di esempio di [ok-dmrlib](https://github.com/OK-DMR/ok-dmrlib) e con trasmissioni
-DMR complete ma costruite al computer: 6 intestazioni diverse, anche mescolate a radio Motorola, che si leggono come prima, e con errori di ricezione.
-Gli altri tipi di messaggio (emergenza, rapporti a tempo o a condizione, con RSSI) non sono letti.
+```sh
+gcc -O3 -march=native -ffast-math -o ~/dsd-fme/inst/bin/dmr-ricevi ~/LoRa-Commander/tools/dmr-ricevi.c -lm
+```
 
-La pagina **Motore** dice quante risposte Hytera arrivano senza GPS agganciato, e quali tipi di messaggio non si leggono: con quel codice (per esempio `B003`) si
-può aggiungere la lettura. Le posizioni cifrate non si leggono.
+Poi in **Motore** si mette la spunta **Segnale debole o radio Hytera** su quella frequenza. Con un segnale forte conviene non metterla: dsd-fme da solo legge di più.
+
+- Filtra il segnale più stretto e lo passa a dsd-fme, che continua a leggere il resto.
+- Legge da solo i rapporti di posizione Hytera (`C003`), tenendo conto di quanto era incerto ogni simbolo e completando un messaggio con la sua ripetizione.
+
+**Provato con radio Hytera vere**, attraverso un ripetitore ricevuto al limite (circa 8 dB sul fondo): i messaggi completi superano tutti il CRC DMR e il controllo Hytera.
+Con lo stesso segnale dsd-fme da solo non riceveva nulla. Funziona con i ripetitori; radio a radio, senza ripetitore, no.
+
+La [patch](../tools/dsd-fme-hytera.patch) di dsd-fme legge invece il rapporto standard (`0xA002`), provato solo con trasmissioni costruite al computer.
+Gli altri tipi di messaggio (emergenza, rapporti con RSSI) non sono letti: la pagina **Motore** ne dice il codice, per esempio `B003`, e quante risposte arrivano senza
+GPS agganciato. Le posizioni cifrate non si leggono.
 
 Per controllare la ricezione si avvia dsd-fme a mano, con LoRa-Commander fermo (la frequenza è un esempio):
 
