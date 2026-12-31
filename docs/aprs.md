@@ -253,5 +253,6 @@ passarci. Il formato è quello della [specifica APRS](http://www.aprs.org/info/f
 - Il beacon parte da solo, quindi **non vale come contatto** dell'operatore con lo stesso nominativo.
 - Chiunque può leggerlo, e un iGate che lo sente lo pubblica su Internet, anche se qui Internet è spento.
 
-**Stato:** formato confrontato con quello ricevuto da un Yaesu FTM-400 vero; pagina e invio provati con una radio finta. **Non ancora provati** in aria, né il
-tasto QSY di una radio che lo riceve.
+**Stato:** provato in aria il 31 dicembre 2026: il beacon è stato ripetuto da un digipeater e uno Yaesu ha preso con il tasto QSY la frequenza simplex.
+**Lo spostamento non è stato applicato** nella prova a 145,500 MHz con +0,6: da rifare con le coppie di un ripetitore vero (così trasmetterebbe a 146,100, fuori
+dalla banda europea). I manuali APRS di FTM-200 e FTM-350 dicono solo che il QSY imposta la frequenza, senza parlare di tono e spostamento.
