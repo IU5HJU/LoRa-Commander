@@ -17,21 +17,34 @@ window.EventPanel = function ($, el, changed) {
     b.type = "button"; b.onclick = ev => { ev.stopPropagation(); action(); };
     return b;
   }
-  // Un operatore per riga: ultimo contatto, posizione in mappa, tasto per toglierlo.
+  // Tabella degli operatori: in ogni riga il minimo per decidere, il resto si apre con la freccia.
+  const opened = new Set();
+  const STATE = { alarm: "in allarme", warn: "in preallarme", unknown: "non verificabile", wait: "in attesa del primo contatto", ok: "sentito" };
   function member(call, s) {
-    const heard = event.contacts[call], online = event.online[call], level = event.levels[call];
-    const { place, shown } = LoRaMap.operator(s, call);
-    const show = button("", () => { if (shown) LoRaMap.show(shown); }, "member " + level);
-    show.append(el("strong", "", (level === "warn" || level === "alarm" ? "⚠ " : level === "unknown" ? "? " : "") + LoRaText.member(s, call)),
-      el("span", "label", (level === "unknown" ? "non verificabile, si sentiva solo da Internet" + (s.bridge ? " o " + s.bridge.from : "") + " · " : "") + (level === "wait" ? "in attesa del primo contatto" + (heard ? " · prima, via radio " + LoRaMap.age(s.now - heard) : "") : heard ? "sentito via radio " + LoRaMap.age(s.now - heard) : "mai sentito via radio") +
-        (online ? (s.bridge ? " · da Internet o " + s.bridge.from + " " : " · da Internet ") + LoRaMap.age(s.now - online) : "") +
-        (s.event.confirmed[call] ? " · conferma di consegna " + LoRaMap.age(s.now - s.event.confirmed[call]) : "") +
-        (!place ? " · posizione sconosciuta" : place.located ? " · posizione di " + LoRaMap.age(s.now - place.located) + " (" + (LoRaText.dmrNode(place) ? "radio DMR " : "") + place.node_id.replace(/^DMR/, "") + (place.network === "ponte" ? ", " + LoRaText.from() : place.internet ? ", Internet" : "") + ")" : "")));
-    if (place) show.title = shown ? "Mostra in mappa" : "Posizione da Internet: si vede solo sulla mappa Internet";
-    const drop = button("✕", () => { if (confirm("Togliere " + LoRaText.member(s, call) + " dall'evento?")) send("remove", { calls: call }); });
-    drop.setAttribute("aria-label", "Togli " + call);
-    return el("div", "member-row", show, drop, ...devices(call, s));
+    const heard = event.contacts[call], online = event.online[call], level = event.levels[call], name = LoRaText.member(s, call);
+    const { place, shown } = LoRaMap.operator(s, call), only = event.devices[call] || [];
+    const age = ts => ts ? LoRaMap.age(s.now - ts).replace(/ fa$/, "") : "—";
+    const cell = (cls, text, title) => { const c = el("span", cls, text); c.title = title; return c; };
+    const show = button("", () => { if (shown) LoRaMap.show(shown); }, "op-main");
+    show.append(el("span", "op-name", el("strong", "", (level === "warn" || level === "alarm" ? "⚠ " : level === "unknown" ? "? " : level === "wait" ? "… " : "") + name), ...(only.length ? [el("small", "", "solo " + only.join(", "))] : [])),
+      cell(level === "wait" ? "off" : "", age(heard), level === "wait" && heard ? "Prima dell'evento" : "Ultimo contatto via radio"),
+      cell("", age(online), "Ultimo contatto da Internet" + (s.bridge ? " o " + s.bridge.from : "")),
+      cell(place && !shown ? "off" : "", place ? place.located ? age(place.located) : "sì" : "—", !place ? "Posizione sconosciuta" : shown ? "Tocca per vederla in mappa" : "Si vede solo sulla mappa Internet, o la sua fonte è spenta"));
+    show.setAttribute("aria-label", name + ", " + (STATE[level] || level) + ". Via radio: " + age(heard) + ". Da Internet: " + age(online) + ". Posizione: " + (place ? age(place.located) : "sconosciuta") + ".");
+    const details = [(level === "unknown" ? "Non verificabile: si sentiva solo da Internet" + (s.bridge ? " o " + s.bridge.from : "") : level === "wait" ? "In attesa del primo contatto" + (heard ? "; prima, via radio " + LoRaMap.age(s.now - heard) : "") : heard ? "Sentito via radio " + LoRaMap.age(s.now - heard) : "Mai sentito via radio"),
+      ...(online ? ["Da Internet" + (s.bridge ? " o " + s.bridge.from : "") + " " + LoRaMap.age(s.now - online)] : []),
+      ...(event.confirmed[call] ? ["Conferma di consegna " + LoRaMap.age(s.now - event.confirmed[call])] : []),
+      !place ? "Posizione sconosciuta" : "Posizione" + (place.located ? " di " + LoRaMap.age(s.now - place.located) : "") + ": " + (LoRaText.dmrNode(place) ? "radio DMR " : "") + place.node_id.replace(/^DMR/, "") + (place.network === "ponte" ? ", " + LoRaText.from() : place.internet ? ", da Internet" : "") + (shown ? "" : ", non su questa mappa")];
+    const drop = button("Togli dall'evento", () => { if (confirm("Togliere " + name + " dall'evento?")) send("remove", { calls: call }); }, "label op-drop");
+    drop.setAttribute("aria-label", "Togli " + name + " dall'evento");
+    const more = el("div", "op-more", ...details.map(t => el("div", "label", t)), ...devices(call, s), drop);
+    const arrow = button("▾", () => { opened.has(call) ? opened.delete(call) : opened.add(call); mark(); }, "op-arrow");
+    const mark = () => { const on = opened.has(call); more.hidden = !on; arrow.textContent = on ? "▴" : "▾"; arrow.setAttribute("aria-expanded", String(on)); };
+    arrow.setAttribute("aria-label", "Dettagli di " + name);
+    mark();
+    return el("div", "op " + level, show, arrow, more);
   }
+  const opHead = () => { const h = el("div", "op-head label", ...["Operatore", "Radio", "Internet", "Posiz.", ""].map(t => el("span", "", t))); h.setAttribute("aria-hidden", "true"); return h; };
   // Quale apparato seguire: serve se l'operatore ne ha anche uno fisso, che risulterebbe sempre sentito.
   function devices(call, s) {
     const heard = event.heard[call] || [], chosen = event.devices[call] || [];
@@ -118,7 +131,7 @@ window.EventPanel = function ($, el, changed) {
       const rows = event ? [...event.members].sort((a, b) => rank(a) - rank(b)).map(call => member(call, s)) : [];
       const quiet = level => (event ? event.members : []).filter(c => event.levels[c] === level).map(c => { const last = Math.max(event.contacts[c] || 0, event.online[c] || 0); return LoRaText.member(s, c) + " (" + (last ? LoRaMap.age(s.now - last) : "mai sentito") + ")"; });
       const silent = [["alarm", s.settings.silence_alarm], ["warn", s.settings.silence_warn]].map(([level, after]) => [level, after, quiet(level)]).filter(x => x[2].length);
-      const now = JSON.stringify([event && [event.id, event.name, event.blocked, event.days.length], silent, rows.map(r => r.textContent + r.firstChild.className), s.past_events]);
+      const now = JSON.stringify([event && [event.id, event.name, event.blocked, event.days.length], silent, rows.map(r => r.textContent + r.className), s.past_events]);
       if (now === drawn || Date.now() - choosing < 30000) return;  // non si ridisegna un menu aperto
       drawn = now;
       $("map-silent").hidden = !silent.length;
@@ -130,7 +143,9 @@ window.EventPanel = function ($, el, changed) {
       if (event) {
         $("event-title").textContent = event.name;
         $("event-since").textContent = "Aperto il " + when(event.opened) + " · " + (event.members.length === 1 ? "1 operatore" : event.members.length + " operatori");
-        $("event-members").replaceChildren(...rows);
+        const top = $("event-members").scrollTop;
+        $("event-members").replaceChildren(...(rows.length ? [opHead(), ...rows] : []));
+        $("event-members").scrollTop = top;
         $("event-blocked-box").hidden = !event.blocked.length;
         $("event-blocked").replaceChildren(...chips(event.blocked));
       }
