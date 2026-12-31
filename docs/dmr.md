@@ -60,8 +60,8 @@ Se le radio trasmettono la posizione ma `posizioni.txt` resta vuoto, serve `dmr.
 Nella pagina **Motore**, sezione **Radio DMR**, c'è una scheda per ogni frequenza, fino a 10; **Aggiungi una frequenza** ne prepara un'altra.
 Ognuna ha la sua **frequenza in MHz** (campo libero, da 24 a 1766), il suo **nome del gruppo** (campo libero), i suoi nomi delle radio e il tipo di rete:
 
-- **Civile**: è la scelta di partenza. Le radio non sono di nessun radioamatore e contano con il loro ID.
-- **Radioamatoriale**: per le reti di radioamatori. Gli ID che sono nell'elenco di RadioID si abbinano da soli al loro nominativo.
+- **Radioamatoriale**: è la scelta di partenza. Gli ID che sono nell'elenco di RadioID si abbinano da soli al loro nominativo.
+- **Civile**: le radio non sono di nessun radioamatore e contano con il loro ID.
 
 La spunta **Da ricevere** esclude una frequenza senza perdere i suoi nomi. Le scelte restano anche dopo un riavvio.
 

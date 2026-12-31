@@ -82,12 +82,15 @@ class DmrTest(unittest.TestCase):
                       *([{**row, "frequency": f}] for f in ("5", "1e3", "446; ls", "9999")), *([{**row, "group": g}] for g in (" ", "x" * 41))):
             with self.assertRaises(ValueError, msg=wrong):
                 dmr.checked(start, {"on": True, "networks": wrong})
+        self.assertEqual(dmr.load(None)["networks"][0]["kind"], "ham")  # si parte da radioamatoriale, ma le reti già salvate non cambiano
+        for kind in dmr.KINDS:
+            self.assertEqual(dmr.load({"on": True, "next": 2, "networks": [{**dmr.FIRST, "kind": kind}]})["networks"][0]["kind"], kind)
         old = {"on": True, "use": "civil", "civil": {"frequency": 446.0, "group": "Mio", "radios": {"1": "Alfa"}}, "ham": {"frequency": None, "group": "OM", "radios": {}}}  # com'era con due reti fisse
-        self.assertEqual(dmr.load(old), {"on": True, "next": 2, "networks": [{**dmr.FIRST, "frequency": 446.0, "group": "Mio", "radios": {"1": "Alfa"}}]})
+        self.assertEqual(dmr.load(old), {"on": True, "next": 2, "networks": [{**dmr.FIRST, "kind": "civil", "frequency": 446.0, "group": "Mio", "radios": {"1": "Alfa"}}]})
         self.assertEqual([(n["id"], n["kind"], n["on"]) for n in dmr.load({**old, "ham": {**old["ham"], "frequency": 433.0}})["networks"]], [(1, "civil", True), (2, "ham", False)])
         first = {"on": True, "frequency": 446.0, "group": "GRUPPO 1"}  # la prima versione
         for more, radios in (({"names": {}}, {}), ({"names": {"1": "Alfa"}}, {"1": "Alfa"}), ({"radios": {"1": {"name": "", "call": "IU0ABC"}}}, {"1": "IU0ABC"})):
-            self.assertEqual(dmr.load({**first, **more}), {"on": True, "next": 2, "networks": [{**dmr.FIRST, "frequency": 446.0, "radios": radios}]})
+            self.assertEqual(dmr.load({**first, **more}), {"on": True, "next": 2, "networks": [{**dmr.FIRST, "kind": "civil", "frequency": 446.0, "radios": radios}]})
         self.assertEqual(dmr.load(None), dmr.DEFAULT)
 
     def test_rounds(self):
@@ -200,11 +203,11 @@ class DmrTest(unittest.TestCase):
                 hub.change_dmr({"on": False, "networks": [one]})
                 self.assertEqual((hub.snapshot()["nodes"], hub.snapshot()["boards"]), ([], []))
                 again = Hub([], store)  # dopo un riavvio
-                self.assertEqual((again.dmr["on"], again.dmr["networks"]), (False, [{**dmr.FIRST, "frequency": 446.00625, "radios": {"1234": "Alfa"}, "priority": True}]))
+                self.assertEqual((again.dmr["on"], again.dmr["networks"]), (False, [{**dmr.FIRST, "kind": "civil", "frequency": 446.00625, "radios": {"1234": "Alfa"}, "priority": True}]))
 
     def hub(self, kind="civil", calls="IU0ABC-9 N1CALL", **more):
         hub = Hub([], Store(), **more)
-        hub.dmr = {"on": True, "next": 3, "networks": [{**dmr.FIRST, "kind": kind, "frequency": 446.0}, {**dmr.FIRST, "id": 2, "frequency": 150.0125, "group": "GRUPPO B"}]}
+        hub.dmr = {"on": True, "next": 3, "networks": [{**dmr.FIRST, "kind": kind, "frequency": 446.0}, {**dmr.FIRST, "kind": "civil", "id": 2, "frequency": 150.0125, "group": "GRUPPO B"}]}
         hub.boards = hub._dmr_boards({})
         hub.change_event("open", name="Prova", calls=calls)
         return hub, lambda radio, lat, ago=0, board="dmr": hub.boards[board].node(Node(board, radio, last_seen=time.time() - ago, lat=lat, lon=11.0))

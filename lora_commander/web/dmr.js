@@ -17,7 +17,7 @@ const LoRaDmr = (() => {
     const c = { id: n.id };
     c.frequency = input(n.frequency === null ? "" : n.frequency, "Frequenza in MHz", { inputMode: "decimal", placeholder: "Per esempio 446.00625" });
     c.group = input(n.group, "Nome del gruppo", { maxLength: 40, required: true });
-    c.kind = el("select"); c.kind.append(new Option("Civile", "civil"), new Option("Radioamatoriale", "ham")); c.kind.value = n.kind;
+    c.kind = el("select"); c.kind.append(new Option("Radioamatoriale", "ham"), new Option("Civile", "civil")); c.kind.value = n.kind;
     c.on = el("input"); c.on.type = "checkbox"; c.on.checked = n.on;
     c.weak = el("input"); c.weak.type = "checkbox"; c.weak.checked = n.weak;
     c.status = el("div", "label muted"); c.legend = el("legend", "", n.group || "Nuova frequenza");
@@ -40,7 +40,7 @@ const LoRaDmr = (() => {
   const place = () => { $("dmr-networks").replaceChildren(...cards.map(c => c.box)); for (const c of cards) c.drop.hidden = cards.length < 2; };
   $("dmr-form").addEventListener("input", touch);
   $("dmr-new").onclick = () => {
-    cards.push(card({ id: null, kind: "civil", frequency: null, group: "GRUPPO " + (cards.length + 1), on: true, weak: false, priority: false })); touch(); place(); cards[cards.length - 1].frequency.focus();
+    cards.push(card({ id: null, kind: "ham", frequency: null, group: "GRUPPO " + (cards.length + 1), on: true, weak: false, priority: false })); touch(); place(); cards[cards.length - 1].frequency.focus();
   };
   $("dmr-form").onsubmit = async e => {
     e.preventDefault();

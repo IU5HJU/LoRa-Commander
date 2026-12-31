@@ -16,7 +16,7 @@ from typing import List, Optional
 # Ogni rete ha la sua frequenza, il suo gruppo e i suoi nomi. Quelle civili sono le normali, le radioamatoriali un caso eccezionale.
 KINDS = ("civil", "ham")
 MOST = 10  # reti
-FIRST = {"id": 1, "kind": "civil", "frequency": None, "group": "GRUPPO 1", "on": True, "weak": False, "priority": False, "radios": {}}  # radios: ID -> nome; weak: segnale debole o radio Hytera
+FIRST = {"id": 1, "kind": "ham", "frequency": None, "group": "GRUPPO 1", "on": True, "weak": False, "priority": False, "radios": {}}  # radios: ID -> nome; weak: segnale debole o radio Hytera
 DEFAULT = {"on": False, "next": 2, "networks": [FIRST]}  # next: i numeri delle reti tolte non si riusano, stanno nei registri
 CALL = re.compile(r"(?:[A-Z]{1,2}|[A-Z][0-9]|[0-9][A-Z])[0-9][A-Z]{2,4}")  # nominativo di una persona: IU5ABC, I5ABC, 9A1AB
 NAME = 8  # caratteri del nome accanto all'ID
@@ -61,7 +61,7 @@ def load(saved: Optional[dict]) -> dict:
     """Impostazioni dall'archivio, anche di quando la rete era una, o una civile e una radioamatoriale."""
     saved = saved or {}
     if "networks" in saved:
-        return {**DEFAULT, **saved, "networks": [{**FIRST, **n} for n in saved["networks"]]}
+        return {**DEFAULT, **saved, "networks": [{**FIRST, "kind": "civil", **n} for n in saved["networks"]]}
     if "group" in saved:  # la prima versione: una rete sola, con i nomi in due forme diverse
         radios = {k: r.get("name") or r.get("call", "") for k, r in (saved.get("radios") or {}).items()} or dict(saved.get("names") or {})
         saved = {"on": saved.get("on"), "civil": {"frequency": saved.get("frequency"), "group": saved["group"], "radios": radios}}
