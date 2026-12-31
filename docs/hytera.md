@@ -131,7 +131,7 @@ Con trasmissioni costruite, messaggi letti su 12:
 
 - `dmr-ricevi` riceve solo i ripetitori. Radio a radio serve dsd-fme con la patch, non provato con radio vere in quel modo.
 - `C003` è provato su **una sola rete**: altri modelli o versioni potrebbero usare un formato diverso.
-- La velocità in nodi viene dalla documentazione di ok-dmrlib: il confronto sul campo non è concluso.
+- La velocità in nodi viene dalla documentazione di ok-dmrlib. La strada fatta fra due posizioni è coerente con i nodi e, in 5 casi su 16, troppa se fossero km/h; manca il confronto con un tachimetro.
 
 **Se una radio Hytera non si legge**, serve la riga `Hytera LP; Opcode: … not decoded` di dsd-fme. Contiene ID e posizione della radio: non pubblicarla senza averli cambiati.
 

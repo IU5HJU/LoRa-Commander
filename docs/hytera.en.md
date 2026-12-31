@@ -131,7 +131,7 @@ With synthetic transmissions, messages read out of 12:
 
 - `dmr-ricevi` receives repeaters only. Radio to radio needs the patched dsd-fme, not tested that way with real radios.
 - `C003` has been tested on **one network only**: other models or firmware may use a different format.
-- Speed in knots follows the ok-dmrlib documentation; the comparison in the field is not finished.
+- Speed in knots follows the ok-dmrlib documentation. The distance covered between two positions agrees with knots and, in 5 cases out of 16, is too long for km/h; it has not been compared with a speedometer.
 
 **If a Hytera radio is not decoded**, the dsd-fme line `Hytera LP; Opcode: … not decoded` is what is needed. It contains the radio's ID and position: do not publish it without changing them.
 
