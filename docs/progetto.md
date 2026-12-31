@@ -5,8 +5,8 @@
 Un Raspberry Pi che segue e usa **N schede LoRa esterne**, ognuna con il suo firmware. Il Pi non fa da
 radio: parla con le schede. Deve funzionare senza Internet.
 
-Prima versione: stato delle schede, stazioni ascoltate, lettura e invio dei messaggi.
-In seguito: configurazione, aggiornamento del firmware, eventuali ponti fra reti.
+Fatto: stato delle schede, stazioni ascoltate, messaggi, mappa, eventi di protezione civile, beacon APRS e bollettini via radio.
+In seguito: driver VoLoRa, configurazione e aggiornamento del firmware delle schede, eventuali ponti fra reti.
 
 ## Come è fatto
 
@@ -24,26 +24,31 @@ scheda ── collegamento ── driver ──┘          └── storico SQ
 MeshCom si raggiunge in due modi, con due driver che condividono la gestione dei messaggi: `meshcom.py` (UDP) e
 `meshcom_bt.py` (Bluetooth LE, con la libreria `bleak`, l'unica dipendenza e solo per chi la usa).
 
+Gli altri driver sono `aprs.py` (Dire Wolf, APRS-IS e schede LoRa APRS, in KISS), `dmr.py` (radio DMR con dsd-fme),
+`bulletin.py` (bollettini fra centrale operativa e comando avanzato) e `simulator.py` (schede finte per le prove).
+
 ## Aggiungere un firmware
 
 1. Un file in `lora_commander/drivers/` con una classe che deriva da `Driver`.
 2. La riga corrispondente in `DRIVERS` (`drivers/__init__.py`).
 3. Le prove in `tests/`.
 
-## Firmware previsti
+## Reti e firmware
 
-Da verificare sulle versioni delle schede che si useranno: nessuna è ancora provata con hardware.
-
-| Firmware | Via più promettente |
-|---|---|
-| Meshtastic | USB, TCP o BLE, con la libreria Python ufficiale |
-| MeshCom | JSON via UDP in rete, oppure Bluetooth LE (**driver scritti**, `drivers/meshcom.py` e `meshcom_bt.py`) |
-| LoRa APRS | KISS su TCP o seriale, secondo il firmware |
-| VoLoRa | seriale USB o rete |
-| APRS su radio analogica | Dire Wolf in KISS e rigctld (**driver scritto**, [aprs.md](aprs.md)) |
+| Rete | Collegamento | Stato |
+|---|---|---|
+| MeshCom | JSON via UDP in rete | in servizio con una scheda vera |
+| MeshCom | Bluetooth LE | driver scritto, provato solo contro un nodo finto |
+| LoRa APRS | KISS su TCP, con il firmware iGate CA2RXU ([aprs.md](aprs.md)) | driver scritto, provato solo con una scheda finta |
+| VoLoRa | seriale USB o rete, da decidere | da scrivere |
+| APRS su radio analogica | Dire Wolf in KISS; CAT con Hamlib ([aprs.md](aprs.md)) | in servizio con una radio vera; il CAT è provato solo con una radio finta |
+| APRS da Internet | APRS-IS, con Dire Wolf ([aprs.md](aprs.md)) | in servizio, sola ricezione |
+| Radio DMR | chiavetta SDR e dsd-fme ([dmr.md](dmr.md)) | in servizio, sola ricezione |
+| Bollettini | modem KISS ([bollettini.md](bollettini.md)) | provati fra due programmi, non ancora in radio |
 
 ## Scelte e limiti
 
 - **Bluetooth:** molti firmware accettano un solo client BLE: se la scheda è collegata al Pi, il telefono
   resta fuori. Dove si può, meglio USB o rete.
-- **Ponti fra reti:** non ci sono. Se arriveranno, saranno spenti di base.
+- **Ponti fra reti:** un messaggio non passa da solo da una rete all'altra. Se i ponti arriveranno, saranno spenti di base. I bollettini
+  sono un'altra cosa: collegano due computer con questo programma.
