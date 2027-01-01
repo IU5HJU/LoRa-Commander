@@ -524,7 +524,7 @@ class BoardsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 hub.change_sources(bad)
         ids = {x["id"]: x["layers"] for x in s["sources"]["list"]}
-        self.assertEqual((ids["net:cfr"], len(ids["central"]), "points" in ids["x"]), (["rivers"], 7, False))
+        self.assertEqual((ids["net:cfr"], len(ids["central"]), "points" in ids["x"]), (["rivers"], 8, False))
 
     def test_what_the_bridge_sends(self):
         hub = Hub([board("bridge"), {"id": "x", "driver": "simulator"}], Store())

@@ -28,7 +28,7 @@ window.SourcesDialog = function ($, el, changed) {
   function draw() {
     if (!state || !box.open) return;
     const { layers, list } = state.sources;
-    const about = x => (x.status === "online" ? "in funzione" : "⚠ non collegata") + (x.last ? " · ultimo dato " + LoRaMap.age(state.now - x.last) : " · ancora nessun dato");
+    const about = x => (x.status === "online" ? "in funzione" : x.status === "idle" ? "a richiesta, da Motore → DMR e METAR" : "⚠ non collegata") + (x.last ? " · ultimo dato " + LoRaMap.age(state.now - x.last) : " · ancora nessun dato");
     const text = JSON.stringify([list.map(x => [x.id, x.name, about(x)]), [...off].sort()]);
     if (text === drawn) return;
     drawn = text;
@@ -36,7 +36,7 @@ window.SourcesDialog = function ($, el, changed) {
     $("sources-list").replaceChildren(...list.map(x => {
       const master = tick(x.name, x.layers.map(l => key(l, x.id)), x.id);
       master.lastChild.className = "title";
-      return el("div", "source", master, el("div", "label " + (x.status === "online" ? "muted" : "late"), about(x)),
+      return el("div", "source", master, el("div", "label " + (x.status === "online" || x.status === "idle" ? "muted" : "late"), about(x)),
         ...(x.layers.length > 1 ? [el("div", "source-layers", ...x.layers.map(l => tick(layers[l], [key(l, x.id)], key(l, x.id))))] : [el("div", "label muted", layers[x.layers[0]])]));
     }));
     if (focus) { const again = [...box.querySelectorAll("input")].find(i => i.dataset.key === focus); if (again) again.focus({ preventScroll: true }); }

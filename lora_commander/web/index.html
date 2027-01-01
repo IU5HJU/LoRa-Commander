@@ -33,7 +33,7 @@
 </dialog>
 <dialog id="sources" aria-labelledby="sources-title">
   <h2 id="sources-title">Fonti dei dati</h2>
-  <div class="label muted">Da dove si riempie ogni strato della mappa. Vale per tutte le postazioni, subito. Le mappe Zona e Quadrati mostrano solo ciò che arriva via radio, bollettini compresi.</div>
+  <div class="label muted">Da dove si riempie ogni strato della mappa. Vale per tutte le postazioni, subito. Le mappe Zona e Quadrati mostrano solo ciò che arriva via radio, bollettini compresi. «Mappa meteo» è quella colorata, calcolata dal programma: togli la spunta alle fonti che non vuoi usare nel calcolo.</div>
   <div class="label">Le spunte cambiano solo ciò che si vede: contatti degli operatori, messaggi e avvisi usano sempre tutte le fonti.</div>
   <div id="sources-list"></div>
   <div id="sources-error" role="alert"></div>
@@ -77,6 +77,7 @@
       <button type="button" class="label" id="weather">Meteo</button>
       <button type="button" class="label" id="wind">Vento</button>
       <div id="wind-legend" class="label legend" hidden></div>
+      <select id="field" class="label" aria-label="Mappa meteo dalle stazioni ricevute"></select>
       <button type="button" class="label" id="rivers">Fiumi</button>
       <button type="button" class="label plain" id="river-choose">Scegli le stazioni da seguire…</button>
       <div id="river-legend" class="label legend" hidden></div>
@@ -92,6 +93,7 @@
       <div id="map-follow" class="label" role="status" hidden></div>
       <div id="map-silent" role="alert" hidden></div>
       <div id="map-online" class="label" hidden></div>
+      <div id="field-note" class="label legend" hidden></div>
       <button type="button" id="sources-note" class="label late" hidden></button>
       <div id="river-alarm-note" class="label late" hidden>Suono dell'avviso dei fiumi bloccato dal browser: tocca un punto della pagina per attivarlo.</div>
       <div id="river-alarm-state" class="label late" role="alert" hidden></div>
@@ -190,6 +192,7 @@
 <script src="vector.js"></script>
 <script src="texts.js"></script>
 <script src="tracks.js"></script>
+<script src="weathermap.js"></script>
 <script src="map.js"></script>
 <script src="alarm.js"></script>
 <script src="filters.js"></script>

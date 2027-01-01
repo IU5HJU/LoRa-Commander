@@ -7,11 +7,11 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Iterable, List, Optional
 
-from . import dmr
+from . import airband, dmr
 from .drivers.bulletin import BulletinDriver
 from .quakes import INTERNET
 
-LAYERS = {"stations": "Stazioni e operatori", "weather": "Meteo", "rivers": "Fiumi", "quakes": "Terremoti", "volcanoes": "Vulcani", "roads": "Strade",
+LAYERS = {"stations": "Stazioni e operatori", "weather": "Meteo", "field": "Mappa meteo", "rivers": "Fiumi", "quakes": "Terremoti", "volcanoes": "Vulcani", "roads": "Strade",
           "points": "Punti dell'evento"}
 CFR, INGV = "net:cfr", "net:ingv"
 BRIDGE = "ponte"  # rete di tutto ciò che arriva con i bollettini
@@ -33,9 +33,16 @@ def available(boards: Iterable) -> List[dict]:
             if b.driver.role == "central" or b.driver.central.heard:  # alla centrale operativa solo se il comando avanzato si è sentito
                 out.append({"id": b.id, "name": "Bollettini via radio", "layers": list(LAYERS), "status": b.status, "last": b.driver.central.heard})
         else:
-            layers = ["stations"] if dmr.is_board(b.id) else ["stations", "weather", "quakes", "volcanoes", "roads"]
+            layers = ["stations"] if dmr.is_board(b.id) else ["stations", "weather", "field", "quakes", "volcanoes", "roads"]
             out.append({"id": b.id, "name": b.name, "layers": layers, "status": b.status, "last": b.last_contact})
     return out
+
+
+def air(state: dict, last: Optional[float]) -> List[dict]:
+    """I METAR si ricevono solo a richiesta: la fonte c'è se i programmi sono installati o se ne è già arrivato uno."""
+    if not any(state["installed"].values()) and not last:
+        return []
+    return [{"id": airband.BOARD, "name": airband.NETWORK, "layers": ["weather", "field"], "status": "online" if state["running"] else "idle", "last": last}]
 
 
 def web(link: dict, feeds: dict) -> List[dict]:

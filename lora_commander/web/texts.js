@@ -25,7 +25,7 @@ window.LoRaText = (function () {
       .filter(([key]) => has(w[key])).map(([key, before, unit, digits]) => key === "wind" ? windText(w) : before + num(w[key], digits) + unit).join(" · ");
   }
   const alertText = w => w.alert.level ? (w.alert.level === 2 ? "Situazione grave: " : "Attenzione: ") + w.alert.reasons.join(", ") : "";
-  const origin = (w, now) => w.network + ": " + (w.source === "text" ? "messaggio METEO" : "sensore della stazione") + " · " + age(now - w.ts) + (w.approx ? " · posizione dal locatore" : "");
+  const origin = (w, now) => w.network + ": " + (w.source === "metar" ? "METAR dell'aeroporto" : w.source === "text" ? "messaggio METEO" : "sensore della stazione") + " · " + age(now - w.ts) + (w.approx ? " · posizione dal locatore" : "");
   const quakeName = q => (q.drill ? "ESERCITAZIONE · " : "") + "M " + num(q.mag, 1);
   const sources = (q, now) => ["Da: " + q.origins.map(o => o.network + (o.station ? " " + o.station + ", ricevuto " + age(now - o.ts) : "")).join("; "),
     ...(q.text ? ["«" + q.text + "»"] : [])];

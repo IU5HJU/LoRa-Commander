@@ -12,6 +12,7 @@ Programma per Raspberry Pi che riunisce in un solo posto più schede LoRa con fi
 | APRS a 144.800 con una radio | sì, in ricezione e in trasmissione |
 | APRS da Internet | sì, sola ricezione |
 | Radio DMR con chiavetta SDR | sì, sola ricezione |
+| METAR via radio con chiavetta SDR | si sentono gli aerei; nessun METAR ricevuto finora |
 | LoRa APRS a 433 MHz | solo con una scheda finta |
 | Bollettini via radio | solo fra due programmi, non ancora in radio |
 | VoLoRa | il driver non c'è ancora |
@@ -343,6 +344,15 @@ appena la posizione arriva, da qualunque scheda; le posizioni si ricordano per 9
 **Da Internet, solo sulla mappa Internet:** pioggia ora, in 1 ora e in 24 ore, e temperatura, dalla piattaforma
 [Radar-DPC](https://dpc-radar.readthedocs.io) della Protezione Civile. La legenda dice di quando sono i dati e avvisa
 se non sono aggiornati. Sono dati informativi, non convalidati, e non sostituiscono i bollettini di allerta.
+
+**Mappa meteo.** Da **Strati** si sceglie temperatura, umidità o pressione con le isobare: il programma la calcola da solo con le misure dell'ultima ora,
+**anche senza Internet**. Sulle mappe solo radio usa solo ciò che arriva via radio.
+
+- Ogni stazione si confronta con le vicine, entro 60 km. Chi è troppo diversa si esclude: spesso è un sensore in casa o non tarato, ma può essere anche una stazione di
+  montagna, fredda davvero. La legenda dice quante sono; passandoci sopra con il mouse si leggono quali.
+- I METAR pesano di più e non si escludono. Si ricevono a richiesta con la chiavetta SDR: [docs/metar.md](docs/metar.md).
+- Lontano dalle stazioni resta vuota: lì non si sa. La quota non si conosce, quindi la temperatura vale per la pianura.
+- È una stima, non una previsione né un dato ufficiale. In **Fonti dei dati** si sceglie quali fonti usare nel calcolo.
 
 Ogni dato dice **da quale rete arriva** (MeshCom, APRS / packet AX.25…). Si leggono i testi che cominciano con `METEO` o `WX` e
 i pacchetti meteo APRS. Se la stazione non manda la posizione ma nel testo c'è un locatore (`JN53os`), si usa quello.

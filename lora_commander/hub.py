@@ -31,7 +31,7 @@ from .filters import Filter
 from .bulletin import KINDS, LIMITS, RIVERS, WEATHER
 from .multisend import MultiSend, recipients
 from .internet import AGAIN, EVERY, Link
-from . import afsk, aprs, backup, beacon, bridge_data, direwolf, dmr, points, quakes, radio, rivers, roads, settings, sources, tracks, volcanoes
+from . import afsk, airband, aprs, backup, beacon, bridge_data, direwolf, dmr, metar, points, quakes, radio, rivers, roads, settings, sources, tracks, volcanoes, weathermap
 from .places import locator
 from .sources import BRIDGE
 from .radioid import RadioId
@@ -226,6 +226,8 @@ class Hub:
         self.beacon_next, self.beacon_error, self.beacon_by = self.beacon_last + self.beacon["every"] * 60, "", []
         self.radioid = RadioId(radioid_file)
         self.dmr_lock, self.tuner = threading.Lock(), None
+        self.airband = airband.Listener(self.metar, self._lend_dongle, self._return_dongle)
+        self._fields: Dict[tuple, dict] = {}  # mappe meteo già calcolate
         self.clock = Clock()
         self.quakes = store.quakes_since(time.time() - quakes.SHOWN)
         self.feed = quakes.Feed(keep=self._keeper("terremoti"))
@@ -304,7 +306,9 @@ class Hub:
                 self.nodes[node.board_id, node.node_id, node.internet] = node
         self._name_dmr()
         for w in store.weather_since(now - WEATHER_AGE):
-            if w.board_id in self.boards:
+            if w.board_id == airband.BOARD:
+                self._airport(w.station)
+            if w.board_id in self.boards or w.board_id == airband.BOARD:
                 self.weather[w.board_id, w.station, w.source, w.place, False] = w
         for board in self.boards.values():  # ciò che era già arrivato si rivede subito, senza aspettare il prossimo bollettino
             if getattr(board.driver, "central", None):
@@ -511,7 +515,10 @@ class Hub:
 
     def _start_dmr(self) -> None:
         boards = [b for b in self.boards.values() if dmr.is_board(b.id)]
-        if boards and not self._stop.is_set():
+        if self.airband.running:  # la chiavetta è occupata: si riparte alla fine dell'ascolto
+            for board in boards:
+                board.status, board.error = "online", ""
+        elif boards and not self._stop.is_set():
             self.tuner = Tuner(boards, self._dmr_first())
             self.tuner.start()
 
@@ -519,6 +526,67 @@ class Hub:
         if self.tuner:
             self.tuner.stop()
             self.tuner = None
+
+    def _lend_dongle(self) -> None:
+        """Ferma la ricezione DMR per un ascolto dei METAR. Le radio restano sulla mappa, e le schede non sono guaste."""
+        with self.dmr_lock:
+            self._stop_dmr()
+            self._start_dmr()
+
+    def _return_dongle(self) -> None:
+        with self.dmr_lock:
+            if not self.tuner:
+                self._start_dmr()
+
+    def _airport(self, code: str) -> None:
+        airport = metar.airports().get(code)
+        if airport:
+            self.located[code] = (airport.lat, airport.lon)
+
+    def metar(self, reading: Weather) -> None:
+        """Un METAR ricevuto via radio. Lo stesso arriva più volte, a ogni aereo che lo chiede: conta una volta sola."""
+        key = (reading.board_id, reading.station, reading.source, reading.place, False)
+        with self.lock:
+            known = self.weather.get(key)
+            if known and known.ts >= reading.ts:
+                return
+            self._airport(reading.station)
+            self.weather[key] = reading
+        self.store.add_weather(reading)
+
+    def weather_map(self, internet: bool) -> dict:
+        """La mappa meteo, con le fonti accese per quello strato. internet: anche le stazioni ricevute dalla rete."""
+        now, off = time.time(), set(self.sources_off)
+        key = (internet, tuple(sorted(x for x in off if x.startswith("field "))))
+        done = self._fields.get(key)
+        if done and 0 <= now - done["ts"] < 30:
+            return done
+        with self.lock:
+            spots = {n.node_id.upper(): (n.lat, n.lon) for n in self.nodes.values() if n.internet and n.lat is not None}
+        done = weathermap.build(self._readings(now, internet, off, spots, "field"), now)
+        self._fields = {**{k: f for k, f in self._fields.items() if 0 <= now - f["ts"] < 30}, key: done}
+        return done
+
+    def _readings(self, now: float, internet: bool, off: set, spots: dict, layer: str) -> List[dict]:
+        """Le misure meteo con la loro posizione. spots: posizioni arrivate da Internet; off e layer: le fonti spente per quello strato."""
+        central = self.central
+        with self.lock:
+            weather = sorted((asdict(w) for w in self.weather.values() if now - w.ts < WEATHER_AGE and (internet or not w.internet or w.network == BRIDGE)),
+                             key=lambda w: -w["ts"])
+        heard_here = {w["station"].upper(): w["ts"] for w in reversed(weather) if not w["internet"]}  # l'ultima, sono in ordine
+        weather = [w for w in weather if w["network"] != BRIDGE or heard_here.get(w["station"].upper(), 0) < w["ts"] - NEWER]  # la stessa misura, sentita anche da qui
+        for w in weather:  # il meteo vale solo con una posizione: quella trasmessa o, se manca, quella del config
+            call = w["station"].upper()
+            w["alert"] = alert(w)
+            place = spots.get(call) if w["internet"] else self.located.get(call) or self.positions.get(call)
+            w["bridge"], w["off"] = w["network"] == BRIDGE, f"{layer} {w['board_id']}" in off
+            if w["bridge"]:
+                sent = central and central.weather.get((w["station"], w["place"])) or {}
+                place = (sent["lat"], sent["lon"]) if sent.get("lat") is not None else None
+            w["approx"] = not place and bool(locator(w["place"]))  # in mancanza d'altro, il locatore scritto nel testo
+            w["lat"], w["lon"] = place or (locator(w["place"]) or (None, None))[:2]
+            w["network"] = central.origin + " " + central.bridge if w["bridge"] and central else airband.NETWORK if w["board_id"] == airband.BOARD else self.boards[w["board_id"]].network(w["internet"], w["network"])
+        return weather
 
     def dmr_state(self) -> dict:
         networks, tuner = [], self.tuner
@@ -725,6 +793,7 @@ class Hub:
 
     def stop(self) -> None:
         self._stop.set()
+        self.airband.stop(15)  # prima della ricezione DMR, a cui restituisce la chiavetta
         self.cat.stop()
         with self.dmr_lock:
             self._stop_dmr()
@@ -1231,8 +1300,6 @@ class Hub:
             nodes = [n for n in everyone if not n["internet"]]
             # gli operatori servono sempre, per i contatti: sulle mappe solo radio la pagina non li disegna
             far = [n for n in everyone if n["internet"] and (internet or n["network"] == BRIDGE or event and event.follows(n["node_id"]))]
-            weather = sorted((asdict(w) for w in self.weather.values() if now - w.ts < WEATHER_AGE and (internet or not w.internet or w.network == BRIDGE)),
-                             key=lambda w: -w["ts"])
             self.quakes = [q for q in self.quakes if q.ts > now - quakes.SHOWN]
             shaken, shaken_online = [q for q in self.quakes if q.radio], [q for q in self.quakes if not q.radio]
             self.volcanoes = [n for n in self.volcanoes if n.ts > now - volcanoes.KEEP]
@@ -1250,19 +1317,7 @@ class Hub:
             if n["lat"] is None and n["node_id"].upper() in self.positions:
                 n["lat"], n["lon"] = self.positions[n["node_id"].upper()]
         spots = {n["node_id"].upper(): (n["lat"], n["lon"]) for n in far if n["lat"] is not None}
-        heard_here = {w["station"].upper(): w["ts"] for w in reversed(weather) if not w["internet"]}  # l'ultima, sono in ordine
-        weather = [w for w in weather if w["network"] != BRIDGE or heard_here.get(w["station"].upper(), 0) < w["ts"] - NEWER]  # la stessa misura, sentita anche da qui
-        for w in weather:  # il meteo vale solo con una posizione: quella trasmessa o, se manca, quella del config
-            call = w["station"].upper()
-            w["alert"] = alert(w)
-            place = spots.get(call) if w["internet"] else self.located.get(call) or self.positions.get(call)
-            w["bridge"], w["off"] = w["network"] == BRIDGE, not shown("weather", w["board_id"])
-            if w["bridge"]:
-                sent = central and central.weather.get((w["station"], w["place"])) or {}
-                place = (sent["lat"], sent["lon"]) if sent.get("lat") is not None else None
-            w["approx"] = not place and bool(locator(w["place"]))  # in mancanza d'altro, il locatore scritto nel testo
-            w["lat"], w["lon"] = place or (locator(w["place"]) or (None, None))[:2]
-            w["network"] = central.origin + " " + central.bridge if w["bridge"] and central else self.boards[w["board_id"]].network(w["internet"], w["network"])
+        weather = self._readings(now, internet, off, spots, "weather")
         boards = [{"id": b.id, "name": b.name, "firmware": b.driver.firmware, "status": b.status,
                    "error": b.error, "last_contact": b.last_contact, "internet": b.driver.internet, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]
@@ -1348,11 +1403,11 @@ class Hub:
                 "rivers": [{**asdict(r), "state": r.state, "trend": r.trend} for r in drawn_rivers],
                 "river_alarms": river_alarms, "river_times": {r.code: r.ts for r in levels_now if r.level is not None},
                 "river_feed": {**self.rivers.state(), "radio": {"time": max(r["ts"] for r in list(central.rivers.values())), "heard": central.heard, "bridge": central.bridge} if told_rivers else None} if internet or watch_rivers or told_rivers else None,
-                "sources": {"layers": sources.LAYERS, "off": self.sources_off, "list": [*sources.available(boards_now), *sources.web(self.link.state(), {"rivers": self.rivers.time, "quakes": self.feed.time})]},
+                "sources": {"layers": sources.LAYERS, "off": self.sources_off, "list": [*sources.available(boards_now), *sources.air(self.airband.state(), max((w["ts"] for w in weather if w["board_id"] == airband.BOARD), default=None)), *sources.web(self.link.state(), {"rivers": self.rivers.time, "quakes": self.feed.time})]},
                 "bridge": {"name": central.bridge, "who": other, "from": central.origin, "heard": central.heard, "late": central.late if central.skewed else None,
                            "event": bridge_data.event_state(central, event, info["rivers"] if info else {}, same, self.bridge_ignored(event)),
                            "points": bridge_data.points(central) if shown("points", bridge_board) and not same else []} if central and central.heard else None,
                 "bulletins": {"live": self.bulletins_live, "boards": [d.state() for d in self._bulletins()]},
                 "now": now, "clock": self.clock.state(), "net": self.link.state(), "backup": backup.state(), "disk": self.disk(), "boards": boards, "nodes": nodes + far, "weather": weather,
-                "dmr": self.dmr_state(), "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,
+                "dmr": self.dmr_state(), "airband": self.airband.state(), "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

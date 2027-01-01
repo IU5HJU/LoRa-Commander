@@ -94,7 +94,7 @@
         <h3>Righe di Dire Wolf</h3><pre id="b-log" tabindex="0" aria-label="Ultime righe del modem dei bollettini"></pre></div>
     </details></section>
   </div>
-  <div data-page="dmr" data-title="DMR">
+  <div data-page="dmr" data-title="DMR e METAR">
   <section><h2>Radio DMR</h2>
     <div class="label help" data-help>Posizioni delle radio del gruppo, Motorola (LRRP) e Hytera, ricevute con la chiavetta SDR. La voce non si ascolta e non si registra.<br>Nata per le radio DMR radioamatoriali; in emergenza può servire anche per reti civili. Chi la usa è tenuto a rispettare le norme in vigore e ad avere le autorizzazioni necessarie. L'autore declina ogni responsabilità per l'uso.<br>Reti civili: le radio non sono di nessun radioamatore. Solo se come nome scrivi un nominativo, per esempio N0CALL, la radio si abbina a quell'operatore.</div>
     <div id="dmr-state" class="verdict" role="status"></div>
@@ -107,6 +107,14 @@
     <div class="label muted" id="dmr-note"></div>
     <div class="tools"><button type="button" id="dmr-all" class="quiet">Aggiungi all'evento tutte le radio delle reti civili</button><span id="dmr-all-message" class="label" role="alert"></span></div>
     <div id="dmr-radios"></div></section>
+  <section id="metar"><h2>METAR con la chiavetta SDR</h2>
+    <div class="label help" data-help>Il meteo degli aeroporti, letto nei messaggi fra aerei e terra, senza Internet. Ogni METAR va sulla mappa e pesa di più nella mappa meteo.<br>I METAR li trasmettono le stazioni a terra: si ricevono solo se l'antenna ne «vede» una, di solito quella di un aeroporto vicino. Gli aerei si sentono molto più lontano.<br>La chiavetta è la stessa delle radio DMR: durante l'ascolto le loro posizioni non arrivano, poi la ricezione riparte da sola.<br>VDL Mode 2 è intorno a 136.975 MHz, ACARS intorno a 131.725. Con tutti e due il tempo si divide a metà.</div>
+    <div id="metar-state" class="verdict" role="status"></div>
+    <div class="framed"><div class="cat">
+      <label class="label">Che cosa ascoltare<select id="metar-system"><option value="both">VDL Mode 2 e ACARS</option><option value="vdl2">Solo VDL Mode 2</option><option value="acars">Solo ACARS</option></select></label>
+      <label class="label">Per quanto<select id="metar-minutes"></select></label></div>
+      <div class="tools"><button type="button" id="metar-start">Ascolta adesso</button><button type="button" id="metar-stop" class="quiet" hidden>Ferma</button><span id="metar-message" class="label" role="alert"></span></div>
+    </div></section>
   </div>
   <div data-page="dati" data-title="Dati ricevuti">
   <div class="tools">
@@ -167,6 +175,7 @@
 <script src="motore.js"></script>
 <script src="bulletins.js"></script>
 <script src="dmr.js"></script>
+<script src="metar.js"></script>
 <script src="beacon.js"></script>
 <script src="radio.js"></script>
 </body>

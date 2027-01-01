@@ -37,7 +37,7 @@ function show() {
     el("div", "label muted", [b.firmware, b.info].filter(Boolean).join(" · ") + " · " + (b.error || (b.last_contact ? "ultimo dato " + ago(b.last_contact) : "nessun dato ricevuto"))))));
 
   T.meet(s); LoRaBulletins.show(s);
-  LoRaDmr.show(s);
+  LoRaDmr.show(s); LoRaMetar.show(s);
   const copy = s.backup, row = (title, text, late) => el("div", "", el("div", "body", el("div", "title", title), el("div", "label " + (late ? "late" : "muted"), text)));
   const feed = f => !f ? "non richiesta" : f.failed ? "non raggiungibile" + (f.time ? ", dati di " + ago(f.time) : "") : f.time ? "dati di " + ago(f.time) : "scarico…";
   put("sources", [

@@ -10,6 +10,8 @@ Solo ricezione: la voce non si ascolta e non si registra, e non si trasmette nul
 
 **Usarlo solo sulla propria rete, o con il consenso di chi la gestisce.** Sono posizioni di persone, e chi raggiunge la pagina le vede.
 
+La stessa chiavetta può ascoltare i METAR a richiesta: intanto la ricezione DMR è ferma, e riparte da sola ([metar.md](metar.md)).
+
 DSD Plus esiste solo per Windows. Qui si usa [dsd-fme](https://github.com/lwvmobile/dsd-fme), libero, come programma a parte.
 
 ## Installare dsd-fme

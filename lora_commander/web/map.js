@@ -400,6 +400,8 @@
   }
 
   const vector = VectorMap(() => redraw());
+  const field = WeatherField(() => redraw(), worldX, worldY);
+  let fieldOff = "";  // fonti spente per la mappa meteo: se cambiano si ricalcola
   const trail = TrackLayer(() => redraw(), name => points.filter(p => p.station.toUpperCase() === name).sort((a, b) => (a.located || 0) - (b.located || 0)).pop());
 
   function draw() {
@@ -419,6 +421,7 @@
     drawLegend(mode === "osm");
     canvas.dataset.background = bg.kind;
     trail.draw(g, lon => worldX(lon, view.zoom) - left, lat => worldY(lat, view.zoom) - top, w, h, points);  // sotto a tutti i simboli
+    field.draw(g, view.zoom, left, top, mode === "osm", fieldOff);
     for (const r of roads) r.at = null;
     if (roadsOn) {
       const placed = {};  // più avvisi nello stesso posto: uno accanto all'altro
@@ -657,7 +660,7 @@
       const hadNone = !points.length, was = offline;
       offline = state.net.kind === "internet";
       if (was && !offline || !offline && blind() && Date.now() - tried > 60000) { tried = Date.now(); ok = failed = layerChecked = 0; cache.clear(); }  // si riprova lo sfondo
-      now = state.now; weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes; roads = state.roads; rivers = state.rivers; marks = [...(state.event ? state.event.points : []), ...(state.bridge ? state.bridge.points : [])];
+      now = state.now; fieldOff = state.sources.off.filter(k => k.startsWith("field ")).join(); weather = state.weather.filter(here); quakes = state.quakes; volcanoes = state.volcanoes; roads = state.roads; rivers = state.rivers; marks = [...(state.event ? state.event.points : []), ...(state.bridge ? state.bridge.points : [])];
       silentAfter = state.settings.silence_warn * 60;
       dmrButton.hidden = !state.boards.some(b => LoRaText.dmrBoard(b.id)) && !state.nodes.some(LoRaText.dmrNode);
       nodesNow = state.nodes.filter(here).filter(n => !n.double && n.lat !== null && n.lon !== null && (!onlyEvent || n.operator || n.own || LoRaText.dmrNode(n)))  // le radio DMR si vedono sempre
