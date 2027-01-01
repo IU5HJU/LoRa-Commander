@@ -31,7 +31,7 @@ from .filters import Filter
 from .bulletin import KINDS, LIMITS, RIVERS, WEATHER
 from .multisend import MultiSend, recipients
 from .internet import AGAIN, EVERY, Link
-from . import afsk, airband, aprs, backup, beacon, bridge_data, direwolf, dmr, metar, points, quakes, radio, rivers, roads, settings, sources, tracks, volcanoes, weathermap
+from . import afsk, airband, aprs, backup, beacon, bridge_data, correction, direwolf, dmr, metar, points, quakes, radio, rivers, roads, settings, sources, tracks, volcanoes, weathermap
 from .places import locator
 from .sources import BRIDGE
 from .radioid import RadioId
@@ -235,7 +235,13 @@ class Hub:
         self.roads = store.roads_since(time.time() - roads.KEEP)
         self.vona = quakes.Feed(volcanoes.download, volcanoes.EVERY, self._keeper("vulcani"))
         self.rivers = quakes.Feed(rivers.download, rivers.EVERY, self._keeper("fiumi"))
-        for feed, name, kind in ((self.feed, "terremoti", quakes.Quake), (self.vona, "vulcani", volcanoes.Notice), (self.rivers, "fiumi", rivers.River)):
+        self.metars = quakes.Feed(correction.download, correction.EVERY, self._keeper("metar"))
+        self.errors, self.learned = correction.Errors(), None  # learned: l'ora dei METAR già usati
+        try:
+            self.errors = correction.Errors(store.last_known("errori"))
+        except (ValueError, TypeError, KeyError, AttributeError) as error:
+            log.warning("errori delle stazioni non leggibili: %s", error)
+        for feed, name, kind in ((self.feed, "terremoti", quakes.Quake), (self.vona, "vulcani", volcanoes.Notice), (self.rivers, "fiumi", rivers.River), (self.metars, "metar", Weather)):
             try:
                 saved = store.last_known(name)
                 if saved:
@@ -561,11 +567,25 @@ class Hub:
         done = self._fields.get(key)
         if done and 0 <= now - done["ts"] < 30:
             return done
-        with self.lock:
-            spots = {n.node_id.upper(): (n.lat, n.lon) for n in self.nodes.values() if n.internet and n.lat is not None}
-        done = weathermap.build(self._readings(now, internet, off, spots, "field"), now)
+        rows = self._readings(now, internet, off, self._spots(), "field")
+        if internet and f"field {correction.BOARD}" not in off:
+            rows = rows + weathermap.around([{**asdict(m), **metar.airports()[m.station]._asdict()} for m in self.metars.items if m.station in metar.airports()], rows)
+        done = weathermap.build(rows, now, self.errors.of)
         self._fields = {**{k: f for k, f in self._fields.items() if 0 <= now - f["ts"] < 30}, key: done}
         return done
+
+    def _spots(self) -> dict:
+        with self.lock:
+            return {n.node_id.upper(): (n.lat, n.lon) for n in self.nodes.values() if n.internet and n.lat is not None}
+
+    def _learn(self) -> None:
+        """A ogni scaricamento dei METAR misura l'errore delle stazioni: servirà quando Internet manca."""
+        items, at = self.metars.get(), self.metars.time
+        if at is None or at == self.learned or time.time() - at > correction.EVERY:
+            return
+        self.learned = at
+        if self.errors.learn(self._readings(time.time(), True, set(), self._spots(), "field"), items):
+            self.store.keep_known("errori", self.errors.stations)
 
     def _readings(self, now: float, internet: bool, off: set, spots: dict, layer: str) -> List[dict]:
         """Le misure meteo con la loro posizione. spots: posizioni arrivate da Internet; off e layer: le fonti spente per quello strato."""
@@ -799,7 +819,7 @@ class Hub:
             self._stop_dmr()
         with self.bulletin_lock:
             self._stop_bulletins()
-        for thread in [*self._threads, *(x.thread for x in (self.multi, self.feed, self.vona, self.rivers, self.cat, self.radioid) if x.thread)]:  # chiudere a metà di uno scaricamento fa cadere Python
+        for thread in [*self._threads, *(x.thread for x in (self.multi, self.feed, self.vona, self.rivers, self.metars, self.cat, self.radioid) if x.thread)]:  # chiudere a metà di uno scaricamento fa cadere Python
             thread.join(timeout=5)
 
     def send(self, board_id: str, text: str, to: Optional[str] = None, sending: Optional[int] = None) -> Message:
@@ -1256,6 +1276,8 @@ class Hub:
                     saved = now
                 if self.event and self.link.ok:
                     self.rivers.get()
+                if self.link.ok:
+                    self._learn()
             except Exception as exc:  # il controllo non deve mai fermarsi
                 log.warning("controllo di Internet: %s", exc)
             wait = EVERY if self.link.ok else AGAIN
@@ -1403,11 +1425,11 @@ class Hub:
                 "rivers": [{**asdict(r), "state": r.state, "trend": r.trend} for r in drawn_rivers],
                 "river_alarms": river_alarms, "river_times": {r.code: r.ts for r in levels_now if r.level is not None},
                 "river_feed": {**self.rivers.state(), "radio": {"time": max(r["ts"] for r in list(central.rivers.values())), "heard": central.heard, "bridge": central.bridge} if told_rivers else None} if internet or watch_rivers or told_rivers else None,
-                "sources": {"layers": sources.LAYERS, "off": self.sources_off, "list": [*sources.available(boards_now), *sources.air(self.airband.state(), max((w["ts"] for w in weather if w["board_id"] == airband.BOARD), default=None)), *sources.web(self.link.state(), {"rivers": self.rivers.time, "quakes": self.feed.time})]},
+                "sources": {"layers": sources.LAYERS, "off": self.sources_off, "list": [*sources.available(boards_now), *sources.air(self.airband.state(), max((w["ts"] for w in weather if w["board_id"] == airband.BOARD), default=None)), *sources.web(self.link.state(), {"rivers": self.rivers.time, "quakes": self.feed.time, "metars": self.metars.time})]},
                 "bridge": {"name": central.bridge, "who": other, "from": central.origin, "heard": central.heard, "late": central.late if central.skewed else None,
                            "event": bridge_data.event_state(central, event, info["rivers"] if info else {}, same, self.bridge_ignored(event)),
                            "points": bridge_data.points(central) if shown("points", bridge_board) and not same else []} if central and central.heard else None,
                 "bulletins": {"live": self.bulletins_live, "boards": [d.state() for d in self._bulletins()]},
                 "now": now, "clock": self.clock.state(), "net": self.link.state(), "backup": backup.state(), "disk": self.disk(), "boards": boards, "nodes": nodes + far, "weather": weather,
-                "dmr": self.dmr_state(), "airband": self.airband.state(), "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,
+                "dmr": self.dmr_state(), "airband": self.airband.state(), "corrections": {**self.metars.state(), "stations": self.errors.state()}, "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

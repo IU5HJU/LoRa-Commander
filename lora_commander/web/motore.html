@@ -117,6 +117,10 @@
       <label class="label">Per quanto<select id="metar-minutes"></select></label></div>
       <div class="tools"><button type="button" id="metar-start">Ascolta adesso</button><button type="button" id="metar-stop" class="quiet" hidden>Ferma</button><span id="metar-message" class="label" role="alert"></span></div>
     </div></section>
+  <section id="corrections"><h2>Correzione della pressione</h2>
+    <div class="label help" data-help>Finché Internet c'è, ogni mezz'ora il programma confronta la pressione di ogni stazione con i METAR ufficiali degli aeroporti attorno. Se una stazione sbaglia sempre allo stesso modo, la mappa meteo toglie l'errore, anche quando Internet manca.<br>Servono almeno 6 confronti, cioè circa 3 ore. Se l'errore cambia troppo, o la stazione si sposta, non si corregge.<br>Temperatura e umidità non si correggono: la differenza cambia con l'ora, il sole e la quota.<br>Le etichette sulla mappa mostrano sempre il valore trasmesso.</div>
+    <div id="corrections-state" class="verdict" role="status"></div>
+    <details id="corrections-list" hidden><summary>Stazione per stazione</summary><div id="corrections-rows"></div></details></section>
   </div>
   <div data-page="dati" data-title="Dati ricevuti">
   <div class="tools">

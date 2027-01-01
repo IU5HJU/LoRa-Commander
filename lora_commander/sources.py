@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Iterable, List, Optional
 
-from . import airband, dmr
+from . import airband, correction, dmr
 from .drivers.bulletin import BulletinDriver
 from .quakes import INTERNET
 
@@ -48,7 +48,8 @@ def air(state: dict, last: Optional[float]) -> List[dict]:
 def web(link: dict, feeds: dict) -> List[dict]:
     status = "offline" if link["kind"] == "internet" else "online"
     return [{"id": CFR, "name": "Centro Funzionale (Internet)", "layers": ["rivers"], "status": status, "last": feeds["rivers"]},
-            {"id": INGV, "name": "INGV (Internet)", "layers": ["quakes", "volcanoes"], "status": status, "last": feeds["quakes"]}]
+            {"id": INGV, "name": "INGV (Internet)", "layers": ["quakes", "volcanoes"], "status": status, "last": feeds["quakes"]},
+            {"id": correction.BOARD, "name": correction.NETWORK, "layers": ["field"], "status": status, "last": feeds["metars"]}]
 
 
 def source(origin: dict, boards: Iterable) -> Optional[str]:

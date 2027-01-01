@@ -350,7 +350,9 @@ se non sono aggiornati. Sono dati informativi, non convalidati, e non sostituisc
 
 - Ogni stazione si confronta con le vicine, entro 60 km. Chi è troppo diversa si esclude: spesso è un sensore in casa o non tarato, ma può essere anche una stazione di
   montagna, fredda davvero. La legenda dice quante sono; passandoci sopra con il mouse si leggono quali.
-- I METAR pesano di più e non si escludono. Si ricevono a richiesta con la chiavetta SDR: [docs/metar.md](docs/metar.md).
+- I METAR pesano di più e non si escludono. Sulla mappa Internet arrivano dalla rete; via radio si ricevono a richiesta con la chiavetta SDR: [docs/metar.md](docs/metar.md).
+- **Pressione corretta.** Finché Internet c'è il programma misura, con i METAR, di quanto sbaglia ogni stazione; poi toglie l'errore **anche quando Internet manca**.
+  Le etichette mostrano sempre il valore trasmesso. Temperatura e umidità non si correggono.
 - Lontano dalle stazioni resta vuota: lì non si sa. La quota non si conosce, quindi la temperatura vale per la pianura.
 - È una stima, non una previsione né un dato ufficiale. In **Fonti dei dati** si sceglie quali fonti usare nel calcolo.
 

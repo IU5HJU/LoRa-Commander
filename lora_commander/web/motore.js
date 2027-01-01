@@ -48,6 +48,7 @@ function show() {
     row("Orologio del Raspberry", s.clock.ok ? "sincronizzato" : "non sincronizzato: gli orari possono essere sbagliati", !s.clock.ok),
     row("Terremoti, INGV", feed(s.quake_feed), s.quake_feed && s.quake_feed.failed),
     row("Vulcani, INGV", feed(s.volcano_feed), s.volcano_feed && s.volcano_feed.failed),
+    row("METAR, NOAA", feed(s.corrections), s.corrections.failed),
     row("Fiumi, Centro Funzionale Toscana", feed(s.river_feed), s.river_feed && s.river_feed.failed)]);
 
   const [readings, many] = pick(s.weather.slice().sort((a, b) => b.ts - a.ts), words, w => w.station + " " + (w.place || ""));

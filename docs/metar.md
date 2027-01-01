@@ -17,7 +17,20 @@ Nella pagina **Motore → METAR** si sceglie che cosa ascoltare e per quanto, po
 ma loro i METAR li chiedono soltanto.
 
 **Stato:** il 1° gennaio 2027, in circa 7 minuti per sistema, si sono ricevuti 14 messaggi VDL2 e 2 ACARS, tutti da aerei. **Nessuna stazione a terra e nessun METAR.**
-La lettura dei METAR è provata solo con messaggi inventati.
+La lettura del testo è provata con circa 2000 METAR veri presi da Internet, non ancora con uno arrivato via radio.
+
+## Correggere la pressione delle stazioni
+
+Ogni mezz'ora, se Internet c'è, il programma scarica i METAR dell'Italia dal servizio pubblico [Aviation Weather Center](https://aviationweather.gov/data/api/) della NOAA
+e li confronta con la pressione delle stazioni ricevute. La richiesta è uguale per tutti e non dice dove siamo.
+
+- Il confronto si fa con gli aeroporti entro 120 km e sotto i 600 m. Si tengono gli ultimi 48 confronti di ogni stazione.
+- Dopo 6 confronti, circa 3 ore, se l'errore è sempre lo stesso la mappa meteo lo toglie. Vale anche senza Internet e dopo un riavvio.
+- Se l'errore cambia troppo, o la stazione si sposta di più di 2 km, non si corregge.
+- **Motore → METAR** dice quante stazioni si possono correggere e di quanto sbaglia ognuna.
+
+**Provato con dati veri**, 27 dicembre 2026 - 1° gennaio 2027: errori imparati fino al giorno prima e controllati sulle 24 ore dopo, 24 stazioni e 1333 misure.
+Differenza tipica dagli aeroporti: **da 4,1 a 0,3 hPa**. Per la temperatura la differenza cambia anche di 5 °C da un giorno all'altro: per questo non si corregge.
 
 ## Installare i programmi
 

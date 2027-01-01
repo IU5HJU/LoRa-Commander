@@ -66,10 +66,10 @@ const WeatherField = (redraw, worldX, worldY) => {
     note.hidden = !field;
     if (!field) return;
     const f = FIELDS[field], info = data && data.fields[field], text = document.createElement("div"), row = document.createElement("div");
-    const metar = info ? info.used.filter(s => s.metar).length : 0;
+    const metar = info ? info.used.filter(s => s.metar).length : 0, fixed = info ? info.used.filter(s => s.error !== undefined) : [];
     text.textContent = f.name + ": " + (!info ? failed ? "calcolo non riuscito" : "calcolo…" : !info.grid ? "servono almeno 3 stazioni fresche, ce ne sono " + info.used.length
-      : info.used.length + " stazioni" + (metar ? ", " + metar + " METAR" : ", nessun METAR") + (info.discarded.length ? "; " + info.discarded.length + " escluse perché troppo diverse dalle vicine" : ""));
-    text.title = info ? info.discarded.map(s => s.station + ": " + s.value + ", attorno " + s.expected).join("\n") : "";
+      : info.used.length + " stazioni" + (metar ? ", " + metar + " METAR" : ", nessun METAR") + (fixed.length ? ", " + (fixed.length === 1 ? "1 corretta" : fixed.length + " corrette") : "") + (info.discarded.length ? "; " + info.discarded.length + " escluse perché troppo diverse dalle vicine" : ""));
+    text.title = info ? [...info.discarded.map(s => "Esclusa " + s.station + ": " + s.value + ", attorno " + s.expected), ...fixed.map(s => "Corretta " + s.station + ": " + s.value + ", segnava " + Math.round((s.value + s.error) * 10) / 10)].join("\n") : "";
     for (const [v, c] of f.stops) { const e = document.createElement("span"), i = document.createElement("i"); i.style.background = c; e.append(i, v + (v === f.stops[f.stops.length - 1][0] ? " " + f.unit : "")); row.append(e); }
     note.replaceChildren(text, row);
   }
