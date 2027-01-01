@@ -346,7 +346,19 @@ appena la posizione arriva, da qualunque scheda; le posizioni si ricordano per 9
 
 **Da Internet, solo sulla mappa Internet:** pioggia ora, in 1 ora e in 24 ore, e temperatura, dalla piattaforma
 [Radar-DPC](https://dpc-radar.readthedocs.io) della Protezione Civile. La legenda dice di quando sono i dati.
-Se sono troppo vecchi (da 30 minuti per la pioggia ora a 3 ore per la temperatura) non si disegnano, e un avviso lo dice. Sono dati informativi, non convalidati, e non sostituiscono i bollettini di allerta.
+Sono dati informativi, non convalidati, e non sostituiscono i bollettini di allerta.
+
+**Un'immagine troppo vecchia non si disegna:** la pioggia di ore fa sembrerebbe quella di adesso. Spariscono anche i colori della legenda, e al loro posto un avviso
+dice da quando i dati sono fermi e se il servizio non è aggiornato.
+
+| Strato | Non si disegna dopo |
+|---|---|
+| Pioggia ora | 30 minuti |
+| Pioggia in 1 ora | 1 ora |
+| Pioggia in 24 ore | 2 ore |
+| Temperatura | 3 ore |
+
+Il programma ricontrolla ogni due minuti, mentre si guarda la mappa Internet: quando arrivano dati nuovi le immagini tornano da sole. Intanto per la pioggia restano le misure delle stazioni.
 
 **Mappa meteo.** Da **Strati** si sceglie temperatura, umidità o pressione con le isobare: il programma la calcola da solo con le misure dell'ultima ora,
 **anche senza Internet**. Sulle mappe solo radio usa solo ciò che arriva via radio.

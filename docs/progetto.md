@@ -18,7 +18,7 @@ scheda ── collegamento ── driver ──┘          └── storico SQ
 
 - `model.py`: il formato comune (`Node`, `Message`).
 - `drivers/base.py`: quello che un driver deve fare. `run()` si collega e ascolta, `send_text()` invia.
-- `weather.py`: riconosce il meteo nei testi e nella telemetria; `radar.py`: orario degli strati da Internet.
+- `weather.py`: riconosce il meteo nei testi e nella telemetria; `radar.py`: orario degli strati da Internet; `map.js` non disegna quelli troppo vecchi (`LAYER_OLD`).
 - `hub.py`: un thread per scheda; se cade, riprova con pause crescenti (da 1 a 60 secondi).
 
 MeshCom si raggiunge in due modi, con due driver che condividono la gestione dei messaggi: `meshcom.py` (UDP) e
