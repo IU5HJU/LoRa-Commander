@@ -85,6 +85,18 @@ class FieldTest(unittest.TestCase):
             h.sources_off = ["field " + correction.BOARD]
             self.assertEqual(metars(True), [])
 
+    def test_labels(self):
+        h = hub.Hub([], Store())
+        h.metars.items = [Weather(correction.BOARD, code, "metar", NOW, temp=-9.0, wind=90.0, gust=120.0) for code in ("LIRQ", "LICJ")]
+        with mock.patch("time.time", return_value=NOW), mock.patch.object(h, "_readings", return_value=[{**row(990.0), "internet": False, "board_id": "x"}]), mock.patch.object(h.metars, "get", lambda: h.metars.items), \
+                mock.patch.object(h.feed, "get", return_value=[]), mock.patch.object(h.vona, "get", return_value=[]), mock.patch.object(h.rivers, "get", return_value=[]):
+            airports = lambda internet: [w for w in h.snapshot(internet=internet)["weather"] if w["source"] == "metar"]
+            self.assertEqual(airports(False), [])  # solo sulla mappa Internet
+            florence, = airports(True)  # Palermo è lontana da ogni stazione
+            self.assertEqual((florence["station"], florence["lat"], florence["internet"], florence["off"], florence["alert"]["level"]), ("LIRQ", 43.8086, True, False, 0))
+            h.sources_off = ["weather " + correction.BOARD]
+            self.assertTrue(airports(True)[0]["off"])
+
 
 if __name__ == "__main__":
     unittest.main()

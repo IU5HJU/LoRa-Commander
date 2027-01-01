@@ -54,7 +54,7 @@ function show() {
   const [readings, many] = pick(s.weather.slice().sort((a, b) => b.ts - a.ts), words, w => w.station + " " + (w.place || ""));
   $("weather-note").textContent = "Ultima misura di ogni stazione, dalla più recente. " + counted(many, many === 1 ? "stazione" : "stazioni");
   put("weather", readings.length ? readings.map(w => {
-    const old = s.now - w.ts > 3600;
+    const old = T.stale(w, s.now);
     return el("div", "", el("div", "body",
       el("div", "title", w.station + (w.place ? " · " + w.place : "")),
       ...(w.alert.level ? [el("div", "alert" + w.alert.level, T.alertText(w))] : []),

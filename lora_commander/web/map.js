@@ -16,7 +16,7 @@
 
   // Meteo. Le etichette vengono dalla radio e si vedono su ogni sfondo; gli strati vengono da Internet
   // (radar e stazioni della Protezione Civile, https://dpc-radar.readthedocs.io) e solo sullo sfondo Internet.
-  const STALE = 3600, LAYER_CHECK = 120000, LAYER_OLD = { sri: 1800, srt1: 3600, srt24: 7200, temperature: 10800 };
+  const LAYER_CHECK = 120000, LAYER_OLD = { sri: 1800, srt1: 3600, srt24: 7200, temperature: 10800 };
   const RAIN = [["#7ff", "0"], ["#4bff4b", "10"], ["#ffff4b", "20"], ["#ff7d19", "40"], ["#ff1919", "60"], ["#ff19ff", "100 mm"]];
   const LAYERS = {
     sri: { name: "Pioggia ora", legend: [["#ccc", "area radar"], ["#64ffff", "debole"], ["#4bff4b", "moderata"], ["#ff8232", "intensa"], ["#ff4b4b", "forte"], ["#d24bff", "molto forte"]] },
@@ -30,10 +30,14 @@
   let layer = localStorage.getItem("mapLayer"), layerTime = 0, layerChecked = 0, layerError = false;
   if (!LAYERS[layer] && layer !== "") layer = "sri";
 
-  const { num, age, has, WIND, windLevel, longText, alertText } = LoRaText, origin = w => LoRaText.origin(w, now);
+  const { num, age, has, WIND, windLevel, longText, alertText } = LoRaText, origin = w => LoRaText.origin(w, now), stale = w => LoRaText.stale(w, now);
   const { VOLCANO, volcanoName, quakeName } = LoRaText, quakeLines = q => LoRaText.quakeLines(q, now), volcanoLines = v => LoRaText.volcanoLines(v, now);
   function shortText(w) {
     const parts = [], over = w.alert.fields;
+    if (w.board_id === "net:metar") {  // aeroporto, da Internet: da lontano solo la temperatura, il resto si legge toccandolo
+      const values = [["temp", "°"], ["humidity", "%"], ["wind", " km/h"], ["pressure", " hPa"]].filter(([k]) => has(w[k])).slice(0, view.zoom < 9 ? 1 : 4).map(([k, unit]) => num(w[k]) + unit);
+      return "✈ " + [...(view.zoom < 8 ? [] : [w.place]), ...values].join(" · ") + (stale(w) ? " · " + age(now - w.ts) : "");
+    }
     if (has(w.temp)) parts.push(num(w.temp) + "°");
     if (has(w.rain)) parts.push(num(w.rain, 1) + " mm");
     if (has(w.wind)) parts.push(num(w.wind) + " km/h");
@@ -41,12 +45,12 @@
     if (over.includes("gust")) parts.push("raffica " + num(w.gust) + " km/h");
     if (!has(w.rain) && !has(w.wind) && has(w.humidity)) parts.push(num(w.humidity) + "%");
     if (!parts.length) parts.push(num(has(w.pressure) ? w.pressure : w.pressure_local) + " hPa");
-    return (w.alert.level ? "⚠ " : "") + parts.join(" · ") + (now - w.ts > STALE ? " · " + age(now - w.ts) : "");
+    return (w.alert.level ? "⚠ " : "") + parts.join(" · ") + (stale(w) ? " · " + age(now - w.ts) : "");
   }
   const windButton = document.getElementById("wind"), windLegend = document.getElementById("wind-legend");
   let windOn = localStorage.getItem("mapWind") !== "no";
   function drawWind(w, x, y) {
-    const old = now - w.ts > STALE, [, , color, thick] = windLevel(w), paint = old ? "#6b7280" : color;
+    const old = stale(w), [, , color, thick] = windLevel(w), paint = old ? "#6b7280" : color;
     w.windAt = [x, y];
     const path = () => {
       g.beginPath();
@@ -218,7 +222,7 @@
   }
 
   function drawWeather(w, x, y) {
-    const text = shortText(w), old = now - w.ts > STALE, level = w.alert.level;
+    const text = shortText(w), old = stale(w), level = w.alert.level;
     g.font = "600 12px system-ui, sans-serif"; g.textAlign = "left";
     const width = g.measureText(text).width + 10, down = w.windAt ? 28 : 10;  // sotto la freccia del vento, se c'è
     g.fillStyle = old ? "#6b7280" : ["#0b4f8a", "#ffd23f", "#b3261e"][level]; g.fillRect(x + 10, y + down, width, 18);
@@ -241,7 +245,7 @@
       infoBox.replaceChildren(...(mark ? markLines(mark) : river ? riverLines(river) : road ? roadLines(road) : volcano ? ["Vulcano", ...volcanoLines(volcano)] : ["Terremoto", ...quakeLines(shaken)]).map((text, i) => { const e = document.createElement("div"); e.className = i ? "" : "title"; e.textContent = text; return e; }));
       return;
     }
-    infoBox.replaceChildren(...list.flatMap((w, i) => [[i ? "" : w.station, "title"], [w.place, ""], [alertText(w), "alert" + w.alert.level], [longText(w), ""], [origin(w), now - w.ts > STALE ? "late" : "muted"]]
+    infoBox.replaceChildren(...list.flatMap((w, i) => [[i ? "" : w.station, "title"], [w.place, ""], [alertText(w), "alert" + w.alert.level], [longText(w), ""], [origin(w), stale(w) ? "late" : "muted"]]
       .filter(([text]) => text).map(([text, cls]) => { const e = document.createElement("div"); e.className = cls; e.textContent = text; return e; })));
   }
 
@@ -441,7 +445,7 @@
       }
     }
     // Una freccia per stazione, la misura più recente che ha il vento. Le più deboli sotto, le vecchie sotto a tutte.
-    const winds = new Map(), force = w => (now - w.ts > STALE ? 0 : 1000) + w.wind;
+    const winds = new Map(), force = w => (stale(w) ? 0 : 1000) + w.wind;
     for (const item of weather) {
       item.windAt = null;
       if (windOn && item.lat !== null && has(item.wind) && !(winds.get(item.station)?.ts > item.ts)) winds.set(item.station, item);
@@ -462,7 +466,7 @@
     // Una sola etichetta per stazione: la misura fresca più grave, altrimenti la più recente. Le più gravi si disegnano sopra.
     for (const item of [...winds.values()].sort((a, b) => force(a) - force(b))) drawWind(item, worldX(item.lon, view.zoom) - left, worldY(item.lat, view.zoom) - top);
     windLegend.hidden = !winds.size;
-    const urgency = w => now - w.ts > STALE ? -1 : w.alert.level, labels = new Map();
+    const urgency = w => stale(w) ? -1 : w.alert.level, labels = new Map();
     for (const item of weather) {
       item.box = null;
       if (!weatherOn || item.lat === null) continue;
@@ -477,7 +481,7 @@
     points.filter(p => p.operator).forEach(place);  // gli operatori dell'evento stanno sopra a tutto, meteo compreso
     drawInfo(); drawTip(left, top, w, h);
     noteBox.textContent = bg.note;
-    credit.textContent = bg.kind === "zone" ? pack.attribution + (mode === "osm" && riversOn ? " · fiumi: Regione Toscana (posizioni CC BY-SA)" : "") : bg.kind === "osm" ? "© OpenStreetMap contributors" + (legendBox.hidden ? "" : " · meteo: Radar-DPC, Protezione Civile (CC BY-SA)") + (mode === "osm" && (quakesOn || volcanoesOn) ? " · " + [quakesOn && "terremoti", volcanoesOn && "vulcani"].filter(Boolean).join(" e ") + ": INGV (CC BY 4.0)" : "") + (mode === "osm" && riversOn ? " · fiumi: Regione Toscana (posizioni CC BY-SA)" : "") : "";
+    credit.textContent = bg.kind === "zone" ? pack.attribution + (mode === "osm" && riversOn ? " · fiumi: Regione Toscana (posizioni CC BY-SA)" : "") : bg.kind === "osm" ? "© OpenStreetMap contributors" + (weatherOn && weather.some(w => w.board_id === "net:metar") ? " · METAR: NOAA" : "") + (legendBox.hidden ? "" : " · meteo: Radar-DPC, Protezione Civile (CC BY-SA)") + (mode === "osm" && (quakesOn || volcanoesOn) ? " · " + [quakesOn && "terremoti", volcanoesOn && "vulcani"].filter(Boolean).join(" e ") + ": INGV (CC BY 4.0)" : "") + (mode === "osm" && riversOn ? " · fiumi: Regione Toscana (posizioni CC BY-SA)" : "") : "";
   }
 
   function chase(zoom = 0) {  // la stazione seguita ha una posizione nuova

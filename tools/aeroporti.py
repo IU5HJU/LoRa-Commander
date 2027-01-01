@@ -16,6 +16,7 @@ def main(source: str, target: str) -> None:
         for a in csv.DictReader(file):
             if re.fullmatch(r"(?:[LE][A-Z]|DA|DT|GM|HL)[A-Z]{2}", a["ident"]) and a["type"] in ("large_airport", "medium_airport"):
                 name = (a["municipality"] or a["name"]).split("(")[0].replace(";", ",").strip()
+                name = {"Rome": "Roma"}.get(name, name)
                 rows.append(f"{a['ident']};{name};{float(a['latitude_deg']):.4f};{float(a['longitude_deg']):.4f};{round(float(a['elevation_ft'] or 0) * 0.3048)}")
     with open(target, "w", encoding="utf-8") as out:
         out.write("# Aeroporti, da OurAirports (https://ourairports.com/data/), pubblico dominio\n" + "\n".join(sorted(rows)) + "\n")

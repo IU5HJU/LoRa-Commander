@@ -15,8 +15,9 @@ from .model import Weather
 from .weathermap import HIGH, QNH_CUT, km
 
 BOARD, NETWORK = "net:metar", "METAR (Internet)"
-# NOAA, Aviation Weather Center: dati di pubblico dominio. L'Italia e i dintorni, senza dire dove siamo.
-URL = "https://aviationweather.gov/api/data/metar?bbox=35,6,48,19&format=raw"
+# NOAA, Aviation Weather Center: dati di pubblico dominio. Gli aeroporti si chiedono per nome: di una zona grande il servizio ne manda solo una parte.
+URL = "https://aviationweather.gov/api/data/metar?format=raw&ids="
+SOUTH, NORTH, WEST, EAST = 35, 48, 6, 19  # l'Italia e i dintorni, senza dire dove siamo
 EVERY = 1800.0
 FAR, CLOSE = 120.0, 40.0  # km: due aeroporti entro il primo, oppure uno entro il secondo
 SAME_TIME = 2700.0  # secondi fra la misura e il METAR
@@ -26,7 +27,8 @@ MOVED = 2.0  # km: in un altro posto, e a un'altra quota, l'errore non è più q
 
 
 def download() -> List[Weather]:
-    request = urllib.request.Request(URL, headers={"User-Agent": "weather-client/1.0"})
+    codes = ",".join(code for code, a in airports().items() if SOUTH <= a.lat <= NORTH and WEST <= a.lon <= EAST)
+    request = urllib.request.Request(URL + codes, headers={"User-Agent": "weather-client/1.0"})
     with urllib.request.urlopen(request, timeout=20) as reply:
         found = read(BOARD, "=".join(reply.read(1_000_000).decode("utf-8", "replace").splitlines()), time.time())
     if not found:

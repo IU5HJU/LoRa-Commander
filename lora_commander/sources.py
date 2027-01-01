@@ -49,7 +49,7 @@ def web(link: dict, feeds: dict) -> List[dict]:
     status = "offline" if link["kind"] == "internet" else "online"
     return [{"id": CFR, "name": "Centro Funzionale (Internet)", "layers": ["rivers"], "status": status, "last": feeds["rivers"]},
             {"id": INGV, "name": "INGV (Internet)", "layers": ["quakes", "volcanoes"], "status": status, "last": feeds["quakes"]},
-            {"id": correction.BOARD, "name": correction.NETWORK, "layers": ["field"], "status": status, "last": feeds["metars"]}]
+            {"id": correction.BOARD, "name": correction.NETWORK, "layers": ["weather", "field"], "status": status, "last": feeds["metars"]}]
 
 
 def source(origin: dict, boards: Iterable) -> Optional[str]:

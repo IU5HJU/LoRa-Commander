@@ -24,8 +24,9 @@ window.LoRaText = (function () {
       ["wind", "", "", 0], ["gust", "raffica ", " km/h", 0], ["pressure", "pressione ", " hPa", 1], ["pressure_local", "pressione in quota ", " hPa", 1]]
       .filter(([key]) => has(w[key])).map(([key, before, unit, digits]) => key === "wind" ? windText(w) : before + num(w[key], digits) + unit).join(" · ");
   }
+  const stale = (w, now) => now - w.ts > (w.source === "metar" ? 5400 : 3600);  // un METAR può uscire una volta all'ora
   const alertText = w => w.alert.level ? (w.alert.level === 2 ? "Situazione grave: " : "Attenzione: ") + w.alert.reasons.join(", ") : "";
-  const origin = (w, now) => w.network + ": " + (w.source === "metar" ? "METAR dell'aeroporto" : w.source === "text" ? "messaggio METEO" : "sensore della stazione") + " · " + age(now - w.ts) + (w.approx ? " · posizione dal locatore" : "");
+  const origin = (w, now) => w.network + ": " + (w.source === "metar" ? "METAR dell'aeroporto, misura delle " + new Date(w.ts * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) : w.source === "text" ? "messaggio METEO" : "sensore della stazione") + " · " + age(now - w.ts) + (w.approx ? " · posizione dal locatore" : "");
   const quakeName = q => (q.drill ? "ESERCITAZIONE · " : "") + "M " + num(q.mag, 1);
   const sources = (q, now) => ["Da: " + q.origins.map(o => o.network + (o.station ? " " + o.station + ", ricevuto " + age(now - o.ts) : "")).join("; "),
     ...(q.text ? ["«" + q.text + "»"] : [])];
@@ -65,5 +66,5 @@ window.LoRaText = (function () {
   const lateText = s => !s.bridge || s.bridge.late === null ? "" : "⚠ L'orologio di " + s.bridge.name + " (" + who() + ") e quello di qui sono diversi di " + Math.round(Math.abs(s.bridge.late) / 60) + " minuti: finché non si corregge, i punti dell'altra postazione non si aggiornano qui.";
   const gigabytes = n => (n / 1e9).toLocaleString("it-IT", { maximumFractionDigits: 1 }) + " GB";
   const diskLow = s => Boolean(s.disk && s.disk.free < s.disk.total / 10);
-  return { meet, from, who, lateText, isDmr, dmrBoard, dmrNode, member, ROAD, roadCode, roadLines, VOLCANO, volcanoName, quakeName, quakeLines, volcanoLines, backupLate, bridged, diskLow, gigabytes, num, age, has, WIND, windLevel, longText, alertText, origin };
+  return { meet, from, who, lateText, isDmr, dmrBoard, dmrNode, member, ROAD, roadCode, roadLines, VOLCANO, volcanoName, quakeName, quakeLines, volcanoLines, backupLate, bridged, diskLow, gigabytes, num, age, has, WIND, windLevel, longText, alertText, origin, stale };
 })();

@@ -568,11 +568,18 @@ class Hub:
         if done and 0 <= now - done["ts"] < 30:
             return done
         rows = self._readings(now, internet, off, self._spots(), "field")
-        if internet and f"field {correction.BOARD}" not in off:
-            rows = rows + weathermap.around([{**asdict(m), **metar.airports()[m.station]._asdict()} for m in self.metars.items if m.station in metar.airports()], rows)
+        if internet:
+            rows = rows + [m for m in self._airports(now, off, rows, "field") if not m["off"]]
         done = weathermap.build(rows, now, self.errors.of)
         self._fields = {**{k: f for k, f in self._fields.items() if 0 <= now - f["ts"] < 30}, key: done}
         return done
+
+    def _airports(self, now: float, off: set, rows: List[dict], layer: str) -> List[dict]:
+        """I METAR da Internet degli aeroporti vicini alle stazioni in rows. Niente soglie: non fanno scattare avvisi."""
+        known = metar.airports()
+        found = [{**asdict(m), "lat": known[m.station].lat, "lon": known[m.station].lon, "internet": True, "network": correction.NETWORK, "alert": alert({}),
+                  "bridge": False, "approx": False, "off": f"{layer} {correction.BOARD}" in off} for m in self.metars.items if m.station in known and now - m.ts < WEATHER_AGE]
+        return weathermap.around(found, rows)
 
     def _spots(self) -> dict:
         with self.lock:
@@ -1340,6 +1347,8 @@ class Hub:
                 n["lat"], n["lon"] = self.positions[n["node_id"].upper()]
         spots = {n["node_id"].upper(): (n["lat"], n["lon"]) for n in far if n["lat"] is not None}
         weather = self._readings(now, internet, off, spots, "weather")
+        if internet:
+            weather = weather + self._airports(now, off, weather, "weather")
         boards = [{"id": b.id, "name": b.name, "firmware": b.driver.firmware, "status": b.status,
                    "error": b.error, "last_contact": b.last_contact, "internet": b.driver.internet, "info": b.driver.info, "max_text_bytes": b.driver.max_text_bytes} for b in self.boards.values()]
         calls = [getattr(b.driver, "callsign", "") for b in self.boards.values()]

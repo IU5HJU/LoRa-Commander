@@ -301,6 +301,9 @@ continua a dire lo stato. Lo decide il programma da come si muove, e lo aggiorna
 Dopo un'ora l'etichetta diventa **grigia**, con l'età del dato; dopo un giorno sparisce. Sono valori scritti da chi li
 trasmette: il programma scarta solo quelli impossibili.
 
+**Aeroporti.** Sulla mappa Internet gli aeroporti vicini alle stazioni ricevute hanno un'etichetta con il METAR ufficiale, per esempio
+`✈ Firenze · 14° · 62% · 22 km/h · 1010 hPa`; da lontano si accorcia. Si tolgono con il pulsante **Meteo** o da **Fonti dei dati**, e non fanno scattare avvisi.
+
 **Vento.** Il pulsante **Vento** mostra una freccia per ogni stazione che lo misura, sia APRS sia dai messaggi `METEO` e `WX`. La
 freccia **punta dove va il vento**; toccandola si legge da dove viene. Un cerchio vuol dire calma, o direzione non trasmessa.
 
@@ -352,7 +355,7 @@ se non sono aggiornati. Sono dati informativi, non convalidati, e non sostituisc
   montagna, fredda davvero. La legenda dice quante sono; passandoci sopra con il mouse si leggono quali.
 - I METAR pesano di più e non si escludono. Sulla mappa Internet arrivano dalla rete; via radio si ricevono a richiesta con la chiavetta SDR: [docs/metar.md](docs/metar.md).
 - **Pressione corretta.** Finché Internet c'è il programma misura, con i METAR, di quanto sbaglia ogni stazione; poi toglie l'errore **anche quando Internet manca**.
-  Le etichette mostrano sempre il valore trasmesso. Temperatura e umidità non si correggono.
+  Le etichette mostrano sempre il valore trasmesso. Temperatura e umidità non si correggono. La logica, con un esempio: [docs/metar.md](docs/metar.md#correggere-la-pressione-delle-stazioni).
 - Lontano dalle stazioni resta vuota: lì non si sa. La quota non si conosce, quindi la temperatura vale per la pianura.
 - È una stima, non una previsione né un dato ufficiale. In **Fonti dei dati** si sceglie quali fonti usare nel calcolo.
 
