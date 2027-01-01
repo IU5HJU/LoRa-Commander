@@ -34,17 +34,25 @@ cmake -S src -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/ins
 Il programma lo cerca in `~/dsd-fme/inst/bin` o fra i comandi del sistema. Se dsd-fme era già installato senza la patch, spostare la cartella
 `~/dsd-fme` e ripetere i comandi.
 
-## Radio Hytera e segnali deboli
+## Segnali deboli
 
-Per una frequenza con radio Hytera, o che si riceve appena, serve anche `dmr-ricevi`:
+Per una frequenza che si riceve appena serve anche `dmr-ricevi`:
 
 ```sh
 gcc -O3 -march=native -ffast-math -o ~/dsd-fme/inst/bin/dmr-ricevi ~/LoRa-Commander/tools/dmr-ricevi.c -lm
 ```
 
-Poi in **Motore** si mette la spunta **Segnale debole o radio Hytera** su quella frequenza. Con un segnale forte e radio Motorola conviene non metterla.
+Poi in **Motore** si mette la spunta **Segnale debole** su quella frequenza. Dipende da **come arriva il segnale, non dalla marca delle radio**:
 
-Provato con radio Hytera vere, attraverso un ripetitore ricevuto al limite. Radio a radio, senza ripetitore, `dmr-ricevi` non riceve.
+| Il ripetitore si riceve | Spunta |
+|---|---|
+| bene, con radio Motorola o Hytera | spenta: la ricezione normale legge di più |
+| male, e le posizioni non arrivano | accesa, con radio Motorola o Hytera |
+
+Le posizioni Hytera si leggono in tutti e due i modi, perché la patch di dsd-fme conosce il loro formato. Con radio Hytera vere è provata solo la ricezione con la spunta,
+attraverso un ripetitore ricevuto al limite; senza spunta la lettura è provata solo con trasmissioni simulate.
+Radio a radio, senza ripetitore, `dmr-ricevi` non riceve: lì la spunta va lasciata spenta.
+
 La pagina **Motore** dice quante risposte arrivano senza GPS agganciato e quali tipi di messaggio non si leggono. Le posizioni cifrate non si leggono.
 
 Formato, misure, prova senza radio e uso fuori da LoRa-Commander: **[HYTERA_GPS_Decoder](https://github.com/IU5HJU/HYTERA_GPS_Decoder)**. Patch, `dmr-ricevi.c` e `hytera_prova.py` sono gli stessi in `tools/`.

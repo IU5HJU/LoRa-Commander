@@ -16,7 +16,7 @@ from typing import List, Optional
 # Ogni rete ha la sua frequenza, il suo gruppo e i suoi nomi. Quelle civili sono le normali, le radioamatoriali un caso eccezionale.
 KINDS = ("civil", "ham")
 MOST = 10  # reti
-FIRST = {"id": 1, "kind": "ham", "frequency": None, "group": "GRUPPO 1", "on": True, "weak": False, "priority": False, "radios": {}}  # radios: ID -> nome; weak: segnale debole o radio Hytera
+FIRST = {"id": 1, "kind": "ham", "frequency": None, "group": "GRUPPO 1", "on": True, "weak": False, "priority": False, "radios": {}}  # radios: ID -> nome; weak: segnale debole, di qualunque marca
 DEFAULT = {"on": False, "next": 2, "networks": [FIRST]}  # next: i numeri delle reti tolte non si riusano, stanno nei registri
 CALL = re.compile(r"(?:[A-Z]{1,2}|[A-Z][0-9]|[0-9][A-Z])[0-9][A-Z]{2,4}")  # nominativo di una persona: IU5ABC, I5ABC, 9A1AB
 NAME = 8  # caratteri del nome accanto all'ID

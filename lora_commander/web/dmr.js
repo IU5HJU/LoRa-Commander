@@ -32,7 +32,7 @@ const LoRaDmr = (() => {
       cards = cards.filter(o => o !== c); touch(); place();
     });
     c.box = el("fieldset", "", c.legend, el("label", "label", "Frequenza in MHz", c.frequency), el("label", "label", "Nome del gruppo", c.group), el("label", "label", "Rete", c.kind),
-      el("label", "alarm-option", c.on, el("span", "", "Da ricevere")), el("label", "alarm-option", c.weak, el("span", "", "Segnale debole o radio Hytera")), el("div", "tools", c.priority, c.drop), c.status);
+      el("label", "alarm-option", c.on, el("span", "", "Da ricevere")), el("label", "alarm-option", c.weak, el("div", "", "Segnale debole", el("div", "label muted", "Se la frequenza si riceve male, con radio di qualunque marca"))), el("div", "tools", c.priority, c.drop), c.status);
     press(c, n.priority);
     return c;
   }
