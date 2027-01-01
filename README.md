@@ -345,8 +345,8 @@ appena la posizione arriva, da qualunque scheda; le posizioni si ricordano per 9
 ```
 
 **Da Internet, solo sulla mappa Internet:** pioggia ora, in 1 ora e in 24 ore, e temperatura, dalla piattaforma
-[Radar-DPC](https://dpc-radar.readthedocs.io) della Protezione Civile. La legenda dice di quando sono i dati e avvisa
-se non sono aggiornati. Sono dati informativi, non convalidati, e non sostituiscono i bollettini di allerta.
+[Radar-DPC](https://dpc-radar.readthedocs.io) della Protezione Civile. La legenda dice di quando sono i dati.
+Se sono troppo vecchi (da 30 minuti per la pioggia ora a 3 ore per la temperatura) non si disegnano, e un avviso lo dice. Sono dati informativi, non convalidati, e non sostituiscono i bollettini di allerta.
 
 **Mappa meteo.** Da **Strati** si sceglie temperatura, umidità o pressione con le isobare: il programma la calcola da solo con le misure dell'ultima ora,
 **anche senza Internet**. Sulle mappe solo radio usa solo ciò che arriva via radio.

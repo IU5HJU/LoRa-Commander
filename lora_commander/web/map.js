@@ -204,17 +204,19 @@
       "&transparent=true&tiled=true&srs=EPSG:900913&width=256&height=256&layers=radar:" + layer + "&bbox=" + box + "&v=" + layerTime;
   }
 
+  // Un'immagine vecchia non si disegna: la pioggia di ore fa sembrerebbe quella di adesso.
+  const layerLate = () => layerTime > 0 && Date.now() / 1000 - layerTime > LAYER_OLD[layer];
   function drawLegend(visible) {
     layerSelect.hidden = !weatherOn || !visible;
     legendBox.hidden = !weatherOn || !visible || !layer;
     if (legendBox.hidden) return;
     const seconds = Date.now() / 1000 - layerTime;
     const title = document.createElement("div"), row = document.createElement("div");
-    const late = layerTime && seconds > LAYER_OLD[layer];
-    title.textContent = LAYERS[layer].name + ": " + (layerTime ? "dati di " + age(seconds) + (late ? ", NON aggiornati" : "") : layerError ? "servizio non raggiungibile" : "carico…") +
+    const late = layerLate();
+    title.textContent = LAYERS[layer].name + ": " + (late ? "ultimi dati " + age(seconds) + ", troppo vecchi: non mostrati." + (layerError ? "" : " Il servizio della Protezione Civile non è aggiornato.") : layerTime ? "dati di " + age(seconds) : layerError ? "servizio non raggiungibile" : "carico…") +
       (layerTime && layerError ? " (rete assente)" : "");
     title.className = late || layerError ? "late" : "";
-    for (const [color, text] of LAYERS[layer].legend) {
+    if (!late) for (const [color, text] of LAYERS[layer].legend) {
       const swatch = document.createElement("i"); swatch.style.background = color;
       const item = document.createElement("span"); item.append(swatch, text); row.append(item);
     }
@@ -420,7 +422,7 @@
     else drawTiles(bg.kind, w, h, left, top);
     if (mode === "osm" && !blind() && weatherOn && layer) {
       if (Date.now() - layerChecked > LAYER_CHECK) checkLayer();
-      if (layerTime) { g.globalAlpha = .6; drawTiles("layer", w, h, left, top); g.globalAlpha = 1; }
+      if (layerTime && !layerLate()) { g.globalAlpha = .6; drawTiles("layer", w, h, left, top); g.globalAlpha = 1; }
     }
     drawLegend(mode === "osm");
     canvas.dataset.background = bg.kind;
