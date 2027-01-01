@@ -1,7 +1,7 @@
 # METAR via radio con la chiavetta SDR
 
 I METAR sono il meteo degli aeroporti. Gli equipaggi li chiedono via radio dati, e la risposta si può leggere senza Internet: temperatura, umidità, vento e pressione.
-Nella pagina **Motore → DMR e METAR** si sceglie che cosa ascoltare e per quanto, poi **Ascolta adesso**.
+Nella pagina **Motore → METAR** si sceglie che cosa ascoltare e per quanto, poi **Ascolta adesso**.
 
 - La chiavetta è la stessa delle [radio DMR](dmr.md): durante l'ascolto le loro posizioni non arrivano, poi la ricezione riparte da sola. Le radio restano sulla mappa.
 - Ogni METAR va sulla mappa, all'aeroporto, e nella mappa meteo pesa di più delle altre stazioni.

@@ -28,7 +28,7 @@ window.SourcesDialog = function ($, el, changed) {
   function draw() {
     if (!state || !box.open) return;
     const { layers, list } = state.sources;
-    const about = x => (x.status === "online" ? "in funzione" : x.status === "idle" ? "a richiesta, da Motore → DMR e METAR" : "⚠ non collegata") + (x.last ? " · ultimo dato " + LoRaMap.age(state.now - x.last) : " · ancora nessun dato");
+    const about = x => (x.status === "online" ? "in funzione" : x.status === "idle" ? "a richiesta, da Motore → METAR" : "⚠ non collegata") + (x.last ? " · ultimo dato " + LoRaMap.age(state.now - x.last) : " · ancora nessun dato");
     const text = JSON.stringify([list.map(x => [x.id, x.name, about(x)]), [...off].sort()]);
     if (text === drawn) return;
     drawn = text;
