@@ -26,6 +26,7 @@ git init -q src
 git -C src fetch --depth 1 https://github.com/lwvmobile/dsd-fme.git 7dd2a43b4c4c426f6d01c16bf6d08e3716ac20b6
 git -C src checkout -q FETCH_HEAD
 git -C src apply ~/LoRa-Commander/tools/dsd-fme-hytera.patch   # posizioni Hytera: correggere il percorso se il programma è altrove
+git -C src apply ~/LoRa-Commander/tools/dsd-fme-segnale.patch  # misura del segnale e del BER
 export CMAKE_PREFIX_PATH=$PWD/inst
 cmake -S mbelib -B mbelib/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/inst && make -C mbelib/build -j3 install
 cmake -S src -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/inst -DCMAKE_INSTALL_RPATH=$PWD/inst/lib && make -C build -j3 install
@@ -48,6 +49,28 @@ Poi in **Motore** si mette la spunta **Segnale debole** su quella frequenza. Dip
 |---|---|
 | bene, con radio Motorola o Hytera | spenta: la ricezione normale legge di più |
 | male, e le posizioni non arrivano | accesa, con radio Motorola o Hytera |
+
+### Segnale e BER
+
+Sotto la frequenza c'è una riga, per esempio `Segnale: S7 circa (−105 dBm) · BER 1,2% (buono) · adesso`. Serve a decidere se mettere la spunta:
+
+| La riga dice | Che cosa fare |
+|---|---|
+| BER sotto il 2%, buono | lasciare la spunta com'è |
+| BER dal 2% al 5%, disturbato | provare la spunta |
+| BER dal 5% in su, scarso | provare la spunta; se c'è già, serve un segnale migliore |
+| Nessun pacchetto DMR riconosciuto, mentre la rete trasmette | provare la spunta |
+
+Dopo qualche minuto si tiene la scelta con il BER più basso e più posizioni. Conta più il BER dei punti S: un segnale forte ma disturbato si legge male.
+
+- **BER**: bit sbagliati fra i 20 che dicono il tipo di ogni pacchetto, contati con la loro correzione d'errore (Golay 20,8), in media sugli ultimi 600 pacchetti, circa 20 secondi
+  di trasmissione. Simulando errori noti la stima è giusta fino al 12%; oltre si legge «oltre 12%».
+- **Punti S**: S9 = −93 dBm e 6 dB per punto, come si usa sopra i 30 MHz. La chiavetta **non è tarata**: il riferimento è stimato dal suo rumore proprio, misurato il 1° gennaio 2027 su una sola
+  chiavetta. Può sbagliare di uno o due punti, ma va bene per confrontare due frequenze o due antenne.
+- Se la rete tace, i punti S sono quelli del rumore.
+- I limiti del 2% e del 5% sono una scelta di questo programma, non una norma.
+
+Le due misure arrivano da `dsd-fme-segnale.patch` e da `dmr-ricevi`. Senza la patch la riga resta «non ancora misurato», e tutto il resto funziona.
 
 Le posizioni Hytera si leggono in tutti e due i modi, perché la patch di dsd-fme conosce il loro formato. Con radio Hytera vere è provata solo la ricezione con la spunta,
 attraverso un ripetitore ricevuto al limite; senza spunta la lettura è provata solo con trasmissioni simulate.

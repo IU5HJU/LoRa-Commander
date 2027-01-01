@@ -10,7 +10,8 @@
  * filtro previsto dallo standard: quello di dsd-fme e' diverso e, da solo, sbaglia anche con un segnale perfetto.
  * Intanto decodifica da solo i messaggi di posizione, tenendo conto di quanto era incerto ogni simbolo:
  * cosi' si leggono messaggi che le decisioni secche di dsd-fme perdono. Le posizioni vanno nel file di -L,
- * nello stesso formato di dsd-fme.
+ * nello stesso formato di dsd-fme. Su stderr dice anche la potenza (dBFS, rispetto al massimo della chiavetta) e quanti
+ * dei 20 bit di tipo di ogni pacchetto erano sbagliati: cosi' si calcola il BER.
  *
  * Formati: ETSI TS 102 361-1 (sincronismo, slot type, BPTC, codice 3/4, CRC). Posizione Hytera: servizio 08, tipo C003
  * (ricavata da trasmissioni vere): richiesta (4), indirizzo radio (4), otto caratteri, GPS (40, ASCII); o tipo A002, con
@@ -78,6 +79,7 @@ static const char * path = NULL;
 static float fm[HOLD + 4096];
 static long base = 0;  //numero del campione fm[0]
 static int have = 0;
+static float power[HOLD / 480];  //potenza media ogni 10 ms
 
 typedef struct { uint8_t data[8][16]; unsigned mask; double when; } Message;
 typedef struct { Message now, before; } Slot;
@@ -222,6 +224,8 @@ static float likeness (const float * x)
   return a / sqrtf (e * sync_energy + 1e-9f);
 }
 
+static double decibel (float p) { return 10 * log10 (p / (127.4 * 127.4) + 1e-12); }
+
 static void burst (const float * x, long at, float offset)
 {
   float sy[132], st[20], half[98], best = -1e9;
@@ -243,6 +247,16 @@ static void burst (const float * x, long at, float offset)
     }
     if (v > best) { best = v; word = w; }
   }
+  int wrong = 0;
+  for (int j = 0; j < 20; j++)
+  {
+    int t = 0;
+    for (int q = 0; q < 8; q++) t ^= (word >> (7-q) & 1) & golay[q*20+j];
+    wrong += t != (st[j] < 0);
+  }
+  char line[80];
+  snprintf (line, sizeof line, "\n Signal; Power: %.1f; Errors: %d;\n", decibel (power[at / 480 % (HOLD / 480)]), wrong);
+  say (line);
   if ((word & 15) != 8) return;  //solo i dati a 3/4: il resto e' di dsd-fme
 
   static long origin = 0;
@@ -321,6 +335,8 @@ int main (int argc, char ** argv)
   static float d[80 + BLOCK / 5];
   static uint8_t raw[BLOCK * 2];
   static int16_t audio[BLOCK / 5];
+  long samples = 0;
+  float tenth = 0, second = 0, best = 0;
   while (fread (raw, 1, sizeof raw, stdin) == sizeof raw)
   {
     for (int i = 0; i < BLOCK; i++) x[TAPS-1+i] = ((raw[2*i] - 127.4f) + I * (raw[2*i+1] - 127.4f)) * turn[i % 24];
@@ -334,6 +350,20 @@ int main (int argc, char ** argv)
     {
       float complex y = 0;
       for (int i = 0; i < TAPS; i++) y += x[m*5+i] * h[i];
+      tenth += crealf (y) * crealf (y) + cimagf (y) * cimagf (y);
+      if (++samples % 480 == 0)
+      {
+        power[(samples / 480 - 1) % (HOLD / 480)] = tenth / 480;
+        second += tenth / 480; tenth = 0;
+        if (samples % 4800 == 0) { if (second / 10 > best) best = second / 10; second = 0; }
+        if (samples % 48000 == 0)  //ogni secondo, il decimo piu' forte: un segnale puo' esserci anche se non si decodifica
+        {
+          char line[60];
+          snprintf (line, sizeof line, "\n Channel; Power: %.1f;\n", decibel (best));
+          say (line);
+          best = 0;
+        }
+      }
       float v = cargf (y * conjf (last)); last = y;
       v *= 48000 / (2 * (float)M_PI) / 648;  //1 = 648 Hz di deviazione: i simboli valgono 1 e 3
       d[80+m] = v > 7 ? 7 : v < -7 ? -7 : v;

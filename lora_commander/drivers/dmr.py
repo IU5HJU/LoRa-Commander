@@ -5,6 +5,7 @@ Ogni rete è una scheda. Con meno chiavette che reti si salta da una frequenza a
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 import shlex
@@ -13,7 +14,9 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections import deque
 from pathlib import Path
+from statistics import median
 from typing import Dict, List, Optional
 
 from .. import dmr
@@ -35,6 +38,13 @@ REAL, WITHIN = 3, 2.0  # pacchetti senza errori e con lo stesso codice colore, e
 REQUEST = re.compile(rb"LRRP SRC: \d+; Request from TGT: (\d+)")  # dsd-fme chiama TGT la radio interrogata
 BLANK = re.compile(rb"Hytera LP; Radio: (\d+); No valid position")
 UNREAD = re.compile(rb"Hytera LP; Opcode: ([0-9A-F]{4}) not decoded")  # tools/dsd-fme-hytera.patch
+# Le misure le aggiungono tools/dsd-fme-segnale.patch (RMS) e dmr-ricevi (Power, già in dB rispetto al massimo della chiavetta)
+SIGNAL = re.compile(rb" Signal; (?:RMS: (\d+)|Power: (-?[\d.]+)); Errors: (\d+);")  # un pacchetto: potenza e bit sbagliati fra i 20 del tipo
+CHANNEL = re.compile(rb" Channel; (?:RMS: (\d+)|Power: (-?[\d.]+));")  # ogni secondo, anche se non si decodifica niente
+BITS, BURSTS, FEW = 20, 600, 10  # bit per pacchetto, pacchetti che fanno la media (circa 20 secondi di trasmissione), e quanti ne servono
+TRAIN = 5  # pacchetti in un secondo perché non sia rumore
+FULL = {GAIN: -61.0, WEAK_GAIN: -72.0}  # dBm che riempiono la chiavetta, per ogni guadagno: stimati dal rumore proprio della chiavetta, docs/dmr.md
+RMS_FULL = 127 * 128 / math.sqrt(2)  # il massimo di dsd-fme, dopo la decimazione per 128
 CHIPS = {("0bda", "2832"), ("0bda", "2838")}
 USB = Path("/sys/bus/usb/devices")
 
@@ -68,6 +78,8 @@ class DmrDriver(Driver):
         self.listening: Optional[float] = None  # da quando la si ascolta; None = aspetta il suo turno
         self.rounds = 0  # giri dell'ultimo ascolto
         self._last = b""
+        self._bursts, self._train, self._levels = deque(maxlen=BURSTS), deque(maxlen=TRAIN), deque(maxlen=30)
+        self._measured = 0.0
         self._same: Dict[tuple, float] = {}  # con dmr-ricevi lo stesso messaggio può essere letto da tutti e due i programmi
         self._requests, self._answers = dmr.Rounds(), dmr.Rounds()
         self._held = dmr.Held()
@@ -80,6 +92,35 @@ class DmrDriver(Driver):
     @property
     def info(self) -> str:
         return f"{self.frequency} MHz · " + ("in ascolto" if self.listening else "aspetta il suo turno")
+
+    @property
+    def signal(self) -> Optional[dict]:
+        """Potenza e BER degli ultimi pacchetti DMR."""
+        bursts = list(self._bursts)
+        if len(bursts) < FEW:
+            return None
+        return {"dbm": round(median(p for p, _ in bursts)), "ber": round(100 * sum(e for _, e in bursts) / len(bursts) / BITS, 1), "ts": self._measured}
+
+    @property
+    def level(self) -> Optional[int]:
+        """Il massimo in dBm degli ultimi 30 secondi di ascolto, che sia DMR o no."""
+        return round(max(self._levels)) if self._levels else None
+
+    def _dbm(self, rms: Optional[bytes], power: Optional[bytes]) -> float:
+        return FULL[WEAK_GAIN if self.weak else GAIN] + (float(power) if power else 20 * math.log10(max(int(rms), 1) / RMS_FULL))
+
+    def _measure(self, line: bytes) -> bool:
+        """Riconosce le righe con le misure."""
+        burst, channel = SIGNAL.search(line), CHANNEL.search(line)
+        if channel:
+            self._levels.append(self._dbm(channel[1], channel[2]))
+        elif burst:
+            now = time.monotonic()
+            self._train.append(now)
+            if len(self._train) == TRAIN and now - self._train[0] <= 1:
+                self._bursts.append((self._dbm(burst[1], burst[2]), int(burst[3])))
+                self._measured = time.time()
+        return bool(channel or burst)
 
     def command(self, output: str, dongle: int) -> list:
         program = dmr.program()
@@ -100,6 +141,7 @@ class DmrDriver(Driver):
         """Ascolta finché tocca a un'altra rete: others() dice se ce n'è una che aspetta."""
         run = Path("/run/lora-commander")  # in memoria, per non consumare la SD
         self._requests, self._answers, self._last, self.rounds = dmr.Rounds(), dmr.Rounds(), b"", 0
+        self._levels.clear()
         with tempfile.TemporaryDirectory(prefix="dmr-", dir=run if os.access(run, os.W_OK) else None) as folder:
             output = Path(folder) / "posizioni"
             process = subprocess.Popen(self.command(str(output), dongle), cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True)
@@ -150,6 +192,8 @@ class DmrDriver(Driver):
         begun = time.time()
         color, good = b"", []  # quando sono arrivati gli ultimi pacchetti buoni di quel codice colore
         for line in pipe:
+            if self._measure(line):
+                continue
             sync = SYNC.search(line)
             asked = REQUEST.search(line)
             if asked:

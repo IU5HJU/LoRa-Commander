@@ -341,6 +341,23 @@ class DmrTest(unittest.TestCase):
             for pid in (Path(folder) / "pids").read_text().split():
                 self.assertFalse(Path("/proc", pid).exists() and "Z" not in Path("/proc", pid, "stat").read_text().split(")")[1][:3])
 
+    def test_signal_and_errors(self):
+        for weak, line, dbm in ((False, b" Signal; RMS: 1149; Errors: %d;\n", -81), (True, b" Signal; Power: -20.0; Errors: %d;\n", -92)):
+            driver = DmrDriver("dmr", {"frequency": 446.0, "weak": weak})
+            self.assertEqual((driver.signal, driver.level), (None, None))
+            driver._listen([b" Channel; RMS: 1149;\n", b" Channel; RMS: 11;\n"] if not weak else [b" Channel; Power: -20.0;\n", b" Channel; Power: -60.1;\n"])
+            self.assertEqual((driver.signal, driver.level), (None, dbm))  # segnale che non si decodifica
+            driver._listen([line % (i % 4 == 0) for i in range(44)])  # i primi 4 potrebbero essere rumore
+            self.assertEqual((driver.signal["dbm"], driver.signal["ber"]), (dbm, 1.2))
+            self.assertAlmostEqual(driver.signal["ts"], time.time(), delta=5)
+
+    def test_noise_is_not_a_signal(self):
+        driver = DmrDriver("dmr", {"frequency": 446.0, "weak": True})
+        with mock.patch("time.monotonic", side_effect=range(100)):
+            for _ in range(50):
+                driver._measure(b" Signal; Power: -50.0; Errors: 5;\n")
+        self.assertIsNone(driver.signal)
+
     def test_a_group_switched_off_leaves_map_and_event(self):
         hub, hear = self.hub(calls="N1CALL DMR1 DMR2 DMR1G2")
         hub._start_dmr = lambda: None

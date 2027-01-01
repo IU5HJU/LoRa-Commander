@@ -624,7 +624,7 @@ class Hub:
                 listed = {x.node_id for x in self.nodes.values() if x.board_id == key} | set(n["radios"])
             networks.append({**n, "board": key, "radios": {r: {"name": n["radios"].get(r, ""), "call": self.dmr_call(n, r), "radioid": self.radioid.call(r), "member": dmr.member(n, r)} for r in listed},
                              "status": board and board.status, "error": board and board.error,
-                             **{f: getattr(board.driver, f) or None if board else None for f in ("heard", "asked", "listening", "fixes", "discarded", "blank", "unread", "visits", "rounds", "held")}})
+                             **{f: getattr(board.driver, f) or None if board else None for f in ("heard", "asked", "listening", "fixes", "discarded", "blank", "unread", "visits", "rounds", "held", "signal", "level")}})
         return {"on": self.dmr["on"], "networks": networks, "names": self.dmr_names(), "groups": self.dmr_groups(),
                 "dongles": tuner.dongles if tuner else None, "radioid": self.radioid.state(), "installed": bool(dmr.program())}
 

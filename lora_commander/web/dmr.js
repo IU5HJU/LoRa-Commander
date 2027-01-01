@@ -20,6 +20,7 @@ const LoRaDmr = (() => {
     c.kind = el("select"); c.kind.append(new Option("Radioamatoriale", "ham"), new Option("Civile", "civil")); c.kind.value = n.kind;
     c.on = el("input"); c.on.type = "checkbox"; c.on.checked = n.on;
     c.weak = el("input"); c.weak.type = "checkbox"; c.weak.checked = n.weak;
+    c.signal = el("div", "label muted");
     c.status = el("div", "label muted"); c.legend = el("legend", "", n.group || "Nuova frequenza");
     c.priority = button("Priorità", async () => {
       const reply = await post({ action: "priority", network: c.priority.getAttribute("aria-pressed") === "true" ? null : c.id });
@@ -31,8 +32,8 @@ const LoRaDmr = (() => {
       if (c.id !== null && !confirm("Togliere la frequenza di «" + c.group.value + "» e i nomi delle sue radio? Vale quando premi Salva. Le sue radio spariranno dalla mappa e dall'evento.")) return;
       cards = cards.filter(o => o !== c); touch(); place();
     });
-    c.box = el("fieldset", "", c.legend, el("label", "label", "Frequenza in MHz", c.frequency), el("label", "label", "Nome del gruppo", c.group), el("label", "label", "Rete", c.kind),
-      el("label", "alarm-option", c.on, el("span", "", "Da ricevere")), el("label", "alarm-option", c.weak, el("div", "", "Segnale debole", el("div", "label muted", "Se la frequenza si riceve male, con radio di qualunque marca"))), el("div", "tools", c.priority, c.drop), c.status);
+    c.box = el("fieldset", "", c.legend, el("label", "label", "Frequenza in MHz", c.frequency), c.signal, el("label", "label", "Nome del gruppo", c.group), el("label", "label", "Rete", c.kind),
+      el("label", "alarm-option", c.on, el("span", "", "Da ricevere")), el("label", "alarm-option", c.weak, el("span", "", "Segnale debole")), el("div", "tools", c.priority, c.drop), c.status);
     press(c, n.priority);
     return c;
   }
@@ -123,6 +124,16 @@ const LoRaDmr = (() => {
     if (wanted.length !== box.children.length || wanted.some((x, i) => x !== box.children[i])) box.replaceChildren(...wanted);
   }
 
+  // Punti S sopra i 30 MHz: S9 = -93 dBm, 6 dB ogni punto. La chiavetta non è tarata, quindi "circa".
+  const points = dbm => { const over = dbm + 93; return (over >= 5 ? "S9+" + Math.round(over / 10) * 10 : "S" + Math.max(0, Math.min(9, Math.round(9 + over / 6)))) + " circa (" + String(dbm).replace("-", "−") + " dBm)"; };
+  function strength(n, s) {
+    if (!s.dmr.on || !n.on) return ["label muted", "Segnale: non si riceve"];
+    const m = n.signal;
+    if (!m) return n.level === null ? ["label muted", "Segnale: non ancora misurato"]
+      : ["label late", "Segnale: " + points(n.level) + " · nessun pacchetto DMR riconosciuto, BER non misurabile"];
+    const high = m.ber >= 12, good = m.ber < 2;
+    return ["label " + (good ? "muted" : "late"), "Segnale: " + points(m.dbm) + " · BER " + (high ? "oltre 12" : m.ber.toFixed(1).replace(".", ",")) + "% " + (good ? "(buono)" : m.ber < 5 ? "(disturbato)" : "(scarso)") + " · " + T.age(s.now - m.ts)];
+  }
   function status(n, s) {
     const ago = ts => T.age(s.now - ts), plural = (k, one, more) => k + " " + (k === 1 ? one : more);
     if (!s.dmr.on || !n.on) return "Non si riceve.";
@@ -138,7 +149,7 @@ const LoRaDmr = (() => {
     if (saved !== drawn && !edited && !busy && !box.contains(document.activeElement) || !cards.length) {
       drawn = saved; cards = d.networks.map(card); place(); $("dmr-on").checked = d.on;
     }
-    for (const c of cards) { const n = d.networks.find(n => n.id === c.id); if (n) { c.status.textContent = status(n, s); press(c, n.priority); } }
+    for (const c of cards) { const n = d.networks.find(n => n.id === c.id); if (n) { c.status.textContent = status(n, s); [c.signal.className, c.signal.textContent] = strength(n, s); press(c, n.priority); } }
     const listening = active.filter(n => n.listening), signal = listening.some(n => n.heard && s.now - n.heard < 60), few = d.dongles && d.dongles < active.length;
     const [kind, text] = !d.installed ? ["warn", "dsd-fme non è installato: le istruzioni sono in docs/dmr.md."] : !d.on ? ["", "Ricezione spenta."] : !active.length ? ["warn", "Nessuna frequenza da ricevere: metti almeno una spunta."] :
       s.airband.running ? ["warn", "In pausa: la chiavetta ascolta i METAR fino alle " + new Date(s.airband.until * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) + ". Poi riparte da sola."] :
