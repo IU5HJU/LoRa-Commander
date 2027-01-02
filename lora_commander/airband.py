@@ -1,4 +1,4 @@
-"""Ascolto a richiesta dei messaggi fra aerei e terra, per trovare METAR e ATIS: VDL Mode 2 con dumpvdl2, ACARS con acarsdec (docs/metar.md).
+"""Ascolti a richiesta con la chiavetta SDR. Le navi, con l'AIS e AIS-catcher (ships.py, docs/ais.md); e i messaggi fra aerei e terra, per trovare METAR e ATIS: VDL Mode 2 con dumpvdl2, ACARS con acarsdec (docs/metar.md).
 
 Usa la stessa chiavetta SDR delle radio DMR: per il tempo dell'ascolto la ricezione DMR è ferma, e riparte da sola.
 Dei messaggi si contano solo quanti sono e da chi vengono; si tengono solo METAR e ATIS.
@@ -25,6 +25,8 @@ BOARD = "metar"  # come una scheda, per l'archivio e le fonti dei dati
 NETWORK = "METAR via radio"
 MINUTES = (5, 15, 30, 60)
 SYSTEMS = {"vdl2": ("dumpvdl2", ("136.725", "136.775", "136.825", "136.875", "136.975")), "acars": ("acarsdec", ("131.525", "131.725", "131.825", "131.850"))}
+SHIPS = {"ais": ("AIS-catcher", ("161.975", "162.025"))}  # le navi: due canali vicini, sempre insieme
+ALL = {**SYSTEMS, **SHIPS}
 GAIN = "40"
 BLOCK = re.compile(r"(?m)^\[#")  # acarsdec: ogni messaggio comincia così
 UPLINK = re.compile(r"\bId : [A-Z]\b|\bLabel : SQ\b")  # da terra l'identificativo del blocco è una lettera, da un aereo una cifra; SQ è l'annuncio periodico di una stazione a terra
@@ -36,17 +38,19 @@ log = logging.getLogger("lora_commander")
 
 
 def program(name: str) -> Optional[str]:
-    own = Path.home() / "vdl2/inst/bin" / name
-    return shutil.which(name) or (str(own) if own.is_file() else None)
+    own = [p for p in (Path.home() / "vdl2/inst/bin" / name, Path.home() / "ais/inst/bin" / name) if p.is_file()]
+    return shutil.which(name) or (str(own[0]) if own else None)
 
 
 def command(system: str, output: str, channels: list) -> list:
-    name = SYSTEMS[system][0]
+    name = ALL[system][0]
     found = program(name)
     if not found:
         raise OSError(f"{name} non è installato: le istruzioni sono in docs/metar.md")
     if system == "vdl2":
         return [found, "--rtlsdr", "0", "--gain", GAIN, "--output", f"decoded:json:file:path={output}", *(c + "M" for c in channels)]
+    if system == "ais":  # scrive solo a schermo
+        return ["sh", "-c", 'exec "$0" -d:0 -gr TUNER auto RTLAGC on -o 5 >"$1"', found, output]
     return [found, "--output", f"full:file:path={output}", "-g", GAIN, "--rtlsdr", "0", *channels]
 
 
@@ -70,6 +74,15 @@ def parse(system: str, text: str) -> tuple:
             except (ValueError, KeyError, TypeError):
                 continue
         return out, rest
+    if system == "ais":
+        *lines, rest = text.split("\n")
+        for line in lines:
+            try:
+                message = json.loads(line)
+                out.append((f"{message['mmsi']:09d}".startswith(("00", "99")), {"A": "161.975", "B": "162.025"}.get(message.get("channel"), ""), line))  # da terra: stazioni costiere, fari e boe
+            except (ValueError, KeyError, TypeError):
+                continue
+        return out, rest
     starts = [m.start() for m in BLOCK.finditer(text)]
     for begin, end in zip(starts, starts[1:]):  # l'ultimo può essere a metà: si legge quando ne arriva un altro, o alla fine
         frequency = FREQUENCY.search(text, begin, end)
@@ -78,33 +91,48 @@ def parse(system: str, text: str) -> tuple:
 
 
 class Listener:
-    def __init__(self, found: Callable, pause: Callable, resume: Callable):
+    def __init__(self, found: Callable, pause: Callable, resume: Callable, ship: Callable = lambda line: None, ended: Callable = lambda: None):
         self.found, self.pause, self.resume = found, pause, resume  # un METAR; libera la chiavetta; la ridà alle radio DMR
+        self.ship, self.ended = ship, ended  # un messaggio di una nave; fine di un ascolto delle navi
         self._lock, self._stop = threading.Lock(), threading.Event()
-        self._state = dict(IDLE)
+        self._states, self._use = {"metar": dict(IDLE), "ais": dict(IDLE)}, "metar"  # ognuno ricorda il suo ultimo ascolto
         self._values: dict = {}  # quanti valori si sono letti di ogni bollettino: un messaggio lungo arriva a pezzi, sempre più completo
         self.thread: Optional[threading.Thread] = None
 
     @property
+    def _state(self) -> dict:
+        return self._states[self._use]
+
+    @_state.setter
+    def _state(self, value: dict) -> None:
+        self._states[self._use] = value
+
+    @property
     def running(self) -> bool:
-        return self._state["running"]
+        return any(s["running"] for s in self._states.values())
+
+    def ships(self) -> dict:
+        return {**self._states["ais"], "busy": self._states["metar"]["running"], "installed": bool(program(SHIPS["ais"][0]))}
 
     def state(self) -> dict:
-        return {**self._state, "available": {s: channels for s, (_, channels) in SYSTEMS.items()}, "installed": {s: bool(program(name)) for s, (name, _) in SYSTEMS.items()}}
+        return {**self._states["metar"], "busy": self._states["ais"]["running"], "available": {s: channels for s, (_, channels) in SYSTEMS.items()}, "installed": {s: bool(program(name)) for s, (name, _) in SYSTEMS.items()}}
 
     def start(self, channels, minutes) -> None:
         """I canali di un sistema si ascoltano tutti insieme. VDL2 e ACARS sono troppo lontani per la chiavetta: con tutti e due il tempo si divide."""
-        known = [c for _, all_ in SYSTEMS.values() for c in all_]
+        known = [c for _, all_ in ALL.values() for c in all_]
         if not isinstance(channels, list) or any(c not in known for c in channels) or type(minutes) is not int or minutes not in MINUTES:
             raise ValueError("scelta non valida")
+        ships = [c in SHIPS["ais"][1] for c in channels]
+        if any(ships) and not all(ships):
+            raise ValueError("le navi e i METAR si ascoltano separatamente")
         if not channels:
             raise ValueError("scegli almeno una frequenza")
-        plan = {s: [c for c in all_ if c in channels] for s, (_, all_) in SYSTEMS.items()}
+        plan = {s: [c for c in all_ if c in channels] for s, (_, all_) in ALL.items()}
         plan = {s: chosen for s, chosen in plan.items() if chosen}
         for system in plan:
-            name = SYSTEMS[system][0]
+            name = ALL[system][0]
             if not program(name):
-                raise ValueError(f"{name} non è installato: le istruzioni sono in docs/metar.md")
+                raise ValueError(f"{name} non è installato: le istruzioni sono in docs/{'ais' if system == 'ais' else 'metar'}.md")
         if not plugged():
             raise ValueError("chiavetta SDR non collegata")
         with self._lock:
@@ -112,6 +140,7 @@ class Listener:
                 raise ValueError("un ascolto è già in corso")
             self._stop.clear()
             self._values = {}
+            self._use = "ais" if all(ships) else "metar"
             now = time.time()
             self._state = {**IDLE, "metars": [], "channels": {c: [0, 0, 0] for chosen in plan.values() for c in chosen}, "running": True, "started": now, "until": now + minutes * 60}
             self.thread = threading.Thread(target=self._run, args=(plan, minutes * 60), name="metar", daemon=True)
@@ -133,10 +162,12 @@ class Listener:
                     self._listen(system, channels, seconds / len(plan))
         except Exception as exc:  # comunque vada la chiavetta torna alle radio DMR
             error = str(exc) or type(exc).__name__
-            log.warning("ascolto METAR: %s", error)
+            log.warning("ascolto %s: %s", "delle navi" if self._use == "ais" else "METAR", error)
         finally:
             self._state = {**self._state, "running": False, "system": None, "error": error, "ended": time.time()}
             self.resume()
+            if self._use == "ais":
+                self.ended()
 
     def _listen(self, system: str, channels: list, seconds: float) -> None:
         run = Path("/run/lora-commander")  # in memoria, per non consumare la SD
@@ -149,7 +180,7 @@ class Listener:
                 while time.monotonic() < end and not self._stop.wait(1):
                     if process.poll() is not None:
                         last = notes.read_text(errors="replace").strip().splitlines() or ["nessun messaggio"]
-                        raise OSError(f"{SYSTEMS[system][0]} si è fermato: {last[-1][:120]}")
+                        raise OSError(f"{ALL[system][0]} si è fermato: {last[-1][:120]}")
                     rest, read = self._collect(system, output, rest, read)
             finally:
                 for how in (signal.SIGTERM, signal.SIGKILL):
@@ -181,6 +212,9 @@ class Listener:
             self._state["ground" if ground else "aircraft"] += 1
             counts = self._state["channels"].get(frequency, [0, 0, 0])  # da aerei, da terra, METAR
             counts[1 if ground else 0] += 1
+            if self._use == "ais":
+                self.ship(text)
+                continue
             if ground and metar.about(text):
                 self._state["weather"] += 1
             if not ground and ASKED.search(text):

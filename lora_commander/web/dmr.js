@@ -152,7 +152,7 @@ const LoRaDmr = (() => {
     for (const c of cards) { const n = d.networks.find(n => n.id === c.id); if (n) { c.status.textContent = status(n, s); [c.signal.className, c.signal.textContent] = strength(n, s); press(c, n.priority); } }
     const listening = active.filter(n => n.listening), signal = listening.some(n => n.heard && s.now - n.heard < 60), few = d.dongles && d.dongles < active.length;
     const [kind, text] = !d.installed ? ["warn", "dsd-fme non è installato: le istruzioni sono in docs/dmr.md."] : !d.on ? ["", "Ricezione spenta."] : !active.length ? ["warn", "Nessuna frequenza da ricevere: metti almeno una spunta."] :
-      s.airband.running ? ["warn", "In pausa: la chiavetta ascolta i METAR fino alle " + new Date(s.airband.until * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) + ". Poi riparte da sola."] :
+      s.airband.running || s.ais.running ? ["warn", "In pausa: la chiavetta ascolta " + (s.ais.running ? "le navi" : "i METAR") + " fino alle " + new Date((s.ais.running ? s.ais : s.airband).until * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) + ". Poi riparte da sola."] :
       d.dongles === 0 ? ["bad", "Chiavetta SDR non collegata."] : [signal ? "good" : "", (d.dongles === 1 ? "1 chiavetta" : (d.dongles || 0) + " chiavette") + " per " + (active.length === 1 ? "1 frequenza" : active.length + " frequenze") +
         (listening.length ? ": in ascolto " + listening.map(n => n.group).join(", ") : ": avvio l'ascolto…") + (few ? ". Si cambia dopo 2 giri di interrogazione" + (active.some(n => n.priority) ? ", ripassando ogni volta da " + active.find(n => n.priority).group : "") : "") + "."];
     $("dmr-state").className = "verdict " + kind; $("dmr-state").textContent = text;

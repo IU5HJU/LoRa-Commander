@@ -83,6 +83,8 @@
       <div id="river-legend" class="label legend" hidden></div>
       <button type="button" class="label" id="quakes">Terremoti</button>
       <button type="button" class="label" id="volcanoes">Vulcani</button>
+      <button type="button" class="label" id="ships" hidden>Navi</button>
+      <div id="ship-legend" class="label legend" hidden></div>
       <button type="button" class="label" id="roads">Strade</button>
       <button type="button" class="label" id="dmr" hidden>Radio DMR</button>
       <button type="button" class="label plain" id="sources-open">Fonti dei dati…</button>
@@ -419,8 +421,8 @@ $("form").addEventListener("submit", async ev => {
     if (r.ok) { $("text").value = ""; await refresh(); }
   } catch (e) { $("alert").textContent = "Messaggio non inviato: il programma non risponde."; }
 });
-// Dalla pagina Motore: #mappa=lat,lon con in coda ,internet e lo strato da accendere (,quakes, ,volcanoes, ,roads o ,dmr)
-const spot = /^#mappa=(-?[\d.]+),(-?[\d.]+)(,internet)?(?:,(quakes|volcanoes|roads|dmr))?$/.exec(location.hash);
+// Dalla pagina Motore: #mappa=lat,lon con in coda ,internet e lo strato da accendere (,quakes, ,volcanoes, ,roads, ,ships o ,dmr)
+const spot = /^#mappa=(-?[\d.]+),(-?[\d.]+)(,internet)?(?:,(quakes|volcanoes|roads|ships|dmr))?$/.exec(location.hash);
 if (spot) history.replaceState(null, "", location.pathname);
 if (spot && spot[3] && !LoRaMap.internet) document.querySelector("[data-mode=osm]").click();
 if (spot && spot[4] && $(spot[4]).getAttribute("aria-pressed") !== "true") $(spot[4]).click();

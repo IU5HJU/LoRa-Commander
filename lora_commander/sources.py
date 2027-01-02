@@ -7,12 +7,12 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Iterable, List, Optional
 
-from . import airband, correction, dmr
+from . import airband, correction, dmr, ships
 from .drivers.bulletin import BulletinDriver
 from .quakes import INTERNET
 
 LAYERS = {"stations": "Stazioni e operatori", "weather": "Meteo", "field": "Mappa meteo", "rivers": "Fiumi", "quakes": "Terremoti", "volcanoes": "Vulcani", "roads": "Strade",
-          "points": "Punti dell'evento"}
+          "points": "Punti dell'evento", "ships": "Navi"}
 CFR, INGV = "net:cfr", "net:ingv"
 BRIDGE = "ponte"  # rete di tutto ciò che arriva con i bollettini
 MAX = 500
@@ -31,7 +31,7 @@ def available(boards: Iterable) -> List[dict]:
     for b in boards:
         if isinstance(b.driver, BulletinDriver):
             if b.driver.role == "central" or b.driver.central.heard:  # alla centrale operativa solo se il comando avanzato si è sentito
-                out.append({"id": b.id, "name": "Bollettini via radio", "layers": list(LAYERS), "status": b.status, "last": b.driver.central.heard})
+                out.append({"id": b.id, "name": "Bollettini via radio", "layers": [x for x in LAYERS if x != "ships"], "status": b.status, "last": b.driver.central.heard})
         else:
             layers = ["stations"] if dmr.is_board(b.id) else ["stations", "weather", "field", "quakes", "volcanoes", "roads"]
             out.append({"id": b.id, "name": b.name, "layers": layers, "status": b.status, "last": b.last_contact})
@@ -43,6 +43,11 @@ def air(state: dict, last: Optional[float]) -> List[dict]:
     if not any(state["installed"].values()) and not last:
         return []
     return [{"id": airband.BOARD, "name": airband.NETWORK, "layers": ["weather", "field"], "status": "online" if state["running"] else "idle", "last": last}]
+
+
+def sea(state: dict, last: Optional[float]) -> List[dict]:
+    """Anche le navi si ascoltano a richiesta."""
+    return [{"id": ships.BOARD, "name": ships.NETWORK, "layers": ["ships"], "status": "online" if state["running"] else "idle", "last": last}] if state["installed"] or last else []
 
 
 def web(link: dict, feeds: dict) -> List[dict]:

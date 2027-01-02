@@ -123,6 +123,16 @@
     <div id="corrections-state" class="verdict" role="status"></div>
     <details id="corrections-list" hidden><summary>Stazione per stazione</summary><div id="corrections-rows"></div></details></section>
   </div>
+  <div data-page="navi" data-title="Navi">
+  <section id="ships"><h2>Navi con la chiavetta SDR (AIS)</h2>
+    <div class="label help" data-help>Le navi trasmettono da sole posizione, nome, rotta e velocità su 161.975 e 162.025 MHz. La chiavetta ascolta i due canali insieme, senza Internet.<br>La chiavetta è la stessa delle radio DMR: durante l'ascolto le loro posizioni non arrivano, poi la ricezione riparte da sola.<br>La posizione arriva spesso, nome e tipo più di rado: per averli quasi tutti servono almeno 15 minuti.<br>Nome e destinazione li scrive l'equipaggio, e possono essere vecchi. Le barche piccole spesso non trasmettono: se sulla mappa non c'è nessuno, il mare non è per forza vuoto.<br>Questo non è uno strumento per la navigazione.</div>
+    <div id="ships-state" class="verdict" role="status"></div>
+    <div class="framed"><div class="cat"><label class="label">Per quanto<select id="ships-minutes"></select></label></div>
+      <div class="tools"><button type="button" id="ships-start">Ascolta adesso</button><button type="button" id="ships-stop" class="quiet" hidden>Ferma</button><span id="ships-message" class="label" role="alert"></span></div>
+    </div>
+    <div id="ships-note" class="label muted"></div>
+    <div id="ships-list" class="panel rows" hidden></div></section>
+  </div>
   <div data-page="dati" data-title="Dati ricevuti">
   <div class="tools">
     <input id="search" type="search" placeholder="Cerca stazione, luogo, strada o vulcano" aria-label="Cerca" autocomplete="off">
@@ -183,6 +193,7 @@
 <script src="bulletins.js"></script>
 <script src="dmr.js"></script>
 <script src="metar.js"></script>
+<script src="ships.js"></script>
 <script src="beacon.js"></script>
 <script src="radio.js"></script>
 </body>

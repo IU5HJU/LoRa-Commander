@@ -31,7 +31,7 @@ from .filters import Filter
 from .bulletin import KINDS, LIMITS, RIVERS, WEATHER
 from .multisend import MultiSend, recipients
 from .internet import AGAIN, EVERY, Link
-from . import afsk, airband, aprs, backup, beacon, bridge_data, correction, direwolf, dmr, metar, points, quakes, radio, rivers, roads, settings, sources, tracks, volcanoes, weathermap
+from . import afsk, airband, aprs, backup, beacon, bridge_data, correction, direwolf, dmr, metar, points, quakes, radio, rivers, roads, settings, ships, sources, tracks, volcanoes, weathermap
 from .places import locator
 from .sources import BRIDGE
 from .radioid import RadioId
@@ -226,7 +226,7 @@ class Hub:
         self.beacon_next, self.beacon_error, self.beacon_by = self.beacon_last + self.beacon["every"] * 60, "", []
         self.radioid = RadioId(radioid_file)
         self.dmr_lock, self.tuner = threading.Lock(), None
-        self.airband = airband.Listener(self.metar, self._lend_dongle, self._return_dongle)
+        self.airband = airband.Listener(self.metar, self._lend_dongle, self._return_dongle, self._ship, self._keep_ships)
         self._fields: Dict[tuple, dict] = {}  # mappe meteo già calcolate
         self.clock = Clock()
         self.quakes = store.quakes_since(time.time() - quakes.SHOWN)
@@ -241,6 +241,11 @@ class Hub:
             self.errors = correction.Errors(store.last_known("errori"))
         except (ValueError, TypeError, KeyError, AttributeError) as error:
             log.warning("errori delle stazioni non leggibili: %s", error)
+        self.fleet, self.fleet_saved = ships.Fleet(), time.time()
+        try:
+            self.fleet = ships.Fleet(store.last_known("navi"))
+        except (ValueError, TypeError, KeyError, AttributeError) as error:
+            log.warning("navi non leggibili: %s", error)
         for feed, name, kind in ((self.feed, "terremoti", quakes.Quake), (self.vona, "vulcani", volcanoes.Notice), (self.rivers, "fiumi", rivers.River), (self.metars, "metar", Weather)):
             try:
                 saved = store.last_known(name)
@@ -559,6 +564,15 @@ class Hub:
             self._airport(reading.station)
             self.weather[key] = reading
         self.store.add_weather(reading)
+
+    def _ship(self, line: str) -> None:
+        self.fleet.read(line)
+        if time.time() - self.fleet_saved > 300:  # un ascolto può durare un'ora: se manca la corrente si perde poco
+            self._keep_ships()
+
+    def _keep_ships(self) -> None:
+        self.fleet_saved = time.time()
+        self.store.keep_known("navi", self.fleet.saved(self.fleet_saved))
 
     def weather_map(self, internet: bool) -> dict:
         """La mappa meteo, con le fonti accese per quello strato. internet: anche le stazioni ricevute dalla rete."""
@@ -1424,6 +1438,7 @@ class Hub:
         drawn_rivers = rivers.with_radio(self.rivers.items, river_told, only=not river_net) if river_net or river_told else []
         with self.lock:  # None = non si sa ancora: gli avvisi già dati restano
             river_alarms = rivers.alarms(levels_now, self.river_held) if levels_now else None
+        here = self._own_meshcom()
         same, other = self._shared(event), next((d.other for d in self._bulletins()), "")
         return {"quakes": [{**asdict(q), "radio": q.radio, "bridge": bridged(q)} for q in shaken],
                 "roads": streets, "quake_alarms": strong, "own_position": bool(own or near_bridge),
@@ -1434,11 +1449,11 @@ class Hub:
                 "rivers": [{**asdict(r), "state": r.state, "trend": r.trend} for r in drawn_rivers],
                 "river_alarms": river_alarms, "river_times": {r.code: r.ts for r in levels_now if r.level is not None},
                 "river_feed": {**self.rivers.state(), "radio": {"time": max(r["ts"] for r in list(central.rivers.values())), "heard": central.heard, "bridge": central.bridge} if told_rivers else None} if internet or watch_rivers or told_rivers else None,
-                "sources": {"layers": sources.LAYERS, "off": self.sources_off, "list": [*sources.available(boards_now), *sources.air(self.airband.state(), max((w["ts"] for w in weather if w["board_id"] == airband.BOARD), default=None)), *sources.web(self.link.state(), {"rivers": self.rivers.time, "quakes": self.feed.time, "metars": self.metars.time})]},
+                "sources": {"layers": sources.LAYERS, "off": self.sources_off, "list": [*sources.available(boards_now), *sources.air(self.airband.state(), max((w["ts"] for w in weather if w["board_id"] == airband.BOARD), default=None)), *sources.sea(self.airband.ships(), self.fleet.last), *sources.web(self.link.state(), {"rivers": self.rivers.time, "quakes": self.feed.time, "metars": self.metars.time})]},
                 "bridge": {"name": central.bridge, "who": other, "from": central.origin, "heard": central.heard, "late": central.late if central.skewed else None,
                            "event": bridge_data.event_state(central, event, info["rivers"] if info else {}, same, self.bridge_ignored(event)),
                            "points": bridge_data.points(central) if shown("points", bridge_board) and not same else []} if central and central.heard else None,
                 "bulletins": {"live": self.bulletins_live, "boards": [d.state() for d in self._bulletins()]},
                 "now": now, "clock": self.clock.state(), "net": self.link.state(), "backup": backup.state(), "disk": self.disk(), "boards": boards, "nodes": nodes + far, "weather": weather,
-                "dmr": self.dmr_state(), "airband": self.airband.state(), "corrections": {**self.metars.state(), "stations": self.errors.state()}, "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,
+                "dmr": self.dmr_state(), "airband": self.airband.state(), "ais": self.airband.ships(), "ships": self.fleet.state(now, (here.lat, here.lon) if here else None) if "ships ais" not in off else [], "corrections": {**self.metars.state(), "stations": self.errors.state()}, "settings": self.settings, "sending": self.multi.state(), "event": info, "past_events": past,
                 "messages": found["messages"], "hidden": found["hidden"], "groups": found["groups"]}

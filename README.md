@@ -3,7 +3,7 @@
 Programma per Raspberry Pi che riunisce in un solo posto più schede LoRa con firmware diversi
 (MeshCom, VoLoRa, LoRa APRS e altri), collegate via USB, rete, Bluetooth o Wi-Fi, insieme ad APRS a 144.800 e radio DMR.
 
-**Stato, al 31 dicembre 2026:** in servizio su un Raspberry Pi 4.
+**Stato, al 2 gennaio 2027:** in servizio su un Raspberry Pi 4.
 
 | Collegamento | Provato |
 |---|---|
@@ -13,6 +13,7 @@ Programma per Raspberry Pi che riunisce in un solo posto più schede LoRa con fi
 | APRS da Internet | sì, sola ricezione |
 | Radio DMR con chiavetta SDR | sì, sola ricezione |
 | METAR via radio con chiavetta SDR | si sentono gli aerei e una stazione a terra; nessun METAR ricevuto finora |
+| Navi (AIS) con chiavetta SDR | sì, a richiesta: navi fino a 102 km ([docs/ais.md](docs/ais.md)) |
 | LoRa APRS a 433 MHz | solo con una scheda finta |
 | Bollettini via radio | solo fra due programmi, non ancora in radio |
 | VoLoRa | il driver non c'è ancora |

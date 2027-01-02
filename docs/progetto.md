@@ -44,6 +44,7 @@ Gli altri driver sono `aprs.py` (Dire Wolf, APRS-IS e schede LoRa APRS, in KISS)
 | APRS su radio analogica | Dire Wolf in KISS; CAT con Hamlib ([aprs.md](aprs.md)) | in servizio con una radio vera; il CAT è provato solo con una radio finta |
 | APRS da Internet | APRS-IS, con Dire Wolf ([aprs.md](aprs.md)) | in servizio, sola ricezione |
 | Radio DMR | chiavetta SDR e dsd-fme ([dmr.md](dmr.md)) | in servizio, sola ricezione |
+| Navi (AIS) | chiavetta SDR e AIS-catcher ([ais.md](ais.md)) | in servizio, a richiesta, sola ricezione |
 | Bollettini | modem KISS ([bollettini.md](bollettini.md)) | provati fra due programmi, non ancora in radio |
 
 ## Scelte e limiti

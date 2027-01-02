@@ -73,12 +73,13 @@ const LoRaMetar = (() => {
       ([["metar", "METAR"], ["atis", "ATIS"]].map(([k, name]) => [name, [...new Set(a.metars.filter(m => m[2] === k).map(m => m[0]))]]).filter(x => x[1].length).map(([name, who]) => name + " di " + who.join(", ")).join("; ") || "nessun METAR o ATIS");
     const left = Math.max(1, Math.ceil((a.until - s.now) / 60));
     const [kind, text] = a.running ? [a.metars.length ? "good" : "", "▶ In ascolto" + (a.system ? " di " + NAMES[a.system] : "") + ", ancora " + (left === 1 ? "1 minuto" : left + " minuti") + ": " + heard + "."]
+      : a.busy ? ["warn", "La chiavetta sta ascoltando le navi: si può partire quando finisce."]
       : a.error ? ["bad", "Ascolto interrotto: " + a.error + "."]
       : a.ended ? [a.metars.length ? "good" : "warn", "Ultimo ascolto, " + T.age(s.now - a.ended) + ": " + heard + "." + (a.ground || a.metars.length ? "" : " I METAR li trasmettono le stazioni a terra: da qui non se ne è sentita nessuna.")]
       : missing.length === 2 ? ["warn", "I programmi di ascolto non sono installati: le istruzioni sono in docs/metar.md."] : ["", "Nessun ascolto fatto."];
     $("metar-state").className = "verdict " + kind;
     if ($("metar-state").textContent !== text) $("metar-state").textContent = text;
     $("metar-start").hidden = a.running; $("metar-stop").hidden = !a.running;
-    $("metar-minutes").disabled = a.running;
+    $("metar-minutes").disabled = a.running; if (!busy) $("metar-start").disabled = a.busy;
   } };
 })();
