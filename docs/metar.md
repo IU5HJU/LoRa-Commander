@@ -4,8 +4,9 @@ I METAR sono il meteo degli aeroporti. Gli equipaggi li chiedono via radio dati,
 Nella pagina **Motore → METAR** si mette la spunta alle frequenze da ascoltare, si sceglie per quanto, poi **Ascolta adesso**.
 
 - La chiavetta è la stessa delle [radio DMR](dmr.md): durante l'ascolto le loro posizioni non arrivano, poi la ricezione riparte da sola. Le radio restano sulla mappa.
-- Ogni METAR va sulla mappa, all'aeroporto, e nella mappa meteo pesa di più delle altre stazioni.
-- Dei messaggi si conta solo quanti sono e se vengono da un aereo o da terra. Si tengono solo i METAR.
+- Si leggono i **METAR** e gli **ATIS**, cioè le informazioni di un aeroporto per chi arriva e chi parte: pista, vento, temperatura, pressione.
+- Ogni METAR o ATIS va sulla mappa, all'aeroporto, e nella mappa meteo pesa di più delle altre stazioni.
+- Dei messaggi si conta solo quanti sono e se vengono da un aereo o da terra. Si tengono solo METAR e ATIS.
 - Chi lo usa è tenuto a rispettare le norme in vigore e ad avere le autorizzazioni necessarie.
 
 | Sistema | Canali in MHz | Programma |
@@ -20,6 +21,12 @@ Nella pagina **Motore → METAR** si mette la spunta alle frequenze da ascoltare
 - Accanto a ogni frequenza ci sono i messaggi dell'ultimo ascolto, da aerei e da terra: conviene restare dove si sente «da terra».
 - La scelta resta nel browser. La prima volta sono spuntate le quattro ACARS.
 
+**Meteo da terra.** La pagina dice anche quanti messaggi da terra parlano di meteo e quante volte un aereo ha chiesto un ATIS. Se restano a zero, da qui il meteo non passa;
+se passa ma non si legge, il testo è scritto in un modo che il programma non conosce.
+
+**Quando.** In Italia la misura è di solito ai minuti 20 e 50 (a Pisa 15 e 45) ed è disponibile circa 5-10 minuti dopo: controllato il 2 gennaio 2027 sui METAR di 8 aeroporti in 24 ore.
+Via radio però METAR e ATIS partono **quando un equipaggio li chiede**, a qualsiasi minuto.
+
 **Il limite.** I METAR li trasmettono le stazioni **a terra**, di solito in aeroporto: si ricevono solo se l'antenna ne «vede» una. Gli aerei, in alto, si sentono molto più lontano,
 ma loro i METAR li chiedono soltanto.
 
@@ -29,6 +36,8 @@ ma loro i METAR li chiedono soltanto.
 |---|---|---|---|---|
 | 1° gennaio 2027 | 14 | 0 | 2 | 0 |
 | 2 gennaio 2027, antenna migliore | 1470 | 0 | 21 | **74, tutti su 131.725** |
+
+Poi un'ora intera sulle quattro ACARS, lo stesso giorno: 551 da aerei, 153 da terra, nessun METAR. La lettura degli ATIS è arrivata dopo: provata solo con testi come quelli pubblicati per altri aeroporti nel mondo, non ancora con uno ricevuto qui.
 
 Una stazione a terra quindi si sente: il METAR arriva se un equipaggio lo chiede mentre si ascolta.
 La lettura del testo è provata con circa 2000 METAR veri presi da Internet, non ancora con uno arrivato via radio.

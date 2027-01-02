@@ -1,7 +1,7 @@
-"""Ascolto a richiesta dei messaggi fra aerei e terra, per trovare i METAR: VDL Mode 2 con dumpvdl2, ACARS con acarsdec (docs/metar.md).
+"""Ascolto a richiesta dei messaggi fra aerei e terra, per trovare METAR e ATIS: VDL Mode 2 con dumpvdl2, ACARS con acarsdec (docs/metar.md).
 
 Usa la stessa chiavetta SDR delle radio DMR: per il tempo dell'ascolto la ricezione DMR è ferma, e riparte da sola.
-Dei messaggi si contano solo quanti sono e da chi vengono; si tengono solo i METAR.
+Dei messaggi si contano solo quanti sono e da chi vengono; si tengono solo METAR e ATIS.
 """
 from __future__ import annotations
 
@@ -28,8 +28,9 @@ SYSTEMS = {"vdl2": ("dumpvdl2", ("136.725", "136.775", "136.825", "136.875", "13
 GAIN = "40"
 BLOCK = re.compile(r"(?m)^\[#")  # acarsdec: ogni messaggio comincia così
 UPLINK = re.compile(r"\bId : [A-Z]\b|\bLabel : SQ\b")  # da terra l'identificativo del blocco è una lettera, da un aereo una cifra; SQ è l'annuncio periodico di una stazione a terra
+ASKED = re.compile(r"\bLabel : B9\b|\.TI2/0\d{2}[A-Z]{4}")  # un aereo chiede un ATIS
 FREQUENCY = re.compile(r"\bF:(\d+\.\d+)")
-IDLE = {"running": False, "system": None, "started": None, "until": None, "aircraft": 0, "ground": 0, "metars": [], "channels": {}, "error": "", "ended": None}
+IDLE = {"running": False, "system": None, "started": None, "until": None, "aircraft": 0, "ground": 0, "weather": 0, "asked": 0, "metars": [], "channels": {}, "error": "", "ended": None}
 
 log = logging.getLogger("lora_commander")
 
@@ -81,6 +82,7 @@ class Listener:
         self.found, self.pause, self.resume = found, pause, resume  # un METAR; libera la chiavetta; la ridà alle radio DMR
         self._lock, self._stop = threading.Lock(), threading.Event()
         self._state = dict(IDLE)
+        self._values: dict = {}  # quanti valori si sono letti di ogni bollettino: un messaggio lungo arriva a pezzi, sempre più completo
         self.thread: Optional[threading.Thread] = None
 
     @property
@@ -109,6 +111,7 @@ class Listener:
             if self.running:
                 raise ValueError("un ascolto è già in corso")
             self._stop.clear()
+            self._values = {}
             now = time.time()
             self._state = {**IDLE, "metars": [], "channels": {c: [0, 0, 0] for chosen in plan.values() for c in chosen}, "running": True, "started": now, "until": now + minutes * 60}
             self.thread = threading.Thread(target=self._run, args=(plan, minutes * 60), name="metar", daemon=True)
@@ -178,8 +181,17 @@ class Listener:
             self._state["ground" if ground else "aircraft"] += 1
             counts = self._state["channels"].get(frequency, [0, 0, 0])  # da aerei, da terra, METAR
             counts[1 if ground else 0] += 1
-            for reading in metar.read(BOARD, text, time.time()):
-                if [reading.station, reading.ts] not in self._state["metars"]:
-                    self._state["metars"] = [*self._state["metars"], [reading.station, reading.ts]]
+            if ground and metar.about(text):
+                self._state["weather"] += 1
+            if not ground and ASKED.search(text):
+                self._state["asked"] += 1
+            now = time.time()
+            for reading in [*metar.read(BOARD, text, now), *metar.read_atis(BOARD, text, now)]:
+                key, values = [reading.station, reading.ts, reading.source], metar.richness(reading)
+                if values <= self._values.get(tuple(key), 0):
+                    continue
+                self._values[tuple(key)] = values
+                if key not in self._state["metars"]:
+                    self._state["metars"] = [*self._state["metars"], key]
                     counts[2] += 1
-                    self.found(reading)
+                self.found(reading)

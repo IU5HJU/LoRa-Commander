@@ -9,7 +9,7 @@ import math
 from statistics import median
 from typing import Callable, List, Optional
 
-from .metar import airports
+from .metar import REPORTS, airports
 
 METAR_AGE = 5400.0  # un METAR esce ogni mezz'ora, o ogni ora
 AGE = 3600.0
@@ -31,13 +31,13 @@ def latest(rows: List[dict], field: str, now: float, error: Callable = lambda *_
     """La misura fresca più recente di ogni stazione, se ha una posizione. error(stazione, lat, lon): di quanto sbaglia la pressione, o None."""
     found, out = {}, []
     for w in rows:
-        if w.get(field) is None or w.get("lat") is None or w.get("off") or now - w["ts"] > (METAR_AGE if w["source"] == "metar" else AGE):
+        if w.get(field) is None or w.get("lat") is None or w.get("off") or now - w["ts"] > (METAR_AGE if w["source"] in REPORTS else AGE):
             continue
         if w["station"] not in found or w["ts"] > found[w["station"]]["ts"]:
             found[w["station"]] = w
     for w in found.values():
         airport = airports().get(w["station"])
-        item = {"station": w["station"], "lat": w["lat"], "lon": w["lon"], "value": w[field], "metar": w["source"] == "metar" or bool(airport)}
+        item = {"station": w["station"], "lat": w["lat"], "lon": w["lon"], "value": w[field], "metar": w["source"] in REPORTS or bool(airport)}
         if airport and airport.alt > HIGH:
             continue
         if field == "pressure":

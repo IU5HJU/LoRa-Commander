@@ -25,6 +25,22 @@ class MetarTest(unittest.TestCase):
         late = datetime(2027, 1, 1, 0, 5, tzinfo=timezone.utc).timestamp()
         self.assertEqual(metar.read("vdl", "LIRQ 312350Z 12004KT 08/01 Q1018", late)[0].ts, late - 900)  # a cavallo del mese
 
+    def test_atis(self):
+        """Testi come quelli veri pubblicati per Hong Kong, l'India e l'Australia, con aeroporti nostri."""
+        def read(text):
+            return [(w.station, w.source, w.ts - NOW, w.wind, w.wind_dir, w.gust, w.temp, w.humidity, w.pressure) for w in metar.read_atis("x", text, NOW)]
+        self.assertEqual(read("/ROMATYA.TI2/LIRQ ARR ATIS G\n\t0850Z\n\tEXP RWY 23 AFTER\n\t1500Z.\n\tWIND 090/06KT.\n\tVIS 10KM.\n\tCLD FEW 4000FT.\n\tT23 DP18.\n\tQNH 1022HPA.\n\tACK INFO G"),
+                         [("LIRQ", "atis", -600, 11.1, 90, None, 23, 73, 1022)])
+        self.assertEqual(read("/X.TI2/LIRP ARR ATIS U\r\n0830Z ATIS LIRP 010830\r\nLIRP ATIS U\r\n0830Z\r\nTRL FL85\r\nWIND 260/08KT MAX18KT\r\nVIS 6000M\r\nT M01 DP M03\r\nQNH 998HPA\r\nNOSIG"),
+                         [("LIRP", "atis", -1800, 14.8, 260, None, -1, 86, 998)])
+        self.assertEqual(read("-  ATIS\r\nATIS LIRF S   010832\r\n   RWY: 03\r\n+ OPR INFO: TAXIWAY T 4 CLOSED\r\n+ WND: 300/20, MAX XW 20.\r\n   VIS: GREATER THAN 10 KM\r\n+ TMP: 31\r\n   QNH: 1014"),
+                         [("LIRF", "atis", -1680, 37.0, 300, None, 31, None, 1014)])
+        self.assertEqual(read("LIPE DEP ATIS T 0830Z WIND RWY 12 TDZ 120/7G15MPS MID 340/7MPS TEMP 12 DEW POINT 8 QNH 1009")[0][3:], (25.2, 120, 54.0, 12, 77, 1009))
+        self.assertEqual(read("LIRQ ARR ATIS A 0850Z WND: 200-270/7-18KT TMP: 14 QNH: 1008")[0][3:5], (None, None))  # vento variabile: non si indovina
+        for text in ("LIRQ ARR ATIS A 0400Z T10 DP09 QNH 1010", "QQQQ ARR ATIS A 0850Z T10 DP09 QNH 1010", "LIRQ ARR ATIS  \r\n0850Z CURRENT D-ATIS NOT AVAILABLE", "LIRQ ATIS\r\nCONTRACT TERMINATED", "LIRQ ARR ATIS A 0850Z WIND 2 6 0 D"):
+            self.assertEqual(read(text), [], text)
+        self.assertEqual([metar.about(t) for t in ("LIRQ ARR ATIS", "METAR", "LOADSHEET PRELIM 0815")], [True, True, False])
+
 
 class MapTest(unittest.TestCase):
     def test_indoor_sensor(self):

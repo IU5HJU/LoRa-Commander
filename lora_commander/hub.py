@@ -550,11 +550,11 @@ class Hub:
             self.located[code] = (airport.lat, airport.lon)
 
     def metar(self, reading: Weather) -> None:
-        """Un METAR ricevuto via radio. Lo stesso arriva più volte, a ogni aereo che lo chiede: conta una volta sola."""
+        """Un METAR o un ATIS ricevuto via radio. Lo stesso arriva più volte, a ogni aereo che lo chiede: conta una volta sola, o di nuovo se è più completo."""
         key = (reading.board_id, reading.station, reading.source, reading.place, False)
         with self.lock:
             known = self.weather.get(key)
-            if known and known.ts >= reading.ts:
+            if known and (known.ts, metar.richness(known)) >= (reading.ts, metar.richness(reading)):
                 return
             self._airport(reading.station)
             self.weather[key] = reading

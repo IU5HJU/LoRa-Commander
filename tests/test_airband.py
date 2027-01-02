@@ -60,6 +60,15 @@ class AirbandTest(unittest.TestCase):
         self.assertFalse(again.weather_map(False)["fields"]["temp"]["used"])
         self.assertFalse(again.snapshot()["weather"][0]["off"])  # la spunta della mappa meteo non toglie l'etichetta
 
+    def test_atis_in_pieces(self):
+        """Un messaggio lungo arriva più volte, sempre più completo: vale il più completo, e conta una volta."""
+        hub = Hub([], Store())
+        start = "/X.TI2/LIRQ ARR ATIS K\n" + time.strftime("%H%MZ", time.gmtime(time.time() - 600)) + "\nWIND 180/13KT\nT11 DP09\n"
+        hub.airband._take([(True, "131.725", start), (True, "131.725", start + "QNH 1000HPA"), (True, "131.725", start), (False, "131.725", "Label : B9\n/LIRQ.TI2/024LIRQA"), (True, "131.725", "LOADSHEET")])
+        state = hub.airband.state()
+        self.assertEqual((state["ground"], state["weather"], state["asked"], [m[::2] for m in state["metars"]]), (4, 3, 1, [["LIRQ", "atis"]]))
+        self.assertEqual([(w["source"], w["temp"], w["pressure"]) for w in hub.snapshot()["weather"]], [("atis", 11, 1000)])
+
     def test_failure_gives_dongle_back(self):
         hub = Hub([], Store())
         back = hub.airband.resume = mock.Mock()

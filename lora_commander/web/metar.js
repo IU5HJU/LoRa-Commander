@@ -65,11 +65,12 @@ const LoRaMetar = (() => {
     const a = s.airband, T = LoRaText, count = (n, one, more) => n + " " + (n === 1 ? one : more), missing = Object.keys(NAMES).filter(k => !a.installed[k]);
     if (!Object.keys(boxes).length) build(a.available);
     for (const [c, box] of Object.entries(boxes)) {
-      const n = a.channels[c], text = n ? n[0] + " da aerei, " + n[1] + " da terra" + (n[2] ? ", " + n[2] + " METAR" : "") : "";
+      const n = a.channels[c], text = n ? n[0] + " da aerei, " + n[1] + " da terra" + (n[2] ? ", " + n[2] + " bollettini" : "") : "";
       box.input.disabled = a.running;
       if (box.count.textContent !== text) box.count.textContent = text;
     }
-    const heard = count(a.aircraft, "messaggio", "messaggi") + " da aerei, " + a.ground + " da terra, " + (a.metars.length ? "METAR di " + [...new Set(a.metars.map(m => m[0]))].join(", ") : "nessun METAR");
+    const heard = count(a.aircraft, "messaggio", "messaggi") + " da aerei, " + a.ground + " da terra" + (a.ground ? " (" + a.weather + " di meteo)" : "") + (a.asked ? ", " + count(a.asked, "ATIS chiesto", "ATIS chiesti") + " dagli aerei" : "") + ", " +
+      ([["metar", "METAR"], ["atis", "ATIS"]].map(([k, name]) => [name, [...new Set(a.metars.filter(m => m[2] === k).map(m => m[0]))]]).filter(x => x[1].length).map(([name, who]) => name + " di " + who.join(", ")).join("; ") || "nessun METAR o ATIS");
     const left = Math.max(1, Math.ceil((a.until - s.now) / 60));
     const [kind, text] = a.running ? [a.metars.length ? "good" : "", "▶ In ascolto" + (a.system ? " di " + NAMES[a.system] : "") + ", ancora " + (left === 1 ? "1 minuto" : left + " minuti") + ": " + heard + "."]
       : a.error ? ["bad", "Ascolto interrotto: " + a.error + "."]

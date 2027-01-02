@@ -10,7 +10,7 @@ import urllib.request
 from statistics import median
 from typing import Dict, List, Optional
 
-from .metar import airports, read
+from .metar import REPORTS, airports, read
 from .model import Weather
 from .weathermap import HIGH, QNH_CUT, km
 
@@ -63,7 +63,7 @@ class Errors:
         added = 0
         for w in rows:
             call = w["station"]
-            if w.get("pressure") is None or w.get("lat") is None or w.get("bridge") or w["source"] == "metar" or call in airports():
+            if w.get("pressure") is None or w.get("lat") is None or w.get("bridge") or w["source"] in REPORTS or call in airports():
                 continue
             known = self.stations.get(call)
             if known and km(known, w["lat"], w["lon"]) > MOVED:
