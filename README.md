@@ -12,7 +12,7 @@ Programma per Raspberry Pi che riunisce in un solo posto più schede LoRa con fi
 | APRS a 144.800 con una radio | sì, in ricezione e in trasmissione |
 | APRS da Internet | sì, sola ricezione |
 | Radio DMR con chiavetta SDR | sì, sola ricezione |
-| METAR via radio con chiavetta SDR | si sentono gli aerei; nessun METAR ricevuto finora |
+| METAR via radio con chiavetta SDR | si sentono gli aerei e una stazione a terra; nessun METAR ricevuto finora |
 | LoRa APRS a 433 MHz | solo con una scheda finta |
 | Bollettini via radio | solo fra due programmi, non ancora in radio |
 | VoLoRa | il driver non c'è ancora |

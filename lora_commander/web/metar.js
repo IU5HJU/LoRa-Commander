@@ -2,7 +2,32 @@
 "use strict";
 const LoRaMetar = (() => {
   const NAMES = { vdl2: "VDL Mode 2", acars: "ACARS" }, MINUTES = [5, 15, 30, 60];
-  let busy = false, state = null;
+  let busy = false, state = null, picked = null;
+  try { picked = JSON.parse(localStorage.getItem("metarChannels")); } catch (e) { /* si riparte dalla scelta iniziale */ }
+  const boxes = {};  // frequenza: casella, conteggio, sistema
+  const chosen = () => Object.keys(boxes).filter(c => boxes[c].input.checked).sort();
+  function turns() {
+    const systems = new Set(chosen().map(c => boxes[c].system)), n = chosen().length;
+    $("metar-turns").textContent = !n ? "Scegli almeno una frequenza." : systems.size === 2 ? "Frequenze di tutti e due i gruppi: la chiavetta li ascolta a turno, metà tempo per uno."
+      : n === 1 ? "Ascolto continuo su questa frequenza." : "Ascolto continuo su " + n + " frequenze insieme, senza turni.";
+  }
+  function build(available) {
+    if (!Array.isArray(picked) || !picked.length) picked = available.acars;
+    $("metar-channels").replaceChildren(...Object.entries(available).map(([system, channels]) => {
+      const group = document.createElement("fieldset"), title = document.createElement("legend");
+      title.textContent = NAMES[system];
+      group.append(title, ...channels.map(c => {
+        const row = document.createElement("label"), input = document.createElement("input"), text = document.createElement("span"), count = document.createElement("span");
+        row.className = "alarm-option"; input.type = "checkbox"; input.checked = picked.includes(c); text.textContent = c + " MHz"; count.className = "label";
+        input.onchange = () => { localStorage.setItem("metarChannels", JSON.stringify(chosen())); turns(); };
+        boxes[c] = { input, count, system };
+        row.append(input, text, count);
+        return row;
+      }));
+      return group;
+    }));
+    turns();
+  }
   $("metar-minutes").replaceChildren(...MINUTES.map(m => new Option(m === 60 ? "1 ora" : m + " minuti", m)));
   $("metar-minutes").value = "15";
   async function post(data) {
@@ -14,9 +39,10 @@ const LoRaMetar = (() => {
     busy = false; $("metar-start").disabled = $("metar-stop").disabled = false;
   }
   $("metar-start").onclick = () => {
-    const minutes = Number($("metar-minutes").value);
+    const minutes = Number($("metar-minutes").value), channels = chosen();
+    if (!channels.length) { $("metar-message").textContent = "Scegli almeno una frequenza."; return; }
     if (state.dmr.on && !confirm("Per " + (minutes === 60 ? "un'ora" : minutes + " minuti") + " la ricezione delle radio DMR si ferma: le loro posizioni non arrivano. Poi riparte da sola. Continuare?")) return;
-    post({ action: "start", system: $("metar-system").value, minutes });
+    post({ action: "start", channels, minutes });
   };
   $("metar-stop").onclick = () => post({ action: "stop" });
   // Errori di pressione misurati con i METAR da Internet (correction.py).
@@ -37,6 +63,12 @@ const LoRaMetar = (() => {
     state = s;
     corrections(s.corrections, s.now);
     const a = s.airband, T = LoRaText, count = (n, one, more) => n + " " + (n === 1 ? one : more), missing = Object.keys(NAMES).filter(k => !a.installed[k]);
+    if (!Object.keys(boxes).length) build(a.available);
+    for (const [c, box] of Object.entries(boxes)) {
+      const n = a.channels[c], text = n ? n[0] + " da aerei, " + n[1] + " da terra" + (n[2] ? ", " + n[2] + " METAR" : "") : "";
+      box.input.disabled = a.running;
+      if (box.count.textContent !== text) box.count.textContent = text;
+    }
     const heard = count(a.aircraft, "messaggio", "messaggi") + " da aerei, " + a.ground + " da terra, " + (a.metars.length ? "METAR di " + [...new Set(a.metars.map(m => m[0]))].join(", ") : "nessun METAR");
     const left = Math.max(1, Math.ceil((a.until - s.now) / 60));
     const [kind, text] = a.running ? [a.metars.length ? "good" : "", "▶ In ascolto" + (a.system ? " di " + NAMES[a.system] : "") + ", ancora " + (left === 1 ? "1 minuto" : left + " minuti") + ": " + heard + "."]
@@ -46,6 +78,6 @@ const LoRaMetar = (() => {
     $("metar-state").className = "verdict " + kind;
     if ($("metar-state").textContent !== text) $("metar-state").textContent = text;
     $("metar-start").hidden = a.running; $("metar-stop").hidden = !a.running;
-    $("metar-system").disabled = $("metar-minutes").disabled = a.running;
+    $("metar-minutes").disabled = a.running;
   } };
 })();

@@ -110,10 +110,11 @@
   </div>
   <div data-page="metar" data-title="METAR">
   <section id="metar"><h2>METAR con la chiavetta SDR</h2>
-    <div class="label help" data-help>Il meteo degli aeroporti, letto nei messaggi fra aerei e terra, senza Internet. Ogni METAR va sulla mappa e pesa di più nella mappa meteo.<br>I METAR li trasmettono le stazioni a terra: si ricevono solo se l'antenna ne «vede» una, di solito quella di un aeroporto vicino. Gli aerei si sentono molto più lontano.<br>La chiavetta è la stessa delle radio DMR: durante l'ascolto le loro posizioni non arrivano, poi la ricezione riparte da sola.<br>VDL Mode 2 è intorno a 136.975 MHz, ACARS intorno a 131.725. Con tutti e due il tempo si divide a metà.</div>
+    <div class="label help" data-help>Il meteo degli aeroporti, letto nei messaggi fra aerei e terra, senza Internet. Ogni METAR va sulla mappa e pesa di più nella mappa meteo.<br>I METAR li trasmettono le stazioni a terra: si ricevono solo se l'antenna ne «vede» una, di solito quella di un aeroporto vicino. Gli aerei si sentono molto più lontano.<br>La chiavetta è la stessa delle radio DMR: durante l'ascolto le loro posizioni non arrivano, poi la ricezione riparte da sola.<br><b>Frequenze:</b> quelle dello stesso gruppo si ascoltano <b>tutte insieme, di continuo</b>: toglierne una non fa sentire meglio le altre. I due gruppi invece sono troppo lontani per la chiavetta: se ne scegli da tutti e due, il tempo si divide a metà.<br>Accanto a ogni frequenza ci sono i messaggi dell'ultimo ascolto: conviene restare dove si sente «da terra».</div>
     <div id="metar-state" class="verdict" role="status"></div>
-    <div class="framed"><div class="cat">
-      <label class="label">Che cosa ascoltare<select id="metar-system"><option value="both">VDL Mode 2 e ACARS</option><option value="vdl2">Solo VDL Mode 2</option><option value="acars">Solo ACARS</option></select></label>
+    <div class="framed"><div class="cat" id="metar-channels"></div>
+      <div id="metar-turns" class="label" role="status"></div>
+      <div class="cat">
       <label class="label">Per quanto<select id="metar-minutes"></select></label></div>
       <div class="tools"><button type="button" id="metar-start">Ascolta adesso</button><button type="button" id="metar-stop" class="quiet" hidden>Ferma</button><span id="metar-message" class="label" role="alert"></span></div>
     </div></section>

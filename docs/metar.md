@@ -1,7 +1,7 @@
 # METAR via radio con la chiavetta SDR
 
 I METAR sono il meteo degli aeroporti. Gli equipaggi li chiedono via radio dati, e la risposta si può leggere senza Internet: temperatura, umidità, vento e pressione.
-Nella pagina **Motore → METAR** si sceglie che cosa ascoltare e per quanto, poi **Ascolta adesso**.
+Nella pagina **Motore → METAR** si mette la spunta alle frequenze da ascoltare, si sceglie per quanto, poi **Ascolta adesso**.
 
 - La chiavetta è la stessa delle [radio DMR](dmr.md): durante l'ascolto le loro posizioni non arrivano, poi la ricezione riparte da sola. Le radio restano sulla mappa.
 - Ogni METAR va sulla mappa, all'aeroporto, e nella mappa meteo pesa di più delle altre stazioni.
@@ -13,10 +13,24 @@ Nella pagina **Motore → METAR** si sceglie che cosa ascoltare e per quanto, po
 | VDL Mode 2 | 136.725, 136.775, 136.825, 136.875, 136.975 | [dumpvdl2](https://github.com/szpajder/dumpvdl2) |
 | ACARS | 131.525, 131.725, 131.825, 131.850 | [acarsdec](https://github.com/f00b4r0/acarsdec) |
 
+**Quali frequenze scegliere**
+
+- Quelle dello **stesso sistema** si ascoltano **tutte insieme, di continuo**: toglierne una non fa sentire meglio le altre.
+- VDL2 e ACARS sono a circa 5 MHz di distanza e la chiavetta non li copre insieme: se ne scegli da tutti e due, **il tempo si divide a metà**.
+- Accanto a ogni frequenza ci sono i messaggi dell'ultimo ascolto, da aerei e da terra: conviene restare dove si sente «da terra».
+- La scelta resta nel browser. La prima volta sono spuntate le quattro ACARS.
+
 **Il limite.** I METAR li trasmettono le stazioni **a terra**, di solito in aeroporto: si ricevono solo se l'antenna ne «vede» una. Gli aerei, in alto, si sentono molto più lontano,
 ma loro i METAR li chiedono soltanto.
 
-**Stato:** il 1° gennaio 2027, in circa 7 minuti per sistema, si sono ricevuti 14 messaggi VDL2 e 2 ACARS, tutti da aerei. **Nessuna stazione a terra e nessun METAR.**
+**Stato:** nessun METAR ricevuto via radio finora. Messaggi ricevuti, circa 7 minuti per sistema:
+
+| Quando | VDL2 da aerei | VDL2 da terra | ACARS da aerei | ACARS da terra |
+|---|---|---|---|---|
+| 1° gennaio 2027 | 14 | 0 | 2 | 0 |
+| 2 gennaio 2027, antenna migliore | 1470 | 0 | 21 | **74, tutti su 131.725** |
+
+Una stazione a terra quindi si sente: il METAR arriva se un equipaggio lo chiede mentre si ascolta.
 La lettura del testo è provata con circa 2000 METAR veri presi da Internet, non ancora con uno arrivato via radio.
 
 ## Correggere la pressione delle stazioni

@@ -15,25 +15,25 @@ def report(ago=600):
 
 
 def vdl(kind, text=""):
-    return json.dumps({"vdl2": {"avlc": {"src": {"addr": "000001", "type": kind}, "acars": {"msg_text": text}}}})
+    return json.dumps({"vdl2": {"freq": 136975000, "avlc": {"src": {"addr": "000001", "type": kind}, "acars": {"msg_text": text}}}})
 
 
 class AirbandTest(unittest.TestCase):
     def test_parse(self):
         found, rest = airband.parse("vdl2", vdl("Aircraft") + "\nrotto\n" + vdl("Ground station", report()) + "\n{\"vdl2\"")
-        self.assertEqual(([g for g, _ in found], rest), ([False, True], "{\"vdl2\""))
-        self.assertIn("LIRQ", found[1][1])
+        self.assertEqual(([m[:2] for m in found], rest), ([(False, "136.975"), (True, "136.975")], "{\"vdl2\""))
+        self.assertIn("LIRQ", found[1][2])
         block = "[#2 (F:131.725 L:-20/-46 E:0) ---\nMode : X Label : Q0 Id : {} Nak\n{}\n\n"
-        found, rest = airband.parse("acars", block.format("0", "") + block.format("B", report()) + block.format("1", ""))
-        self.assertEqual([g for g, _ in found], [False, True])
+        found, rest = airband.parse("acars", block.format("0", "") + block.format("B", report()) + "[#2 (F:131.825 L:-20/-46 E:0) ---\nMode : 2 Label : SQ \n00XS\n\n" + block.format("1", ""))
+        self.assertEqual([m[:2] for m in found], [(False, "131.725"), (True, "131.725"), (True, "131.825")])  # l'annuncio SQ viene da terra
         self.assertTrue(rest.startswith("[#2"))
 
-    def listen(self, hub, script, choice="vdl2", system=None):
+    def listen(self, hub, script, choice=("136.975", "136.725")):
         with mock.patch.object(airband, "plugged", return_value=1), mock.patch.object(airband, "program", return_value="x"), \
-                mock.patch.object(airband, "command", lambda system, output: ["sh", "-c", script, "x", output]), mock.patch.object(airband, "MINUTES", (1,)):
-            hub.airband.start(choice, 1)
+                mock.patch.object(airband, "command", lambda system, output, channels: ["sh", "-c", script, "x", output]), mock.patch.object(airband, "MINUTES", (1,)):
+            hub.airband.start(list(choice), 1)
             with self.assertRaisesRegex(ValueError, "già in corso"):
-                hub.airband.start(choice, 1)
+                hub.airband.start(list(choice), 1)
             limit = time.time() + 10
             while hub.airband.running and not hub.airband._state["metars"] and time.time() < limit:
                 time.sleep(0.05)
@@ -49,6 +49,7 @@ class AirbandTest(unittest.TestCase):
             state = self.listen(hub, f"cat > \"$1\" <<'X'\n{text}X\nsleep 60")
             self.assertEqual((lend.call_count, back.call_count), (1, 1))
         self.assertEqual((state["aircraft"], state["ground"], len(state["metars"]), state["error"]), (1, 2, 1, ""))
+        self.assertEqual(state["channels"], {"136.725": [0, 0, 0], "136.975": [1, 2, 1]})
         found = hub.snapshot()
         self.assertEqual([(w["station"], w["network"], w["lat"] is not None, w["temp"]) for w in found["weather"]], [("LIRQ", airband.NETWORK, True, 8)])
         self.assertEqual(next(x["layers"] for x in found["sources"]["list"] if x["id"] == "metar"), ["weather", "field"])
@@ -69,10 +70,19 @@ class AirbandTest(unittest.TestCase):
     def test_bad_requests(self):
         hub = Hub([], Store())
         with mock.patch.object(airband, "plugged", return_value=1), mock.patch.object(airband, "program", return_value=None):
-            for choice, minutes in (("altro", 5), ("vdl2", 7), ("vdl2", "5"), (None, 5), ("vdl2", 5)):
+            for choice, minutes in (("136.975", 5), (["137.000"], 5), ([["136.975"]], 5), ([], 5), (["136.975"], 7), (["136.975"], "5"), (None, 5), (["136.975"], 5)):
                 with self.assertRaises(ValueError):
                     hub.airband.start(choice, minutes)
         self.assertFalse(hub.airband.running)
+
+    def test_turns(self):
+        listener = airband.Listener(mock.Mock(), mock.Mock(), mock.Mock())
+        with mock.patch.object(airband, "plugged", return_value=1), mock.patch.object(airband, "program", return_value="x"), mock.patch.object(listener, "_listen") as listen:
+            for channels in (["131.825", "131.725"], ["131.725", "136.975"]):
+                listener.start(channels, 15)
+                listener.thread.join(5)
+            self.assertEqual([c.args for c in listen.call_args_list], [("acars", ["131.725", "131.825"], 900), ("vdl2", ["136.975"], 450), ("acars", ["131.725"], 450)])
+            self.assertEqual([airband.command(s, "f", ["131.725"])[-1] for s in airband.SYSTEMS], ["131.725M", "131.725"])
 
     def test_dmr_pauses(self):
         hub = Hub([], Store())

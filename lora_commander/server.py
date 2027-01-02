@@ -125,7 +125,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True})
             if self.path == "/api/metar":
                 if data["action"] == "start":
-                    self.server.hub.airband.start(data["system"], data["minutes"])
+                    self.server.hub.airband.start(data["channels"], data["minutes"])
                 elif data["action"] == "stop":
                     self.server.hub.airband.stop()
                 else:

@@ -25,11 +25,11 @@ BOARD = "metar"  # come una scheda, per l'archivio e le fonti dei dati
 NETWORK = "METAR via radio"
 MINUTES = (5, 15, 30, 60)
 SYSTEMS = {"vdl2": ("dumpvdl2", ("136.725", "136.775", "136.825", "136.875", "136.975")), "acars": ("acarsdec", ("131.525", "131.725", "131.825", "131.850"))}
-CHOICES = {"both": ("vdl2", "acars"), "vdl2": ("vdl2",), "acars": ("acars",)}
 GAIN = "40"
 BLOCK = re.compile(r"(?m)^\[#")  # acarsdec: ogni messaggio comincia così
-UPLINK = re.compile(r"\bId : [A-Z]\b")  # da terra l'identificativo del blocco è una lettera, da un aereo una cifra
-IDLE = {"running": False, "system": None, "started": None, "until": None, "aircraft": 0, "ground": 0, "metars": [], "error": "", "ended": None}
+UPLINK = re.compile(r"\bId : [A-Z]\b|\bLabel : SQ\b")  # da terra l'identificativo del blocco è una lettera, da un aereo una cifra; SQ è l'annuncio periodico di una stazione a terra
+FREQUENCY = re.compile(r"\bF:(\d+\.\d+)")
+IDLE = {"running": False, "system": None, "started": None, "until": None, "aircraft": 0, "ground": 0, "metars": [], "channels": {}, "error": "", "ended": None}
 
 log = logging.getLogger("lora_commander")
 
@@ -39,8 +39,8 @@ def program(name: str) -> Optional[str]:
     return shutil.which(name) or (str(own) if own.is_file() else None)
 
 
-def command(system: str, output: str) -> list:
-    name, channels = SYSTEMS[system]
+def command(system: str, output: str, channels: list) -> list:
+    name = SYSTEMS[system][0]
     found = program(name)
     if not found:
         raise OSError(f"{name} non è installato: le istruzioni sono in docs/metar.md")
@@ -58,20 +58,21 @@ def _strings(value) -> Iterator[str]:
 
 
 def parse(system: str, text: str) -> tuple:
-    """Dai messaggi completi: (da terra?, testo) per ognuno, e ciò che avanza perché non è ancora finito."""
+    """Dai messaggi completi: (da terra?, frequenza, testo) per ognuno, e ciò che avanza perché non è ancora finito."""
     out = []
     if system == "vdl2":
         *lines, rest = text.split("\n")
         for line in lines:
             try:
                 message = json.loads(line)["vdl2"]
-                out.append((message["avlc"]["src"]["type"] == "Ground station", "\n".join(_strings(message))))
+                out.append((message["avlc"]["src"]["type"] == "Ground station", f"{message['freq'] / 1e6:.3f}", "\n".join(_strings(message))))
             except (ValueError, KeyError, TypeError):
                 continue
         return out, rest
     starts = [m.start() for m in BLOCK.finditer(text)]
     for begin, end in zip(starts, starts[1:]):  # l'ultimo può essere a metà: si legge quando ne arriva un altro, o alla fine
-        out.append((bool(UPLINK.search(text[begin:end])), text[begin:end]))
+        frequency = FREQUENCY.search(text, begin, end)
+        out.append((bool(UPLINK.search(text[begin:end])), frequency[1] if frequency else "", text[begin:end]))
     return out, text[starts[-1]:] if starts else text[-200:]
 
 
@@ -87,12 +88,18 @@ class Listener:
         return self._state["running"]
 
     def state(self) -> dict:
-        return {**self._state, "installed": {s: bool(program(name)) for s, (name, _) in SYSTEMS.items()}}
+        return {**self._state, "available": {s: channels for s, (_, channels) in SYSTEMS.items()}, "installed": {s: bool(program(name)) for s, (name, _) in SYSTEMS.items()}}
 
-    def start(self, choice, minutes) -> None:
-        if not isinstance(choice, str) or choice not in CHOICES or type(minutes) is not int or minutes not in MINUTES:
+    def start(self, channels, minutes) -> None:
+        """I canali di un sistema si ascoltano tutti insieme. VDL2 e ACARS sono troppo lontani per la chiavetta: con tutti e due il tempo si divide."""
+        known = [c for _, all_ in SYSTEMS.values() for c in all_]
+        if not isinstance(channels, list) or any(c not in known for c in channels) or type(minutes) is not int or minutes not in MINUTES:
             raise ValueError("scelta non valida")
-        for system in CHOICES[choice]:
+        if not channels:
+            raise ValueError("scegli almeno una frequenza")
+        plan = {s: [c for c in all_ if c in channels] for s, (_, all_) in SYSTEMS.items()}
+        plan = {s: chosen for s, chosen in plan.items() if chosen}
+        for system in plan:
             name = SYSTEMS[system][0]
             if not program(name):
                 raise ValueError(f"{name} non è installato: le istruzioni sono in docs/metar.md")
@@ -103,8 +110,8 @@ class Listener:
                 raise ValueError("un ascolto è già in corso")
             self._stop.clear()
             now = time.time()
-            self._state = {**IDLE, "metars": [], "running": True, "started": now, "until": now + minutes * 60}
-            self.thread = threading.Thread(target=self._run, args=(CHOICES[choice], minutes * 60), name="metar", daemon=True)
+            self._state = {**IDLE, "metars": [], "channels": {c: [0, 0, 0] for chosen in plan.values() for c in chosen}, "running": True, "started": now, "until": now + minutes * 60}
+            self.thread = threading.Thread(target=self._run, args=(plan, minutes * 60), name="metar", daemon=True)
             self.thread.start()
 
     def stop(self, wait: float = 0) -> None:
@@ -112,15 +119,15 @@ class Listener:
         if wait and self.thread:
             self.thread.join(wait)
 
-    def _run(self, systems: tuple, seconds: float) -> None:
+    def _run(self, plan: dict, seconds: float) -> None:
         error = ""
         try:
             self.pause()
             self._state["until"] = time.time() + seconds
-            for system in systems:
+            for system, channels in plan.items():
                 if not self._stop.is_set():
                     self._state["system"] = system
-                    self._listen(system, seconds / len(systems))
+                    self._listen(system, channels, seconds / len(plan))
         except Exception as exc:  # comunque vada la chiavetta torna alle radio DMR
             error = str(exc) or type(exc).__name__
             log.warning("ascolto METAR: %s", error)
@@ -128,12 +135,12 @@ class Listener:
             self._state = {**self._state, "running": False, "system": None, "error": error, "ended": time.time()}
             self.resume()
 
-    def _listen(self, system: str, seconds: float) -> None:
+    def _listen(self, system: str, channels: list, seconds: float) -> None:
         run = Path("/run/lora-commander")  # in memoria, per non consumare la SD
         with tempfile.TemporaryDirectory(prefix="metar-", dir=run if os.access(run, os.W_OK) else None) as folder:
             output, notes = Path(folder) / "messaggi", Path(folder) / "note"
             with notes.open("wb") as file:
-                process = subprocess.Popen(command(system, str(output)), cwd=folder, stdin=subprocess.DEVNULL, stdout=file, stderr=file, start_new_session=True)
+                process = subprocess.Popen(command(system, str(output), channels), cwd=folder, stdin=subprocess.DEVNULL, stdout=file, stderr=file, start_new_session=True)
             end, rest, read = time.monotonic() + seconds, "", 0
             try:
                 while time.monotonic() < end and not self._stop.wait(1):
@@ -167,9 +174,12 @@ class Listener:
         return rest, read + len(new)
 
     def _take(self, messages: list) -> None:
-        for ground, text in messages:
+        for ground, frequency, text in messages:
             self._state["ground" if ground else "aircraft"] += 1
+            counts = self._state["channels"].get(frequency, [0, 0, 0])  # da aerei, da terra, METAR
+            counts[1 if ground else 0] += 1
             for reading in metar.read(BOARD, text, time.time()):
                 if [reading.station, reading.ts] not in self._state["metars"]:
                     self._state["metars"] = [*self._state["metars"], [reading.station, reading.ts]]
+                    counts[2] += 1
                     self.found(reading)
